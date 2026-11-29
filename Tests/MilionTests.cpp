@@ -884,11 +884,11 @@ class OneKnobTests : public juce::UnitTest
 public:
     OneKnobTests() : juce::UnitTest ("Modo um botão (macros)"_u, "Milion") {}
 
-    static float bandDb (const juce::AudioBuffer<float>& b, bool high, float hz, int len)
+    static float bandDb (const juce::AudioBuffer<float>& b, bool high, float hz, int len, double q = 1.0)
     {
         juce::AudioBuffer<float> x (b);
         milion::dsp::StereoBiquad f;
-        f.set (high ? milion::dsp::BiquadCoeffs::highPass (kSr, hz, 0.707) : milion::dsp::BiquadCoeffs::bandPass (kSr, hz, 1.0));
+        f.set (high ? milion::dsp::BiquadCoeffs::highPass (kSr, hz, 0.707) : milion::dsp::BiquadCoeffs::bandPass (kSr, hz, q));
         f.process (x.getArrayOfWritePointers(), 2, x.getNumSamples());
         return rmsDb (x, 4096, len - 4096);
     }
@@ -982,6 +982,50 @@ public:
             const auto out = render (p, in);
             expect (allFinite (out));
             expectLessOrEqual (out.getMagnitude (0, out.getNumSamples()), 1.0f);
+        }
+
+        beginTest ("Num preset de verdade, cada macro muda o som de forma clara"_u);
+        {
+            // Equilíbrio tonal: faixa medida menos os médios (700 Hz), para não depender do volume geral.
+            auto tilt = [&] (const juce::AudioBuffer<float>& b, bool high, float hz) { return bandDb (b, high, hz, len, 4.0) - bandDb (b, false, 700, len, 4.0); };
+            // Voz + ruído (para ter energia nos agudos) com 0,5 s de silêncio no meio para ouvir a cauda.
+            auto sig = voiceLike (3.0);
+            juce::Random rnd (9);
+            const int g0 = (int) (1.5 * kSr), g1 = (int) (2.0 * kSr);
+            for (int i = 0; i < len; ++i)
+            {
+                const float v = (i >= g0 && i < g1) ? 0.f : sig.getSample (0, i) + 0.02f * (rnd.nextFloat() * 2 - 1);
+                sig.setSample (0, i, v); sig.setSample (1, i, v);
+            }
+            const auto& list = milion::factoryPresets();
+            int idx = 0;
+            for (int k = 0; k < (int) list.size(); ++k) if (list[(size_t) k].name == "Rouco Presente") { idx = k; break; }
+            auto run = [&] (const char* pid, float v)
+            {
+                MilionProcessor p; p.setCurrentProgram (idx);
+                if (pid != nullptr) setParam (p, pid, v);
+                return render (p, sig);
+            };
+            const auto base = run (nullptr, 0);
+            const int gapStart = g0 + (int) (0.1 * kSr), gapLen = (int) (0.35 * kSr);
+            struct Check { const char* pid; float v; std::function<float (const juce::AudioBuffer<float>&)> measure; float minDelta; const char* what; };
+            const Check checks[] = {
+                { "macroPresence",  100, [&] (auto& b) { return tilt (b, false, 3200); },  3.f, "3 kHz" },
+                { "macroPresence", -100, [&] (auto& b) { return -tilt (b, false, 3200); }, 3.f, "3 kHz (negativo)" },
+                { "macroBright",    100, [&] (auto& b) { return tilt (b, true, 5000); },   4.f, "acima de 5 kHz" },
+                { "macroBright",   -100, [&] (auto& b) { return -tilt (b, true, 5000); },  4.f, "acima de 5 kHz (negativo)" },
+                { "macroSpace",     100, [&] (auto& b) { return rmsDb (b, gapStart, gapLen); },  6.f, "cauda no silêncio" },
+                { "macroControl",   100, [&] (auto& b) { return -levelSpreadDb (b, g0); },       0.8f, "variação do nível (menor)" },
+            };
+            for (auto& c : checks)
+            {
+                const float d = c.measure (run (c.pid, c.v)) - c.measure (base);
+                logMessage (juce::String (c.pid) + " " + juce::String (c.v) + ": "_u + juce::String (d, 1) + " dB em " + juce::String::fromUTF8 (c.what));
+                expectGreaterThan (d, c.minDelta, juce::String (c.pid) + " " + juce::String (c.v));
+            }
+            const float r = residualDb (base, run ("macroRasp", 100));
+            logMessage ("macroRasp 100: diferença "_u + juce::String (r, 1) + " dB");
+            expectGreaterThan (r, -22.f);
         }
 
         beginTest ("Trocar de preset zera as macros e salvar guarda elas"_u);
