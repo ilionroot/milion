@@ -9,6 +9,7 @@
 #include "dsp/Amp.h"
 #include "dsp/Preview.h"
 #include "dsp/Match.h"
+#include "dsp/Macros.h"
 
 class MilionProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
@@ -150,6 +151,10 @@ private:
     std::vector<float> mono, duckGainDly, duckGainRvb;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
     bool lastPitchOn = false, lastLowLatency = false;
+    // Estado efetivo depois das macros do modo "um botão" (calculado em updateModules).
+    milion::dsp::Macros macros;
+    bool compActive = false, gritActive = false, rvbActive = false;
+    float rvbMix01 = 0, dlyMix01 = 0;
     int totalLatency = 0;
     std::atomic<bool> lowLatency { false };
     std::atomic<int> activeLatency { 0 };

@@ -5,13 +5,13 @@ using namespace milion;
 using namespace milion::ui;
 
 MilionEditor::MilionEditor (MilionProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), pitchEditor (p), matchGraph (p)
+    : AudioProcessorEditor (&p), proc (p), simplePage (p.apvts), pitchEditor (p), matchGraph (p)
 {
     setLookAndFeel (&lnf);
     auto& s = proc.apvts;
 
     // ---------------- Cabeçalho
-    for (auto* b : { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &mixTab, &pitchTab })
+    for (auto* b : { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &simpleTab, &mixTab, &pitchTab })
         addAndMakeVisible (*b);
     presetButton.onClick = [this] { showPresetMenu(); };
     prevButton.onClick = [this] { stepPreset (-1); };
@@ -19,7 +19,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     saveButton.onClick = [this] { savePreset(); };
     voiceButton.onClick = [this] { setSource (0); };
     guitarButton.onClick = [this] { setSource (1); };
-    for (auto* b : { &voiceButton, &guitarButton, &mixTab, &pitchTab }) b->setClickingTogglesState (false);
+    for (auto* b : { &voiceButton, &guitarButton, &simpleTab, &mixTab, &pitchTab }) b->setClickingTogglesState (false);
     analyseButton.setTooltip ("Ouve 10 segundos de canto/toque e ajusta filtro, ressonâncias, de-esser, compressor, ruído e tom da afinação."_u);
     analyseButton.onClick = [this]
     {
@@ -38,6 +38,8 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     addAndMakeVisible (refTab);
     refTab.onClick = [this] { showPage (2); };
     mixTab.onClick = [this] { showPage (0); };
+    simpleTab.onClick = [this] { showPage (3); };
+    simpleTab.setTooltip ("Modo simples: cinco botões que ajustam tudo por cima do preset."_u);
     pitchTab.onClick = [this] { showPage (1); };
     addAndMakeVisible (inMeter); addAndMakeVisible (outMeter);
     status.setColour (juce::Label::textColourId, colours::dim);
@@ -200,6 +202,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         analysisSummary = "Ouvindo a sua faixa: dê play num trecho com som (20 s)."_u;
     };
     addChildComponent (refPage);
+    addChildComponent (simplePage);
 
     setResizable (true, true);
     setResizeLimits (1300, 760, 2400, 1500);
@@ -220,9 +223,11 @@ void MilionEditor::showPage (int pg)
     mixPage.setVisible (pg == 0);
     pitchPage.setVisible (pg == 1);
     refPage.setVisible (pg == 2);
+    simplePage.setVisible (pg == 3);
     mixTab.setToggleState (pg == 0, juce::dontSendNotification);
     pitchTab.setToggleState (pg == 1, juce::dontSendNotification);
     refTab.setToggleState (pg == 2, juce::dontSendNotification);
+    simpleTab.setToggleState (pg == 3, juce::dontSendNotification);
     if (pg == 1) pitchEditor.grabKeyboardFocus();
 }
 
@@ -239,6 +244,7 @@ void MilionEditor::applyModeUi (int mode)
     panels[DeEsser]->setTitle (guitar ? "Ruído de cordas"_u : "De-esser");
     panels[Textura]->setTitle (guitar ? "Textura / saturação"_u : "Textura / rouquidão"_u);
     panels[Entrada]->setTitle (guitar ? "Entrada e captação"_u : "Entrada e microfone");
+    simplePage.setMode (mode);
 
     // A afinação é da voz: no violão a aba some.
     pitchTab.setVisible (! guitar);
@@ -272,13 +278,14 @@ void MilionEditor::resized()
     auto head = r.removeFromTop (60).reduced (12, 14);
     head.removeFromLeft (140);
     prevButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (4);
-    presetButton.setBounds (head.removeFromLeft (300)); head.removeFromLeft (4);
+    presetButton.setBounds (head.removeFromLeft (230)); head.removeFromLeft (4);
     nextButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (6);
     saveButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (18);
     voiceButton.setBounds (head.removeFromLeft (64));
     guitarButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (14);
     analyseButton.setBounds (head.removeFromLeft (124)); head.removeFromLeft (4);
     undoAnalysisButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (14);
+    simpleTab.setBounds (head.removeFromLeft (70));
     mixTab.setBounds (head.removeFromLeft (62));
     if (pitchTab.isVisible()) pitchTab.setBounds (head.removeFromLeft (86));
     refTab.setBounds (head.removeFromLeft (96));
@@ -298,6 +305,7 @@ void MilionEditor::resized()
     mixPage.setBounds (body);
     pitchPage.setBounds (body);
     refPage.setBounds (body);
+    simplePage.setBounds (body);
     {
         auto rb = refPage.getLocalBounds();
         auto side = rb.removeFromLeft (360);

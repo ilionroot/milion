@@ -38,6 +38,7 @@ Attr dB()    { return fmt ("dB", [] (float v) { return juce::String (v, 1) + " d
 Attr hz()    { return fmt ("Hz", [] (float v) { return v < 1000.f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000.f, v < 10000.f ? 2 : 1) + " kHz"; }); }
 Attr ms()    { return fmt ("ms", [] (float v) { return (v < 10.f ? juce::String (v, 1) : juce::String (juce::roundToInt (v))) + " ms"; }); }
 Attr pct()   { return fmt ("%", [] (float v) { return juce::String (juce::roundToInt (v)) + "%"; }); }
+Attr signedPct() { return fmt ("%", [] (float v) { const int i = juce::roundToInt (v); return (i > 0 ? "+" : "") + juce::String (i) + "%"; }); }
 Attr qf()    { return fmt ("", [] (float v) { return juce::String (v, 2); }); }
 Attr ratio() { return fmt (":1", [] (float v) { return juce::String (v, 1) + ":1"; }); }
 Attr secs()  { return fmt ("s", [] (float v) { return juce::String (v, 2) + " s"; }); }
@@ -232,6 +233,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (width, "Abertura estéreo"_u, 0.f, 200.f, 100.f, pct(), 1.f);
     p.b (limOn, "Limitador", true);
     p.f (limCeiling, "Teto", -12.f, 0.f, -1.f, dB(), 0.1f);
+
+    // Modo "um botão": macros que agem por cima de tudo. No zero, o som é o do preset.
+    p.f (macroPresence, "Macro: Presença"_u, -100.f, 100.f, 0.f, signedPct(), 1.f);
+    p.f (macroRasp, "Macro: Rouquidão"_u, 0.f, 100.f, 0.f, pct(), 1.f);
+    p.f (macroSpace, "Macro: Espaço"_u, 0.f, 100.f, 0.f, pct(), 1.f);
+    p.f (macroBright, "Macro: Brilho", -100.f, 100.f, 0.f, signedPct(), 1.f);
+    p.f (macroControl, "Macro: Controle", 0.f, 100.f, 0.f, pct(), 1.f);
 
     return std::move (p.layout);
 }

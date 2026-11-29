@@ -143,6 +143,9 @@ namespace id
     MILION_ID (rvbDamp) MILION_ID (rvbLowCut) MILION_ID (rvbMod) MILION_ID (rvbDuck) MILION_ID (rvbMix)
 
     MILION_ID (width) MILION_ID (limOn) MILION_ID (limCeiling)
+
+    // Modo "um botão" (macros por cima da cadeia; 0 = sem efeito)
+    MILION_ID (macroPresence) MILION_ID (macroRasp) MILION_ID (macroSpace) MILION_ID (macroBright) MILION_ID (macroControl)
 #undef MILION_ID
 }
 
