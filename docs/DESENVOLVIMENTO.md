@@ -136,7 +136,12 @@ ctest --test-dir build --output-on-failure
 
 ## CI, instalador e releases
 
-- **Fluxo de trabalho:** a `main` é protegida. Todo código entra por **pull request**, e o merge só é liberado quando os checks **Testes** e **Build (AU, VST3, App)** passam.
+- **Fluxo de trabalho:** a `main` é protegida por rulesets do GitHub:
+  - todo código entra por **pull request** (sem aprovação obrigatória por enquanto), com merge só por **squash** e histórico linear;
+  - o merge só é liberado quando os checks **Testes** e **Build (AU, VST3, App)** passam, com o branch atualizado com a `main`;
+  - a `main` não pode ser apagada nem receber force push, e ninguém tem exceção (nem administradores);
+  - tags de versão (`v*`) são **imutáveis**: não podem ser apagadas nem movidas, para o instalador de uma release nunca mudar;
+  - o branch do PR é apagado automaticamente depois do merge.
 - **CI** (`.github/workflows/build.yml`), em cada push e PR:
   - **Testes:** compila e roda o `MilionTests` (ctest).
   - **Build (AU, VST3, App):** compila universal (arm64 + x86_64), roda o `auval`, gera o `.pkg` e publica como artefato.
