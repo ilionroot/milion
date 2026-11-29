@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../Text.h"
@@ -217,9 +218,35 @@ public:
         name.setBounds (r.removeFromTop (14));
         slider.setBounds (r);
     }
+    // Valor que realmente toca quando uma macro da aba Simples age por cima do botão.
+    // Aparece como um arco fino, do valor do botão até o valor efetivo.
+    void setGhost (std::optional<double> v)
+    {
+        if (v.has_value() && std::abs (*v - slider.getValue()) < 1.0e-3 * (slider.getMaximum() - slider.getMinimum())) v.reset();
+        if (v == ghost) return;
+        ghost = v;
+        repaint();
+    }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (! ghost.has_value()) return;
+        const auto rp = slider.getRotaryParameters();
+        auto b = slider.getBounds().toFloat();
+        b.removeFromBottom ((float) slider.getTextBoxHeight());
+        b = b.reduced (4);
+        const float r = std::min (b.getWidth(), b.getHeight()) * 0.5f + 1.f;
+        const auto c = b.getCentre();
+        auto angleOf = [&] (double v) { return rp.startAngleRadians + (float) slider.valueToProportionOfLength (v) * (rp.endAngleRadians - rp.startAngleRadians); };
+        const float a = angleOf (slider.getValue()), e = angleOf (juce::jlimit (slider.getMinimum(), slider.getMaximum(), *ghost));
+        juce::Path arc;
+        arc.addCentredArc (c.x, c.y, r, r, 0, std::min (a, e), std::max (a, e), true);
+        g.setColour (colours::ok);
+        g.strokePath (arc, juce::PathStrokeType (2.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
     juce::Slider slider;
 
 private:
+    std::optional<double> ghost;
     juce::Label name;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
 };
@@ -259,6 +286,27 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
     bool listen = false;
     juce::Colour normalText;
+};
+
+// Aba do cabeçalho: texto com sublinhado na aba aberta (não parece um botão de ação).
+class TabButton : public juce::TextButton
+{
+public:
+    using juce::TextButton::TextButton;
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        auto r = getLocalBounds().toFloat();
+        const bool on = getToggleState();
+        if (highlighted || down) { g.setColour (colours::text.withAlpha (0.06f)); g.fillRoundedRectangle (r.reduced (1), 4); }
+        g.setColour (on ? colours::text : (highlighted ? colours::text.withAlpha (0.85f) : colours::dim));
+        g.setFont (juce::FontOptions (14.f, on ? juce::Font::bold : juce::Font::plain));
+        g.drawText (getButtonText(), r, juce::Justification::centred);
+        if (on)
+        {
+            g.setColour (colours::ember);
+            g.fillRoundedRectangle (r.removeFromBottom (3).reduced (8, 0), 1.5f);
+        }
+    }
 };
 
 class ParamCombo : public juce::ComboBox
@@ -390,6 +438,14 @@ public:
         if (auto it = byId.find (pid); it != byId.end())
             if (auto* t = dynamic_cast<ParamToggle*> (it->second)) t->setListenStyle (true);
     }
+    // Mostra no botão o valor efetivo (macros). Vazio = sem macro agindo.
+    void setGhost (const juce::String& pid, std::optional<double> v)
+    {
+        if (auto it = byId.find (pid); it != byId.end())
+            if (auto* k = dynamic_cast<Knob*> (it->second)) k->setGhost (v);
+    }
+    // Bolinha colorida antes do título (bandas do EQ visual: mesma cor do ponto no gráfico).
+    void setAccent (juce::Colour c) { accent = c; repaint(); }
     bool isPoweredOff() const { return power != nullptr && ! power->getToggleState(); }
 
     // Bloco desligado: os controles ficam acinzentados (continuam editáveis).
@@ -421,8 +477,15 @@ public:
         g.drawRoundedRectangle (r, 8, 1);
         g.setColour (colours::text);
         g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
-        g.drawText (upperPt (title), r.reduced (12, 6).removeFromTop (16).withTrimmedLeft (power ? 22.f : 0.f),
-                    juce::Justification::centredLeft);
+        auto tr = r.reduced (12, 6).removeFromTop (16).withTrimmedLeft (power ? 22.f : 0.f);
+        if (! accent.isTransparent())
+        {
+            g.setColour (accent);
+            g.fillEllipse (tr.removeFromLeft (10).withSizeKeepingCentre (9, 9));
+            tr.removeFromLeft (6);
+            g.setColour (colours::text);
+        }
+        g.drawText (upperPt (title), tr, juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -436,7 +499,7 @@ public:
         {
             // O medidor fica à direita do título, sem passar por cima dele (títulos longos ficam com um medidor menor).
             const float titleW = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)), upperPt (title));
-            const int free = head.getWidth() - (power ? 22 : 0) - (int) std::ceil (titleW) - 10;
+            const int free = head.getWidth() - (power ? 22 : 0) - (accent.isTransparent() ? 0 : 16) - (int) std::ceil (titleW) - 10;
             const int mw = std::min (head.getWidth() / 2, free);
             headerMeter->setVisible (mw >= 24);
             if (mw >= 24) headerMeter->setBounds (head.removeFromRight (mw).reduced (0, 3));
@@ -484,5 +547,6 @@ private:
     std::vector<bool> smallFull;
     std::map<juce::String, juce::Component*> byId;
     Meter* headerMeter = nullptr;
+    juce::Colour accent { juce::Colours::transparentBlack };
 };
 } // namespace milion::ui
