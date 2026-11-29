@@ -110,7 +110,7 @@ std::vector<Preset> build()
     add ("Rouco Presente", "Rouco Presente", "Presença em 3 kHz e textura que destaca a rouquidão sem endurecer."_u,
          voice + tone (0.5f, 4, 3200, 2.5f, 11000, 0.9f) + rasp (35, 30) + punch (20, 40)
              + comp (Opto, -22, 3.5f, 12, 90) + verb (Plate, 1.1f, 12, 30) + echo (D8, 7, 20, 65) + V { { mudGain, -3 } }
-             + ride (55) + breath (-8));
+             + breath (-8)); // sem rider: aqui a macro Controle faz esse papel (é o preset de teste das macros)
     add ("Rouco Presente", "Rasgado na Frente", "Rouquidão em evidência, voz bem à frente do arranjo."_u,
          voice + tone (1, 5, 2600, 2, 11000, 0.9f) + rasp (55, 45, 2400, 70, 50) + punch (30, 55)
              + comp (Vintage, -22, 4, 8, 80) + verb (Plate, 1.0f, 10, 25) + echo (D8, 6, 15, 70)

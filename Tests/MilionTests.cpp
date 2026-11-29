@@ -916,6 +916,33 @@ public:
             expectGreaterThan (r, -22.f);
         }
 
+        beginTest ("Controle num preset com rider deixa a voz mais constante, sem bombear"_u);
+        {
+            auto sig = voiceLike (3.0);
+            const int g0 = (int) (1.5 * kSr);
+            const auto& list = milion::factoryPresets();
+            int idx = -1;
+            for (int k = 0; k < (int) list.size(); ++k) if (list[(size_t) k].name == "Sertanejo Atual") { idx = k; break; }
+            expect (idx >= 0);
+            auto spread = [&] (float ctl)
+            {
+                MilionProcessor p; p.setCurrentProgram (juce::jmax (0, idx));
+                expect (p.apvts.getRawParameterValue ("riderOn")->load() > 0.5f);
+                setParam (p, "macroControl", ctl);
+                return levelSpreadDb (render (p, sig), g0);
+            };
+            float prev = spread (0);
+            const float s0 = prev;
+            for (float c : { 25.f, 50.f, 75.f, 100.f })
+            {
+                const float s = spread (c);
+                logMessage ("Controle " + juce::String (c) + ": " + juce::String (s, 2) + " dB");
+                expectLessOrEqual (s, prev + 0.1f, "subir o Controle não deve deixar o nível mais irregular");
+                prev = s;
+            }
+            expectLessThan (prev, s0, "Controle no máximo deve nivelar mais que no zero");
+        }
+
         beginTest ("Trocar de preset zera as macros e salvar guarda elas"_u);
         {
             MilionProcessor p;
@@ -1109,6 +1136,17 @@ public:
             expect (! isOn (*b, "breathOn"), "a bossa mantém as respirações naturais"_u);
             for (auto name : { "Rouquidão Suave"_u, "Soul Vintage"_u, "Aço - Batida"_u })
                 if (auto* pr = find (name)) expect (! isOn (*pr, "riderOn"), name + ": a dinâmica faz parte do som");
+        }
+
+        beginTest ("Trocar de preset não mexe na baixa latência"_u);
+        {
+            MilionProcessor p;
+            p.setLowLatency (true);
+            for (int i = 0; i < p.getNumPrograms(); ++i) p.setCurrentProgram (i);
+            expect (p.isLowLatency(), "a baixa latência é escolha de quem grava, não do preset"_u);
+            p.setLowLatency (false);
+            p.setCurrentProgram (0);
+            expect (! p.isLowLatency(), "preset não deve ligar a baixa latência"_u);
         }
 
         beginTest ("Bandas do EQ visual chegam ao processador"_u);
