@@ -213,6 +213,21 @@ std::vector<Preset> build()
     add ("Efeitos", "Voz Anos 80 (Gated)", "Reverb grande que corta de repente, com compressor FET na cara.",
          voice + tone (0.5f, 3.5f, 3000, 3) + comp (3, -24, 6, 2, 60) + verb (8, 3.0f, 30, 10, 8000, 300));
 
+    // ---------------- Harmonias (vozes extras; ajuste o Tom e a Escala da música)
+    add ("Harmonias", "Coro em 3ª e 5ª"_u, "Duas vozes extras (3ª e 5ª acima) abertas no estéreo, como um coro de apoio."_u,
+         voice + tone (1, 2.5f, 3000, 3) + comp (Opto, -21, 3.5f, 10, 90) + verb (Hall, 1.8f, 16, 35)
+             + V { { harmOn, 1 }, { hv1On, 1 }, { hv1Interval, 6 }, { hv1Level, -7 }, { hv1Pan, -55 },
+                   { hv2On, 1 }, { hv2Interval, 8 }, { hv2Level, -9 }, { hv2Pan, 55 } });
+    add ("Harmonias", "Gospel em Bloco", "Três vozes (3ª acima, 5ª acima e 3ª abaixo) para refrões cheios."_u,
+         voice + tone (1, 3, 3000, 3) + comp (Opto, -22, 4, 10, 90) + verb (Hall, 2.2f, 18, 35)
+             + V { { harmOn, 1 }, { hv1On, 1 }, { hv1Interval, 6 }, { hv1Level, -7 }, { hv1Pan, -60 },
+                   { hv2On, 1 }, { hv2Interval, 8 }, { hv2Level, -9 }, { hv2Pan, 60 },
+                   { hv3On, 1 }, { hv3Interval, 4 }, { hv3Level, -9 }, { hv3Pan, 0 } });
+    add ("Harmonias", "Oitava Abaixo (grave)", "Uma voz uma oitava abaixo, discreta, para dar corpo."_u,
+         voice + tone (1.5f, 2, 3000, 2) + comp (Opto, -21, 3.5f, 10, 90) + verb (Plate, 1.3f, 13, 28)
+             + V { { harmOn, 1 }, { hv1On, 1 }, { hv1Interval, 0 }, { hv1Level, -10 }, { hv1Pan, 0 }, { hv1Formant, -0.5f },
+                   { hv2On, 0 }, { hv3On, 0 } });
+
     // ---------------- Fala
     add ("Fala", "Podcast / Fala", "Voz falada limpa, nivelada e sem reverb.",
          voice + tone (1, 2.5f, 3000, 2) + comp (Opto, -22, 4, 8, 120)

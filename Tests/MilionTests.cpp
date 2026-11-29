@@ -192,7 +192,8 @@ public:
 
         struct Opt { const char* pid; int count; const char* extraOn; };
         const Opt opts[] = { { "compStyle", 6, "compOn" }, { "dlyMode", 4, "dlyOn" }, { "rvbType", 9, "rvbOn" },
-                             { "chMode", 4, "chOn" }, { "ampType", 5, "ampOn" }, { "ampCab", 3, "ampOn" } };
+                             { "chMode", 4, "chOn" }, { "ampType", 5, "ampOn" }, { "ampCab", 3, "ampOn" },
+                             { "hv1Interval", 11, "harmOn" }, { "harmMode", 2, "harmOn" } };
         for (auto& o : opts)
         {
             beginTest (juce::String ("Todas as opções de "_u) + o.pid);
@@ -443,6 +444,115 @@ public:
     }
 };
 
+class HarmonyTests : public juce::UnitTest
+{
+public:
+    HarmonyTests() : juce::UnitTest ("Harmonias", "Milion") {}
+
+    // Passa um sinal pelo motor de afinação e devolve as 3 vozes extras (uma por canal).
+    juce::AudioBuffer<float> voices (milion::dsp::PitchEngine& e, const juce::AudioBuffer<float>& in)
+    {
+        const int n = in.getNumSamples(), lat = e.getLatency();
+        juce::AudioBuffer<float> out (3, n), hv (3, kBlock);
+        std::vector<float> x ((size_t) kBlock);
+        for (int pos = 0; pos < n + lat; pos += kBlock)
+        {
+            const int k = std::min (kBlock, n + lat - pos);
+            for (int i = 0; i < k; ++i) x[(size_t) i] = pos + i < n ? in.getSample (0, pos + i) : 0.f;
+            e.setHostTime (std::nullopt, false);
+            e.process (x.data(), k, hv.getArrayOfWritePointers());
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < k; ++i)
+                    if (pos + i - lat >= 0 && pos + i - lat < n) out.setSample (c, pos + i - lat, hv.getSample (c, i));
+        }
+        return out;
+    }
+    static juce::AudioBuffer<float> channel (const juce::AudioBuffer<float>& b, int c)
+    {
+        juce::AudioBuffer<float> r (2, b.getNumSamples());
+        r.copyFrom (0, 0, b, c, 0, b.getNumSamples()); r.copyFrom (1, 0, b, c, 0, b.getNumSamples());
+        return r;
+    }
+
+    void runTest() override
+    {
+        using namespace milion::dsp;
+        const int major = milion::scales()[1].mask, minor = milion::scales()[2].mask;
+
+        beginTest ("Intervalos diatônicos no tom"_u);
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::ThirdUp, 0, major), 67);   // Mi -> Sol em Dó maior
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::FifthUp, 0, major), 71);   // Mi -> Si
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::ThirdDown, 0, major), 60); // Mi -> Dó
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::OctaveDown, 0, major), 52);
+        expectEquals (harmonyTarget (60, (int) HarmonyInterval::ThirdUp, 0, major), 64);   // Dó -> Mi (3ª maior)
+        expectEquals (harmonyTarget (62, (int) HarmonyInterval::ThirdUp, 0, major), 65);   // Ré -> Fá (3ª menor)
+        expectEquals (harmonyTarget (57, (int) HarmonyInterval::ThirdUp, 4, minor), 60);   // Lá -> Dó em Mi menor
+        expectEquals (harmonyTarget (57, (int) HarmonyInterval::SixthDown, 4, minor), 48); // Lá -> Dó abaixo
+        expectEquals (harmonyTarget (60, (int) HarmonyInterval::ThirdUp, 0, 0xFFF), 64);   // cromática usa a maior do tom
+
+        auto engine = [&] (PitchEngine& e, NoteStore& ns)
+        {
+            e.prepare (kSr); e.notes = &ns;
+            e.settings.amount = 0; e.settings.transpose = 0; // voz principal intacta
+            e.harmony.enabled = true; e.harmony.key = 4; e.harmony.scaleMask = minor;
+            for (auto& v : e.harmony.voices) { v.on = true; v.humanize = 0; v.formantSemis = 0; }
+            e.harmony.voices[0].interval = (int) HarmonyInterval::ThirdUp;
+            e.harmony.voices[1].interval = (int) HarmonyInterval::FifthUp;
+            e.harmony.voices[2].interval = (int) HarmonyInterval::OctaveDown;
+        };
+        const auto in = voiceLike (4.0, 220.f, 0.f, 5); // Lá3 (57)
+
+        beginTest ("Cada voz sai na nota da escala (Lá em Mi menor: Dó, Mi e Lá abaixo)"_u);
+        {
+            PitchEngine e; NoteStore ns; engine (e, ns);
+            const auto hv = voices (e, in);
+            const float m0 = measuredMidi (channel (hv, 0)), m1 = measuredMidi (channel (hv, 1)), m2 = measuredMidi (channel (hv, 2));
+            logMessage ("vozes: " + juce::String (m0, 2) + " / " + juce::String (m1, 2) + " / " + juce::String (m2, 2) + " (alvos 60, 64, 45)");
+            expectWithinAbsoluteError (m0, 60.f, 0.1f);
+            expectWithinAbsoluteError (m1, 64.f, 0.1f);
+            expectWithinAbsoluteError (m2, 45.f, 0.1f);
+            expectGreaterThan (rmsDb (channel (hv, 0)), rmsDb (in) - 6.f, "a voz extra está baixa demais");
+        }
+
+        beginTest ("Modo MIDI: a nota segurada vira a voz; vozes sem nota ficam mudas");
+        {
+            PitchEngine e; NoteStore ns; engine (e, ns);
+            e.harmony.midi = true;
+            e.noteOn (62); // Ré4
+            const auto hv = voices (e, in);
+            const float m0 = measuredMidi (channel (hv, 0));
+            logMessage ("voz MIDI: " + juce::String (m0, 2) + " (alvo 62)");
+            expectWithinAbsoluteError (m0, 62.f, 0.1f);
+            expectLessThan (rmsDb (channel (hv, 1)), -80.f, "a voz sem nota MIDI deveria ficar muda");
+        }
+
+        beginTest ("No plugin: harmonias somam ao som sem mudar a latência"_u);
+        {
+            MilionProcessor off; allOff (off);
+            const auto dryOut = render (off, in);
+            const int latOff = off.getLatencySamples();
+            MilionProcessor p; allOff (p);
+            setParam (p, "harmOn", 1); setParam (p, "pitchKey", 4); setParam (p, "pitchScale", 2);
+            const auto out = render (p, in);
+            expectEquals (p.getLatencySamples(), latOff);
+            expect (allFinite (out));
+            const float added = rmsDb (out, 0, in.getNumSamples()) - rmsDb (dryOut, 0, in.getNumSamples());
+            logMessage ("harmonias somaram " + juce::String (added, 1) + " dB");
+            expectGreaterThan (added, 0.4f);
+            // A voz principal continua alinhada: o resíduo em relação à entrada é só o das harmonias.
+            float l = 0, r = 0;
+            for (int i = 0; i < in.getNumSamples(); ++i) { l += std::abs (out.getSample (0, i)); r += std::abs (out.getSample (1, i)); }
+            expectGreaterThan (std::abs (l - r) / (l + r), 0.01f, "o pan das vozes deveria abrir o estéreo");
+
+            MilionProcessor g; g.switchSource (1); allOff (g);
+            const auto gOff = render (g, in);
+            setParam (g, "harmOn", 1);
+            const float rg = residualDb (gOff, render (g, in));
+            expectLessThan (rg, -80.f, "no modo Violão as harmonias não devem soar"_u);
+        }
+    }
+};
+
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
@@ -450,6 +560,7 @@ static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
 static OneKnobTests oneKnobTests;
+static HarmonyTests harmonyTests;
 
 int main()
 {
