@@ -82,6 +82,9 @@ public:
     std::atomic<int> blocksWhileStopped { 0 };
     // Prévia da afinação manual: toca direto na saída de som do computador (não depende da DAW).
     bool startPreview (double t);
+    // Prévia na aba Harmonias: a mesma voz gravada, com as vozes extras e os trechos marcados.
+    bool startHarmonyPreview (double t);
+    bool hasRecordedVoice() const { return capture.hasAudio(); }
     void stopPreview() { preview.stop(); }
     bool isPreviewing() const { return preview.isPlaying(); }
     double previewPosition() const { return preview.position(); }
