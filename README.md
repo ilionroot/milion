@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 🎙️ **Feito para voz e violão** | Chave **Voz / Violão** no topo. Cada modo tem seus presets e sua análise automática. |
+| 🎙️ **Feito para voz e violão** | Chave **Voz / Violão/Guitarra** no topo. Cada modo tem seus presets e sua análise automática. |
 | 🪄 **Modo "um botão"** | Aba **Simples**: cinco botões grandes (Presença, Rouquidão, Espaço, Brilho, Controle) que mexem na cadeia inteira de uma vez, por cima do preset. |
 | 🧠 **Botão Analisar** | Ouve 10 s da faixa e ajusta sozinho filtro de graves, ressonâncias (abafado, nasal, boom), de-esser, compressor, ruído e até o tom da afinação. Tem **Desfazer**. |
 | 🎚️ **Referência** | Carregue o áudio de uma voz ou violão com o som que você quer: o Milion compara com a sua faixa e cria um EQ de 27 faixas, além de ajustar compressão, ambiente, largura e "S" para chegar perto. |
@@ -57,7 +57,7 @@
     <td colspan="2"><img src="docs/images/presets-violao.jpg" alt="Presets de violão"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Modo Violão: presets de aço, nylon e "som de guitarra"</sub></td>
+    <td colspan="2" align="center"><sub>Modo Violão/Guitarra: presets de aço, nylon e "som de guitarra"</sub></td>
   </tr>
 </table>
 
@@ -79,7 +79,7 @@ Baixe o arquivo do seu sistema na página de [Releases](https://github.com/ilion
 
 ## 🚀 Começando em 1 minuto
 
-1. Coloque o Milion na faixa de voz (ou de violão) e escolha **Voz** ou **Violão** no topo.
+1. Coloque o Milion na faixa de voz (ou de violão) e escolha **Voz** ou **Violão/Guitarra** no topo.
 2. Escolha um preset, por exemplo **Rouco Presente**, **Soul Carioca (estilo Os Garotin)** ou **Guitarra · Indie com Chorus**.
 3. Dê play num trecho com voz e clique em **Analisar**. Não gostou? Clique em **Desfazer**.
 4. Ajuste por ouvido: o jeito mais rápido são os cinco botões da aba **Simples**. Para ir fundo, use a aba **Mix** (e o **Editar** de cada bloco) ou a aba **EQ**. Na dúvida, clique no **ⓘ** de cada bloco.

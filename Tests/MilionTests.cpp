@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
+#include "../Source/ui/PitchEditor.h"
 #include "../Source/ui/EqGraph.h"
 
 namespace
@@ -601,6 +602,162 @@ public:
         expectEquals ((int) val (q, "ampOn"), 1);
         q.switchSource (0);
         expectWithinAbsoluteError (val (q, "presGain"), 7.f, 0.01f);
+
+        beginTest ("No modo Voz o amp de guitarra não age, mesmo ligado"_u);
+        {
+            const auto in = voiceLike (1.0);
+            MilionProcessor ref; allOff (ref);
+            const auto outRef = render (ref, in);
+            MilionProcessor v; allOff (v);
+            setParam (v, "ampOn", 1); setParam (v, "ampType", 3); setParam (v, "ampDrive", 80);
+            expectLessThan (residualDb (outRef, render (v, in)), -80.f);
+
+            MilionProcessor g; allOff (g); setParam (g, "source", 1);
+            const auto outGtr = render (g, in);
+            MilionProcessor ga; allOff (ga); setParam (ga, "source", 1);
+            setParam (ga, "ampOn", 1); setParam (ga, "ampType", 3); setParam (ga, "ampDrive", 80);
+            expectGreaterThan (residualDb (outGtr, render (ga, in)), -40.f, "no violão/guitarra o amp deve mudar o som");
+        }
+    }
+};
+
+class PlatformTests : public juce::UnitTest
+{
+public:
+    PlatformTests() : juce::UnitTest ("Plataformas (macOS, Windows, Linux)"_u, "Milion") {}
+    void runTest() override
+    {
+        beginTest ("Textos com acento chegam inteiros em UTF-8"_u);
+        const auto s = "Violão"_u;
+        expectEquals (s.length(), 6);
+        expect (s[4] == (juce::juce_wchar) 0x00E3, "o 'ã' foi trocado: o compilador não leu o código como UTF-8");
+        expectEquals ("Aço"_u.toUTF8().sizeInBytes(), (size_t) 5); // A + ç (2 bytes) + o + \0
+
+        beginTest ("Preset do usuário com acento e caracteres proibidos no Windows salva e reabre"_u);
+        MilionProcessor p;
+        setParam (p, "presGain", 4.5f);
+        const auto name = "Teste: Violão \"ao vivo\" 1/2?"_u;
+        expect (milion::saveUserPreset (p.apvts, name), "não salvou em " + milion::userPresetFolder().getFullPathName());
+        juce::File saved;
+        for (auto& f : milion::userPresets())
+            if (f.getFileName().startsWith ("Teste"))
+                saved = f;
+        expect (saved.existsAsFile(), "o arquivo do preset não apareceu na lista");
+        MilionProcessor q;
+        expect (milion::loadUserPreset (q.apvts, saved));
+        expectWithinAbsoluteError (q.apvts.getRawParameterValue ("presGain")->load(), 4.5f, 0.01f);
+        saved.deleteFile();
+    }
+};
+
+class PianoRollTests : public juce::UnitTest
+{
+public:
+    PianoRollTests() : juce::UnitTest ("Piano-roll"_u, "Milion") {}
+
+    static std::vector<milion::dsp::PitchNote> sampleNotes()
+    {
+        std::vector<milion::dsp::PitchNote> ns (3);
+        const float det[] = { 60.3f, 63.6f, 66.8f };
+        for (int i = 0; i < 3; ++i)
+        {
+            ns[(size_t) i].start = i * 0.5; ns[(size_t) i].end = i * 0.5 + 0.4;
+            ns[(size_t) i].detected = det[i]; ns[(size_t) i].target = det[i];
+        }
+        return ns;
+    }
+
+    void runTest() override
+    {
+        using milion::dsp::NoteHistory;
+        using milion::dsp::PitchNote;
+
+        beginTest ("Desfazer e refazer voltam exatamente ao estado anterior"_u);
+        {
+            NoteHistory h;
+            auto cur = sampleNotes();
+            const auto original = cur;
+            expect (! h.canUndo() && ! h.canRedo());
+            h.push (cur); cur[0].target = 62.f;
+            h.push (cur); cur[1].enabled = false;
+            expect (h.undo (cur));
+            expect (cur[1].enabled);
+            expectWithinAbsoluteError (cur[0].target, 62.f, 1e-6f);
+            expect (h.undo (cur));
+            expectWithinAbsoluteError (cur[0].target, original[0].target, 1e-6f);
+            expect (! h.undo (cur), "nada mais para desfazer");
+            expect (h.redo (cur) && h.redo (cur));
+            expect (! cur[1].enabled);
+            expect (! h.redo (cur), "nada mais para refazer");
+
+            beginTest ("Uma edição nova apaga o Refazer"_u);
+            h.undo (cur);
+            expect (h.canRedo());
+            h.push (cur); cur[2].target = 70.f;
+            expect (! h.canRedo());
+        }
+
+        beginTest ("Valores seguidos de um slider viram uma etapa só"_u);
+        {
+            NoteHistory h;
+            auto cur = sampleNotes();
+            for (int i = 1; i <= 5; ++i) { h.push (cur, 7); cur[0].flatten = i * 0.2f; }
+            expect (h.undo (cur));
+            expectWithinAbsoluteError (cur[0].flatten, 0.f, 1e-6f);
+            expect (! h.canUndo());
+            // Depois de breakCoalescing o mesmo tag abre uma etapa nova.
+            h.push (cur, 7); cur[0].flatten = 0.5f;
+            h.breakCoalescing();
+            h.push (cur, 7); cur[0].flatten = 0.9f;
+            expect (h.undo (cur));
+            expectWithinAbsoluteError (cur[0].flatten, 0.5f, 1e-6f);
+        }
+
+        beginTest ("O histórico tem limite"_u);
+        {
+            NoteHistory h;
+            auto cur = sampleNotes();
+            for (size_t i = 0; i < NoteHistory::kMaxSteps + 50; ++i) h.push (cur);
+            int n = 0;
+            while (h.undo (cur)) ++n;
+            expectEquals (n, (int) NoteHistory::kMaxSteps);
+        }
+
+        beginTest ("Corrigir centro: 0%, 50% e 100%"_u);
+        {
+            using milion::ui::PitchEditor;
+            const int cMajor = 0b101010110101; // Dó maior: C D E F G A B
+            auto ns = sampleNotes();
+            PitchEditor::applyCenterCorrection (ns, {}, 0.f, 0, cMajor);
+            for (size_t i = 0; i < ns.size(); ++i) expectWithinAbsoluteError (ns[i].target, ns[i].detected, 1e-5f);
+            PitchEditor::applyCenterCorrection (ns, {}, 1.f, 0, cMajor);
+            expectWithinAbsoluteError (ns[0].target, 60.f, 1e-5f); // C
+            expectWithinAbsoluteError (ns[1].target, 64.f, 1e-5f); // 63,6 -> E (D# não está na escala)
+            expectWithinAbsoluteError (ns[2].target, 67.f, 1e-5f); // G
+            ns = sampleNotes();
+            PitchEditor::applyCenterCorrection (ns, { 1 }, 0.5f, 0, cMajor);
+            expectWithinAbsoluteError (ns[1].target, 63.8f, 1e-5f);
+            expectWithinAbsoluteError (ns[0].target, ns[0].detected, 1e-5f); // fora da seleção: intacta
+        }
+
+        beginTest ("Editor: macro entra no histórico e o Desfazer restaura"_u);
+        {
+            MilionProcessor p;
+            milion::ui::PitchEditor ed (p);
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); p.notes.notes = sampleNotes(); }
+            expect (! ed.canUndo());
+            ed.correctCenter (1.f);
+            expect (ed.canUndo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectWithinAbsoluteError (p.notes.notes[0].target, std::round (p.notes.notes[0].target), 1e-5f); }
+            ed.snapToScale();
+            expect (ed.undo() && ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectWithinAbsoluteError (p.notes.notes[1].target, 63.6f, 1e-5f); }
+            expect (ed.redo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectWithinAbsoluteError (p.notes.notes[1].target, 64.f, 1e-5f); }
+            ed.clearAll();
+            expect (ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 3); }
+        }
     }
 };
 
@@ -1047,6 +1204,8 @@ static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static PlatformTests platformTests;
+static PianoRollTests pianoRollTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;

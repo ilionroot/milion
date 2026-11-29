@@ -400,7 +400,8 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         meters.compGr.store (compActive ? comp.getGainReductionDb() : 0.f);
         if (on (id::dsOn)) deEsser.process (w, 2, n);
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
-        if (on (id::ampOn)) amp.process (w, n);
+        // Amp de guitarra só no modo Violão/Guitarra: na voz ele fica escondido e não age.
+        if (guitar && on (id::ampOn)) amp.process (w, n);
         warmthEq.process (w, 2, n); presEq.process (w, 2, n); airEq.process (w, 2, n); brightEq.process (w, 2, n);
 
         // EQ visual, com o analisador ouvindo antes e depois dele.

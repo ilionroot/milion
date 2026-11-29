@@ -32,7 +32,7 @@ private:
 
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
-    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
+    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
     juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
@@ -52,8 +52,10 @@ private:
     std::unique_ptr<milion::ui::ModulePanel> pitchPanel, autoPanel, adjPanel, manualPanel;
     milion::ui::PitchEditor pitchEditor;
     juce::TextButton recordButton { "Gravar melodia" }, snapButton { "Encaixar na escala" },
-                     resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" };
-    juce::Slider flattenSlider;
+                     resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" },
+                     undoEditButton { "Desfazer" }, redoEditButton { "Refazer" }, centerButton { "Corrigir centro" };
+    juce::Slider flattenSlider, centerSlider;
+    void updateEditHistoryButtons();
     juce::Label flattenLabel, liveLabel, flattenHintL, flattenHintR;
 
     // Página Harmonias

@@ -24,7 +24,7 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 |---|---|
 | **< Preset >** | Escolhe um preset. O menu mostra só os presets do modo atual (voz ou violão). As setas andam entre eles. |
 | **Salvar** | Salva o som atual como preset seu (fica em `Milion/Presets`, dentro da pasta Música do seu usuário; no Mac, `~/Music/Milion/Presets`). |
-| **Voz / Violão** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão as abas Afinação e Harmonias somem, o De-esser vira **Ruído de cordas**, a Textura vira **Textura / saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
+| **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra as abas Afinação e Harmonias somem, aparece o bloco **Amp / guitarra**, o De-esser vira **Ruído de cordas**, a Textura vira **Textura / saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
 | **Analisar** | Ouve 10 s do que está tocando **na faixa onde o Milion está** e ajusta a cadeia para essa gravação. |
 | **Desfazer** | Volta só os controles que o Analisar mudou. |
 | **Simples / Mix / EQ / Afinação / Harmonias / Referência** | Alternam entre o modo simples (cinco botões), a tela de efeitos, o EQ visual, a afinação, as harmonias e a referência. |
@@ -47,13 +47,13 @@ O que muda enquanto ela está ligada:
 
 - A **redução de ruído** fica pausada (a barra de baixo avisa). O gate, o anti-pop e o resto continuam.
 - A **afinação** usa uma janela de análise menor: segue a voz a partir de ~100 Hz (vozes muito graves, abaixo de Sol2, passam sem correção) e pode ficar um pouco menos estável em notas longas.
-- O botão vale para o projeto inteiro: não muda ao trocar de preset nem entre Voz e Violão, e fica salvo com o projeto.
+- O botão vale para o projeto inteiro: não muda ao trocar de preset nem entre Voz e Violão/Guitarra, e fica salvo com o projeto.
 
 Depois de gravar, desligue para mixar com a qualidade máxima. A latência atual aparece sempre na barra de baixo.
 
 ## Fluxo recomendado
 
-1. **Escolha o modo** (Voz ou Violão) e, em *Entrada e microfone*, o seu microfone. No violão, escolha também Aço/Nylon e Microfonado/Plugado.
+1. **Escolha o modo** (Voz ou Violão/Guitarra) e, em *Entrada e microfone*, o seu microfone. No violão, escolha também Aço/Nylon e Microfonado/Plugado.
 2. **Escolha um preset** próximo do estilo da música.
 3. **Dê play num trecho com som e clique em Analisar.** Ele ajusta o corte de graves, os cortes de ressonância, o de-esser, o compressor, a limpeza de ruído e, se tiver certeza, o tom da afinação. O resumo aparece na barra de baixo.
 4. **Ajuste por ouvido.** O jeito mais rápido é a aba **Simples**: cinco botões grandes que mexem em tudo de uma vez. Na aba Mix, os controles mais úteis são *Presença* e *Ar* (Tom), *Rouquidão* (Textura), *Mistura* do reverb e do delay.
@@ -71,7 +71,7 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 | **Brilho** | mais escuro | mais ar e brilho | Agudos a partir de 4,5 kHz (±8 dB) e um pouco do Ar do Tom. Para a direita o de-esser trabalha mais, para o "s" não estourar. |
 | **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. Se o preset usa o vocal rider, sobe a intensidade do rider e mexe pouco no compressor, para a voz não bombear. |
 
-**Zerar macros** volta os cinco para o zero. Trocar de preset também zera. As macros ficam salvas no projeto e no preset do usuário, e cada modo (Voz e Violão) guarda as suas. Dá para automatizar na DAW (aparecem como "Macro: …").
+**Zerar macros** volta os cinco para o zero. Trocar de preset também zera. As macros ficam salvas no projeto e no preset do usuário, e cada modo (Voz e Violão/Guitarra) guarda as suas. Dá para automatizar na DAW (aparecem como "Macro: …").
 
 ## Os blocos da aba Mix
 
@@ -88,12 +88,12 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias 
 | **Limpeza** | Corte de graves (ronco, vento), anti-pop ("p" e "b" estourados) e anti-zumbido de 60 Hz. |
 | **Ruído e chiado** | Redução de ruído que aprende o chiado de fundo sozinha, e gate para as pausas. |
 | **EQ corretivo** | Tira o som abafado (~250 Hz) e o nasal (~1 kHz). |
-| **Rider e respiração** | *Vocal rider*: sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *De-breath*: acha as respirações entre as frases e abaixa (ou realça, com Resp. dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão sobra só o rider (*Nivelador*). |
+| **Rider e respiração** | *Vocal rider*: sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *De-breath*: acha as respirações entre as frases e abaixa (ou realça, com Resp. dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão/Guitarra sobra só o rider (*Nivelador*). |
 | **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador. O medidor GR mostra quanto está reduzindo. |
 | **De-esser** | Abaixa só os "S" estridentes (sibilância). "Ouvir 's'" ajuda a achar a frequência certa. |
 | **Tom** | Calor (corpo), Presença (voz à frente) e Ar (brilho). |
 | **Textura / rouquidão** | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
-| **Amp / guitarra** | Amplificador e gabinete simulados, para o violão soar como guitarra. |
+| **Amp / guitarra** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
 | **Punch e doubler** | Punch = compressão paralela (mais firmeza). Doubler = voz dobrada e mais larga. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
@@ -105,7 +105,7 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias 
 Todos os blocos da página Mix, menos o EQ corretivo e o Tom (esses dois se editam arrastando os pontos na [aba EQ](#aba-eq)), têm o botão **Editar** no cabeçalho, que abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
-- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
+- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
 - **Limpeza**: o filtro de graves (arraste o corte), a faixa vigiada pelo anti-pop (frequência e sensibilidade) e os entalhes do anti-zumbido.
 - **Compressor**: curva de entrada x saída (arraste o limiar, a razão na ponta direita e o joelho na base) e o desenho do ataque e do relaxamento. O ponto verde é o seu som ao vivo. A curva mostra o que o estilo realmente usa: no Bus a razão para em 4:1, no Óptico o joelho é de pelo menos 10 dB, no Limitador razão e ataque são fixos. A linha tracejada é o que os botões pedem.
 - **Ruído e chiado** (gate): curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
@@ -191,7 +191,7 @@ Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com 
 ## Presets
 
 - **Voz:** Rouco Presente (série pensada para voz rouca com presença), MPB, Intimista, R&B, Soul (incluindo *Soul Carioca, estilo Os Garotin*), Bossa Nova, Samba e Pagode, Sertanejo, Gospel, Pop, Rock, Rap e Trap, Lo-fi, Efeitos (Shimmer, Eco de Fita, Delay Reverso, Voz Anos 80), Harmonias (Coro em 3ª e 5ª, Gospel em Bloco, Oitava Abaixo), Fala e Microfones.
-- **Violão:** Aço, Nylon, Estilos e **Som de guitarra** (Acústico de Palco, Violão Elétrico, Limpa Jazz/Soul, Funk, Indie com Chorus, Dream Pop, Crunch Blues, Rock Clássico, Distorção Pesada, Fuzz, Funk com Phaser, Surf com Mola, Flanger Jato, Solo com Delay).
+- **Violão/Guitarra:** Aço, Nylon, Estilos e **Som de guitarra** (Acústico de Palco, Violão Elétrico, Limpa Jazz/Soul, Funk, Indie com Chorus, Dream Pop, Crunch Blues, Rock Clássico, Distorção Pesada, Fuzz, Funk com Phaser, Surf com Mola, Flanger Jato, Solo com Delay).
 
 Os presets de voz já ligam o **vocal rider** e o **de-breath** na medida do estilo: quase nada na bossa e no samba de roda, mais forte no pop, sertanejo, R&B e fala. Alguns também usam bandas do **EQ visual** (Lo-fi, Soul Carioca, Rap Seco, Vocal de Fundo, Aço Dedilhado, Violão Lo-fi). As **harmonias** só vêm ligadas nos presets da categoria Harmonias.
 
