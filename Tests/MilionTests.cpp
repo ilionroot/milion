@@ -1971,6 +1971,214 @@ public:
 };
 
 // =================================================================================================
+class WindowAndHelpTests : public juce::UnitTest
+{
+public:
+    WindowAndHelpTests() : juce::UnitTest ("Janela redimensionável, ícone de gráfico e dicas por modo"_u, "Milion") {}
+
+    static bool talksAboutVoice (const juce::String& t)
+    {
+        const auto l = t.toLowerCase();
+        for (auto w : { "voz", "cant", "sílab", "respira", "vocal" })
+            if (l.contains (juce::String::fromUTF8 (w))) return true;
+        return false;
+    }
+    static juce::Component* mixPageOf (juce::Component& root)
+    {
+        juce::Component* mix = nullptr; int most = 0;
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            int n = 0;
+            for (auto* k : c.getChildren()) n += dynamic_cast<milion::ui::ModulePanel*> (k) != nullptr ? 1 : 0;
+            if (n > most) { most = n; mix = &c; }
+            for (auto* k : c.getChildren()) walk (*k);
+        };
+        walk (root);
+        return mix;
+    }
+    // Explicação e dicas de um bloco (só o que está à mostra) que ainda falam de voz.
+    static juce::StringArray voiceTexts (milion::ui::ModulePanel& m)
+    {
+        juce::StringArray bad;
+        if (talksAboutVoice (m.getHelpText())) bad.add (m.getModuleTitle() + " (ⓘ)"_u);
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            for (auto* k : c.getChildren())
+            {
+                if (! k->isVisible()) continue;
+                if (auto* tc = dynamic_cast<juce::TooltipClient*> (k))
+                    if (talksAboutVoice (tc->getTooltip())) bad.add (m.getModuleTitle() + ": " + tc->getTooltip());
+                walk (*k);
+            }
+        };
+        walk (m);
+        return bad;
+    }
+
+    void runTest() override
+    {
+        juce::ScopedJuceInitialiser_GUI gui;
+        namespace win = milion::ui::window;
+        const auto storage = win::storageFile();
+
+        beginTest ("Janela: redimensionável, com limites e canto visível"_u);
+        {
+            storage.deleteFile();
+            MilionProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            expect (ed->getWidth() == win::defaultW && ed->getHeight() == win::defaultH, "sem nada guardado abre no tamanho padrão"_u);
+            expect (ed->isResizable(), "a janela tem que ser redimensionável"_u);
+            auto* c = ed->getConstrainer();
+            expect (c != nullptr && c->getMinimumWidth() == win::minW && c->getMinimumHeight() == win::minH && c->getMaximumWidth() >= 2560);
+            ed->setSize (1800, 1000);
+            expect (ed->resizableCorner != nullptr && ed->resizableCorner->isVisible()
+                    && ed->resizableCorner->getRight() == ed->getWidth() && ed->resizableCorner->getBottom() == ed->getHeight(),
+                    "canto de redimensionar no canto de baixo à direita"_u);
+            expect (win::clamp (100, 100) == juce::Point<int> (win::minW, win::minH) && win::clamp (9000, 9000) == juce::Point<int> (win::maxW, win::maxH));
+        }
+
+        beginTest ("Janela: o tamanho fica no projeto e é lembrado na próxima vez"_u);
+        {
+            storage.deleteFile();
+            juce::MemoryBlock saved;
+            {
+                MilionProcessor p;
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                ed->setSize (1700, 950);
+                expect (p.editorWidth.load() == 1700 && p.editorHeight.load() == 950);
+                ed.reset(); // fechar a janela grava o último tamanho
+                p.getStateInformation (saved);
+            }
+            expect (win::loadLast().has_value() && *win::loadLast() == juce::Point<int> (1700, 950), "último tamanho gravado ao fechar"_u);
+            {
+                // Outro projeto, mais tarde, com outro tamanho guardado.
+                win::saveLast (1500, 800);
+                MilionProcessor p;
+                p.setStateInformation (saved.getData(), (int) saved.getSize());
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                expect (ed->getWidth() == 1700 && ed->getHeight() == 950, "o projeto abre no tamanho dele: "_u + ed->getBounds().toString());
+                ed.reset();
+            }
+            {
+                // Milion novo: abre no último tamanho usado.
+                win::saveLast (1500, 800);
+                MilionProcessor p;
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                expect (ed->getWidth() == 1500 && ed->getHeight() == 800, "Milion novo abre no último tamanho: "_u + ed->getBounds().toString());
+            }
+            storage.deleteFile();
+        }
+
+        beginTest ("Janela maior: o gráfico e os blocos ganham espaço"_u);
+        {
+            MilionProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<MilionEditor*> (ed.get());
+            expect (me != nullptr);
+            if (me == nullptr) return;
+            ed->setSize (1420, 820);
+            auto* mix = mixPageOf (*ed);
+            const int mixW = mix != nullptr ? mix->getWidth() : 0;
+            me->openManual (MilionEditor::Manual::Compressor);
+            auto* g = me->getManualEditor().getGraph();
+            const auto small = g != nullptr ? g->getBounds() : juce::Rectangle<int>();
+            ed->setSize (2200, 1300);
+            g = me->getManualEditor().getGraph();
+            expect (g != nullptr && g->getWidth() > small.getWidth() + 600 && g->getHeight() > small.getHeight() + 400,
+                    "gráfico não cresceu: "_u + small.toString() + " -> " + (g != nullptr ? g->getBounds().toString() : juce::String()));
+            expect (mix != nullptr && mix->getWidth() > mixW + 600, "página Mix não cresceu"_u);
+            ed->setSize (win::minW, win::minH);
+            expect (g != nullptr && g->getWidth() > 300 && g->getHeight() > 300, "no tamanho mínimo o gráfico ainda cabe"_u);
+        }
+
+        beginTest ("Blocos: ícone de gráfico no lugar do botão Editar"_u);
+        {
+            MilionProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<MilionEditor*> (ed.get());
+            auto* mix = mixPageOf (*ed);
+            expect (me != nullptr && mix != nullptr);
+            if (me == nullptr || mix == nullptr) return;
+            int icons = 0;
+            milion::ui::ModulePanel* comp = nullptr;
+            for (auto* k : mix->getChildren())
+                if (auto* m = dynamic_cast<milion::ui::ModulePanel*> (k))
+                {
+                    auto* b = m->getEditButton();
+                    expect (b != nullptr, "bloco sem ícone de gráfico: "_u + m->getModuleTitle());
+                    if (b == nullptr) continue;
+                    ++icons;
+                    expect (dynamic_cast<milion::ui::GraphButton*> (b) != nullptr && b->getButtonText() != "Editar", "ainda é o botão Editar"_u);
+                    expect (b->getTooltip().contains ("gráfico"_u), "o ícone precisa de dica: "_u + b->getTooltip());
+                    expect (b->getWidth() <= 30 && b->getHeight() >= 16, "ícone com tamanho de ícone: "_u + b->getBounds().toString());
+                    if (m->getModuleTitle() == "Compressor") comp = m;
+                }
+            expect (icons >= 15, "ícones achados: "_u + juce::String (icons));
+            expect (comp != nullptr);
+            if (comp != nullptr)
+            {
+                comp->getEditButton()->onClick();
+                expect (me->getManualEditor().isOpen(), "clicar no ícone abre o gráfico"_u);
+            }
+        }
+
+        beginTest ("Modo Violão/Guitarra: explicações e dicas não falam de voz"_u);
+        {
+            // Textos de quem aparece no violão.
+            for (auto t : { "Entrada e captação", "Limpeza", "Ruído e gate", "EQ corretivo", "Compressor", "Ruído de cordas", "Timbre",
+                            "Saturação", "Amp", "Modulação", "Punch", "Dobra", "Punch e dobra", "Delay", "Reverb", "Saída", "Nivelador",
+                            "EQ visual", "Referência" })
+            {
+                const auto title = juce::String::fromUTF8 (t);
+                const auto txt = milion::help::module (title, true);
+                expect (txt.isNotEmpty(), "sem explicação no violão: "_u + title);
+                expect (! talksAboutVoice (txt), "explicação do violão fala de voz: "_u + title + "\n" + txt);
+            }
+            expect (milion::help::module ("Punch", false).contains ("voz"), "na voz continua falando de voz"_u);
+            expect (milion::help::param ("punchOn", true) != milion::help::param ("punchOn", false));
+
+            MilionProcessor p;
+            p.switchSource (1);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<MilionEditor*> (ed.get());
+            auto* mix = mixPageOf (*ed);
+            expect (me != nullptr && mix != nullptr);
+            if (me == nullptr || mix == nullptr) return;
+            mix->setVisible (true);
+            for (auto* k : mix->getChildren())
+                if (auto* m = dynamic_cast<milion::ui::ModulePanel*> (k); m != nullptr && m->isVisible())
+                {
+                    expect (m->isGuitarMode());
+                    for (auto& b : voiceTexts (*m)) expect (false, "no violão: "_u + b);
+                }
+
+            // Telas do gráfico de cada bloco.
+            using M = MilionEditor::Manual;
+            for (auto w : { M::Input, M::Cleanup, M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb, M::Modulation, M::Amp,
+                            M::Texture, M::PunchDoubler, M::Output, M::Rider })
+            {
+                me->openManual (w);
+                auto* mp = me->getManualEditor().getPanel();
+                expect (mp != nullptr && mp->isGuitarMode());
+                if (mp != nullptr) for (auto& b : voiceTexts (*mp)) expect (false, "no gráfico, no violão: "_u + b);
+            }
+            // O caso do print: a dica do Punch na tela do gráfico.
+            me->openManual (M::PunchDoubler);
+            auto* punch = me->getManualEditor().getPanel();
+            expect (punch != nullptr && punch->getControlTooltip (milion::id::punchOn).contains ("som mais firme"),
+                    "dica do Punch no violão (era 'voz mais firme')"_u);
+
+            // De volta para a voz: os textos voltam, também na tela aberta.
+            p.switchSource (0);
+            me->timerCallbackForTests();
+            expect (punch != nullptr && punch->getControlTooltip (milion::id::punchOn).contains ("voz mais firme"), "na voz a dica volta"_u);
+            expect (punch != nullptr && ! punch->isGuitarMode());
+            me->getManualEditor().close();
+        }
+    }
+};
+
+// =================================================================================================
 class PresetFeatureTests : public juce::UnitTest
 {
 public:
@@ -2631,6 +2839,7 @@ public:
 };
 
 static InterfaceTests interfaceTests;
+static WindowAndHelpTests windowAndHelpTests;
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
@@ -2655,6 +2864,9 @@ static ProtectionTests protectionTests;
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
+    // Os testes não mexem no tamanho de janela guardado do usuário.
+    milion::ui::window::storageOverride() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-testes-janela.xml");
+    milion::ui::window::storageOverride().deleteFile();
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
     runner.runTestsInCategory ("Milion");

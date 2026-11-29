@@ -28,7 +28,7 @@
 | 🎯 **Afinação automática e manual** | Tom e escala, velocidade, humanizar, tolerância, vibrato, formante. No modo manual você grava a melodia e arrasta as notas num piano-roll, com **Desfazer/Refazer**, o macro **Corrigir centro** e **prévia** que toca direto na saída do computador. |
 | 🎶 **Harmonias automáticas** | Até 3 vozes extras no tom (3ª, 5ª, oitava...), cada uma com volume, pan, formante e humanizar. Modo MIDI opcional: as notas do teclado definem as vozes. |
 | 📈 **EQ visual com analisador** | Aba **EQ**: arraste os pontos sobre o espectro ao vivo (antes e depois), com 6 bandas livres e os EQs da aba Mix no mesmo gráfico. |
-| ✋ **Edição manual com gráficos** | Botão **Editar** em cada bloco da aba Mix: curva do compressor, gate, de-esser, repetições do delay, cauda do reverb, saturação do amp... tudo arrastável. |
+| ✋ **Edição manual com gráficos** | **Ícone de gráfico** em cada bloco da aba Mix: curva do compressor, gate, de-esser, repetições do delay, cauda do reverb, saturação do amp... tudo arrastável. |
 | ⏱️ **Baixa latência para gravar** | Um botão na barra de baixo reduz a latência de ~74 ms para ~32 ms (com afinação) ou 0 ms (sem), para gravar ouvindo o efeito. |
 | 🛡️ **Nunca estoura** | Botão **Proteção** sempre à vista: limitador true peak no fim de tudo, com luz que avisa quando está segurando ou quando estourou. |
 | 🔥 **Rouquidão** | Saturação só na faixa da aspereza vocal: realça a voz rouca sem distorcer o resto. |
@@ -46,7 +46,7 @@
   </tr>
   <tr>
     <td align="center"><sub>Aba Simples: cinco botões que mexem na cadeia inteira</sub></td>
-    <td align="center"><sub>Botão Editar: curva do compressor arrastável</sub></td>
+    <td align="center"><sub>Gráfico do bloco: curva do compressor arrastável</sub></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/images/eq-visual.png" alt="EQ visual com analisador"></td>
@@ -93,7 +93,7 @@ Baixe o arquivo do seu sistema na página de [Releases](https://github.com/ilion
 1. Coloque o Milion na faixa de voz (ou de violão) e escolha **Voz** ou **Violão/Guitarra** no topo.
 2. Escolha um preset, por exemplo **Rouco Presente**, **Soul Carioca (estilo Os Garotin)** ou **Guitarra · Indie com Chorus**.
 3. Dê play num trecho com voz e clique em **Analisar**. Não gostou? Clique em **Desfazer ajuste**.
-4. Ajuste por ouvido: o jeito mais rápido são os cinco botões da aba **Simples**. Para ir fundo, use a aba **Mix** (e o **Editar** de cada bloco) ou a aba **EQ**. Na dúvida, clique no **ⓘ** de cada bloco.
+4. Ajuste por ouvido: o jeito mais rápido são os cinco botões da aba **Simples**. Para ir fundo, use a aba **Mix** (e o ícone de gráfico de cada bloco) ou a aba **EQ**. Na dúvida, clique no **ⓘ** de cada bloco.
 5. Vai gravar ouvindo o efeito no fone? Ligue **Baixa latência** na barra de baixo.
 
 Guia completo: **[docs/GUIA_DO_USUARIO.md](docs/GUIA_DO_USUARIO.md)**. O que já foi feito e o que vem por aí: **[docs/ROADMAP.md](docs/ROADMAP.md)**.

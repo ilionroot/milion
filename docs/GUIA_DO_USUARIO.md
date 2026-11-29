@@ -24,7 +24,7 @@ O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas,
 
 | Controle | O que faz |
 |---|---|
-| **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra as abas Afinação e Harmonias somem, aparece o bloco **Amp**, o De-esser vira **Ruído de cordas**, a Rouquidão vira **Saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
+| **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra as abas Afinação e Harmonias somem, aparece o bloco **Amp**, o De-esser vira **Ruído de cordas**, a Rouquidão vira **Saturação** e aparecem Cordas e Captação. As explicações do **ⓘ** e as dicas do mouse passam a falar do instrumento em vez da voz. Também muda a lista de presets e o que o Analisar procura. |
 | **◀ Preset ▾ ▶** | Escolhe um preset. O menu mostra só os presets do modo atual. As setas andam entre eles. |
 | **Salvar** | Salva o som atual como preset seu (fica em `Milion/Presets`, dentro da pasta Música do seu usuário; no Mac, `~/Music/Milion/Presets`). |
 | **Simples · Mix · EQ \| Afinação · Harmonias \| Referência** | As abas: o modo simples (cinco botões), os blocos de efeito, o EQ visual, a afinação, as harmonias e a referência. A aba ativa fica sublinhada. |
@@ -34,6 +34,12 @@ O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas,
 | **Baixa latência** (barra de baixo, à direita) | Para **gravar ouvindo o efeito**. Ver abaixo. |
 
 ![Modo Violão/Guitarra: aparece o bloco Amp](images/violao.png)
+
+### Tamanho da janela
+
+A janela do Milion pode ser aumentada ou diminuída: arraste o **canto de baixo à direita** (os três risquinhos). Os blocos, os gráficos e os medidores crescem junto. O tamanho mínimo é 1340 x 760.
+
+O tamanho fica guardado **no projeto** (abrir o mesmo projeto depois volta do mesmo jeito) e também como **último tamanho usado**: um Milion novo, em outro projeto, já abre nesse tamanho. Funciona no GarageBand e no Logic (AU), nas DAWs com VST3 e no app independente.
 
 ## Baixa latência (para gravar)
 
@@ -107,7 +113,7 @@ Entrada → Limpeza → Ruído e gate → Microfone/Violão → Afinação + Har
 
 A tela segue essa ordem em 5 colunas: **1 · Limpar** (Entrada, Limpeza, Ruído e gate, EQ corretivo), **2 · Controlar** (Nivelador, Compressor, De-esser), **3 · Timbre** (Amp, Timbre, Rouquidão, Punch), **4 · Espaço** (Dobra, Modulação, Delay, Reverb) e **5 · Saída** (Saída e medidores de entrada, saída, compressor e limitador).
 
-Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, frequências do EQ, tamanho do reverb etc.) ficam no **Editar** do bloco. A Modulação fica recolhida na voz enquanto estiver desligada: clique no título para abrir.
+Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, frequências do EQ, tamanho do reverb etc.) ficam no **gráfico do bloco** (o ícone de gráfico no cabeçalho). A Modulação fica recolhida na voz enquanto estiver desligada: clique no título para abrir.
 
 | Bloco | Para que serve |
 |---|---|
@@ -123,7 +129,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Amp** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
 | **Punch** | Compressão paralela: mais firmeza sem perder a naturalidade. |
-| **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no Editar. |
+| **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no gráfico do bloco. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
 | **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e Proteção contra estouro (com o Teto). |
@@ -132,7 +138,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 
 ![Edição manual do compressor](images/editar.png)
 
-Todos os blocos da página Mix têm o botão **Editar** no cabeçalho. No EQ corretivo e no Timbre ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
+Todos os blocos da página Mix têm um **ícone de gráfico** no cabeçalho, ao lado do ⓘ (passe o mouse por cima para ver a dica). No EQ corretivo e no Timbre ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
 - **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático. Com um microfone seu escolhido, os pontos viram as 5 bandas da curva dele (veja [Criar o seu microfone](#criar-o-seu-microfone)).

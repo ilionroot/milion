@@ -9,6 +9,7 @@
 #include "ui/HarmonySections.h"
 #include "ui/OneKnobPage.h"
 #include "ui/Protection.h"
+#include "ui/WindowSize.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -107,6 +108,7 @@ private:
     milion::ui::MatchGraph matchGraph;
     juce::TextButton loadRefButton { "Carregar referência..."_u }, matchButton { "Igualar minha faixa" };
     juce::Label refInfo, ownInfo, refHelp;
+    juce::String refHelpVoice; // texto da voz; no violão algumas palavras mudam
     std::unique_ptr<juce::FileChooser> chooser;
     void chooseReference();
 

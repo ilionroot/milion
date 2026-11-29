@@ -96,6 +96,8 @@ public:
     float harmonySectionGain (int k) const { return harmGateNow[(size_t) k].load(); }
 
     juce::String currentPresetName { "Padrão"_u };
+    // Tamanho da janela neste projeto (0 = ainda não guardado). Vai junto com o projeto, fora dos presets.
+    std::atomic<int> editorWidth { 0 }, editorHeight { 0 };
 
     // Modo Voz/Violão: cada modo guarda os próprios ajustes. Trocar salva o modo atual e
     // restaura o outro (ou carrega o ponto de partida do instrumento na primeira vez).

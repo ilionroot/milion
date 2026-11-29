@@ -190,6 +190,9 @@ void save (juce::Component& c, const juce::File& dir, const juce::String& name)
 int runShots (const juce::File& dir)
 {
     dir.createDirectory();
+    // Capturas sempre no tamanho padrão, sem ler nem gravar o último tamanho de janela do usuário.
+    milion::ui::window::storageOverride() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-shots-janela.xml");
+    milion::ui::window::storageOverride().deleteFile();
     MilionProcessor proc;
     FakePlayHead head;
     proc.setPlayHead (&head);
