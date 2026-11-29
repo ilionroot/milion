@@ -148,6 +148,20 @@ public:
 
     void runTest() override
     {
+        beginTest ("Rótulos dos extremos das barras ficam fora da barra"_u);
+        {
+            milion::ui::ValueBar b;
+            b.layout ({ 600.f, 40.f, 76.f, 300.f }, 15.f, 400.f);
+            b.topLabel = "lento";
+            b.bottomLabel = "rápido"_u;
+            const auto bar = b.barBounds();
+            expect (! b.topLabelBox().intersects (bar));
+            expect (! b.bottomLabelBox().intersects (bar));
+            expect (! b.nameBox().intersects (bar));
+            expect (! b.bottomLabelBox().intersects (b.nameBox()));
+            expect (b.bottomLabelBox().getBottom() <= bar.getBottom() + 32.f); // cabe na margem de baixo do gráfico
+        }
+
         beginTest ("Vocal rider diminui a diferença de volume entre as sílabas"_u);
         {
             const int seg = (int) (0.5 * kSr), segs = 24;
