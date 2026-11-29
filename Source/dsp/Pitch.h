@@ -378,6 +378,12 @@ public:
                 y = w > 1e-4f ? outRing[idx] / std::max (w, 0.35f) : inRing[idx];
                 outRing[idx] = 0; wRing[idx] = 0;
             }
+            else
+            {
+                // Antes do início: limpa a posição mesmo assim, para nada sobrar até a volta do buffer.
+                const size_t idx = (size_t) (tOut & ringMask);
+                outRing[idx] = 0; wRing[idx] = 0;
+            }
             x[i] = y;
         }
     }
@@ -424,7 +430,7 @@ private:
 
         // Posiciona marcas de análise até o centro da janela analisada.
         const int64_t limit = tIn - yin.windowFullRate() / 2;
-        if (lastMark < limit - 4 * maxPeriod) lastMark = limit - 4 * maxPeriod; // após silêncio longo
+        if (lastMark < limit - 4 * maxPeriod) lastMark = std::max<int64_t> (0, limit - 4 * maxPeriod); // após silêncio longo
         while (lastMark + (int64_t) period <= limit)
         {
             int64_t cand = lastMark + (int64_t) std::lround (period);
@@ -477,6 +483,7 @@ private:
                 const int64_t i0 = (int64_t) std::floor (src);
                 const float frac = (float) (src - (double) i0);
                 const float v = inRing[(size_t) (i0 & ringMask)] * (1 - frac) + inRing[(size_t) ((i0 + 1) & ringMask)] * frac;
+                if (ts + k < 0 || ts + k <= tIn - 1 - latency) continue; // posição já tocada (ou antes do início): não deixar resto
                 const size_t o = (size_t) ((ts + k) & ringMask);
                 outRing[o] += w * v;
                 wRing[o] += w;
