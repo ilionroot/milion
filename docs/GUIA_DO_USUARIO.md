@@ -52,7 +52,7 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 O som passa pelos blocos nesta ordem:
 
 ```
-Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias → EQ corretivo → Compressor → De-esser
+Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias → EQ corretivo → De-breath → Vocal rider → Compressor → De-esser
         → Amp → Tom → Textura → Punch → Modulação → Doubler → Delay + Reverb → Saída
 ```
 
@@ -62,6 +62,7 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias 
 | **Limpeza** | Corte de graves (ronco, vento), anti-pop ("p" e "b" estourados) e anti-zumbido de 60 Hz. |
 | **Ruído e chiado** | Redução de ruído que aprende o chiado de fundo sozinha, e gate para as pausas. |
 | **EQ corretivo** | Tira o som abafado (~250 Hz) e o nasal (~1 kHz). |
+| **Rider e respiração** | *Vocal rider*: sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *De-breath*: acha as respirações entre as frases e abaixa (ou realça, com Resp. dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão sobra só o rider (*Nivelador*). |
 | **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador. O medidor GR mostra quanto está reduzindo. |
 | **De-esser** | Abaixa só os "S" estridentes (sibilância). "Ouvir 's'" ajuda a achar a frequência certa. |
 | **Tom** | Calor (corpo), Presença (voz à frente) e Ar (brilho). |
@@ -165,3 +166,7 @@ Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do 
 **O Analisar disse "Tom incerto".** Ele ouve só a sua voz, sem os acordes. Se não tiver certeza, mantém o tom que você escolheu.
 
 **Não ouço a prévia da afinação manual.** Grave a melodia de novo com esta versão e confira se o volume do Mac está aberto; a prévia sai direto pela saída padrão do sistema.
+
+**O vocal rider deixou a voz baixa demais ou "bombando".** Diminua a Intensidade ou o Alcance, ou aumente a Velocidade (valores maiores seguem frases inteiras em vez de cada sílaba). Ele trabalha em volta do nível médio do seu canto, então o compressor depois dele precisa de menos redução.
+
+**O de-breath está cortando pedaços de palavras.** Abaixe a Resp. sens. e use "Ouvir respiração" para conferir o que ele pega. Sílabas sopradas e muito baixinhas podem parecer respiração.

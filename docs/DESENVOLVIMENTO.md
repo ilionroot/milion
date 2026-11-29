@@ -36,6 +36,7 @@ Source/
   dsp/
     Biquad.h              # filtros RBJ, seguidor de envelope
     Dynamics.h            # compressor (6 estilos), de-esser, gate adaptativo, nivelador, anti-pop, limitador
+    Rider.h               # vocal rider (nivelador por sílaba) e de-breath (detecção de respirações)
     Denoiser.h            # redução de ruído espectral (STFT 1024/256, rastreio de mínimo)
     Pitch.h               # YIN, PSOLA, lógica de correção, notas e gravação da melodia
     Preview.h             # prévia da afinação manual tocando direto na saída do sistema
@@ -67,7 +68,7 @@ O processamento acontece em `MilionProcessor::processBlock`, em sub-blocos de at
 flowchart LR
   IN[Entrada + ganho] --> AL[Nível automático] --> HPF[Corte de graves] --> POP[Anti-pop] --> HUM[Anti-zumbido]
   HUM --> DN[Redução de ruído<br/>latência fixa] --> GATE[Gate] --> MIC[Perfil mic/violão]
-  MIC --> PITCH[Afinação PSOLA + harmonias<br/>latência fixa] --> EQC[EQ corretivo] --> COMP[Compressor] --> DS[De-esser]
+  MIC --> PITCH[Afinação PSOLA + harmonias<br/>latência fixa] --> EQC[EQ corretivo] --> BR[De-breath] --> RIDER[Vocal rider] --> COMP[Compressor] --> DS[De-esser]
   DS --> AMP[Amp] --> TONE[EQ de tom] --> VEQ[EQ visual<br/>+ analisador] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
   DBL --> DLY[Delay] & RVB[Reverb]
   DLY --> OUT[Largura + saída + limitador + mix geral]
@@ -76,6 +77,7 @@ flowchart LR
 
 - **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
 - **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
+- **Vocal rider e de-breath** (`dsp/Rider.h`), sem latência. O de-breath compara duas bandas (320 Hz, corpo da voz, e 3,5 kHz, sopro) e o nível com o nível aprendido do canto: respiração é som acima do piso de ruído, bem abaixo do canto e sem grave. Ele marca as amostras de respiração numa máscara que o rider usa para não subi-las. O rider mede o RMS na faixa de 150 Hz a 5 kHz, aprende o nível médio do canto (3 s) e aplica `Intensidade × (médio − atual)`, limitado ao Alcance; não sobe fins de frase (quando o nível rápido despenca) nem pausas. Os dois usam o piso do gate somado ao ganho do Nível automático.
 - **Modo "um botão"** (`dsp/Macros.h`, aba Simples): as 5 macros **nunca gravam** nos outros parâmetros. Em `updateModules()`, `Macros` recebe o valor do preset e devolve o valor efetivo (ex.: `macros.presGainDb (p (id::presGain))`) e se o bloco precisa ser ligado (`compActive`, `gritActive`, `rvbActive`). No zero, toda função devolve a entrada sem mudança, então o som é idêntico ao do preset (há teste para isso).
 - **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
 - **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.

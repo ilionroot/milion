@@ -231,7 +231,8 @@ std::vector<Preset> build()
     // ---------------- Fala
     add ("Fala", "Podcast / Fala", "Voz falada limpa, nivelada e sem reverb.",
          voice + tone (1, 2.5f, 3000, 2) + comp (Opto, -22, 4, 8, 120)
-             + V { { rvbOn, 0 }, { dnOn, 1 }, { dnReduction, 12 }, { gateOn, 1 }, { gateRange, 10 } });
+             + V { { rvbOn, 0 }, { dnOn, 1 }, { dnReduction, 12 }, { gateOn, 1 }, { gateRange, 10 },
+                   { riderOn, 1 }, { riderAmount, 70 }, { riderRange, 6 }, { breathOn, 1 }, { breathGain, -10 } });
 
     // ---------------- Microfones
     add ("Microfones", "BM-800 Ajustado", "Compensa o agudo áspero e o grave magro do BM-800."_u,
