@@ -79,6 +79,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     outGainSm = dbToGain (p (id::outGain));
     mixSm = p (id::mix) / 100.f;
     updateModules();
+    visualEq.prepare (sampleRate); // começa já nos valores atuais, sem transição
 }
 
 void MilionProcessor::updateModules()
@@ -191,6 +192,21 @@ void MilionProcessor::updateModules()
     rs.type = choice (id::rvbType); rs.predelayMs = p (id::rvbPredelay); rs.decayS = mr.decayS;
     rs.size01 = p (id::rvbSize) / 100.f; rs.dampHz = p (id::rvbDamp); rs.lowCutHz = p (id::rvbLowCut); rs.mod01 = p (id::rvbMod) / 100.f;
     reverb.set (rs);
+
+    std::array<VeqBandSettings, kVeqBands> vb;
+    for (int b = 0; b < kVeqBands; ++b) vb[(size_t) b] = veqBand (b);
+    visualEq.set (vb, on (id::veqOn));
+}
+
+VeqBandSettings MilionProcessor::veqBand (int b) const
+{
+    VeqBandSettings s;
+    s.on = on (veqId (b, VeqField::On));
+    s.type = choice (veqId (b, VeqField::Type));
+    s.freq = p (veqId (b, VeqField::Freq));
+    s.gainDb = p (veqId (b, VeqField::Gain));
+    s.q = p (veqId (b, VeqField::Q));
+    return s;
 }
 
 static float peakDb (const juce::AudioBuffer<float>& b, int numCh, int n)
@@ -367,6 +383,12 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
         if (on (id::ampOn)) amp.process (w, n);
         warmthEq.process (w, 2, n); presEq.process (w, 2, n); airEq.process (w, 2, n);
+
+        // EQ visual, com o analisador ouvindo antes e depois dele.
+        const bool analyse = analyzerWanted.load (std::memory_order_relaxed);
+        if (analyse) tapBeforeEq.push (w, 2, n);
+        visualEq.process (w, 2, n);
+        if (analyse) tapAfterEq.push (w, 2, n);
         if (gritActive) grit.process (w, 2, n);
 
         if (on (id::punchOn))

@@ -3,6 +3,7 @@
 #include "ui/Widgets.h"
 #include "ui/PitchEditor.h"
 #include "ui/MatchGraph.h"
+#include "ui/EqGraph.h"
 #include "ui/HarmonyView.h"
 #include "ui/OneKnobPage.h"
 
@@ -32,7 +33,7 @@ private:
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
     juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
-    juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
+    juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
     juce::TextButton lowLatencyButton { "Baixa latência"_u };
@@ -70,6 +71,16 @@ private:
     juce::Label refInfo, ownInfo, refHelp;
     std::unique_ptr<juce::FileChooser> chooser;
     void chooseReference();
+
+    // Página EQ visual
+    juce::Component eqPage;
+    milion::ui::EqGraph eqGraph;
+    std::unique_ptr<milion::ui::ModulePanel> eqMainPanel;
+    std::vector<std::unique_ptr<milion::ui::ModulePanel>> eqBandPanels;
+    juce::ComboBox analyzerBox;
+    juce::Label analyzerLabel;
+    juce::TextButton eqResetButton { "Zerar bandas" };
+    void resetVisualEq();
 
     juce::String analysisSummary;
     int page = 0;

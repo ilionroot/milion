@@ -49,6 +49,12 @@ inline juce::String module (const juce::String& title)
           "• Abafado (~200–400 Hz): som de 'caixa', embolado. Sua voz tem bastante energia aqui.\n"
           "• Nasal (~800–1500 Hz): som de 'nariz', fanhoso.\n\n"
           "Hz = onde mexe. dB = quanto (negativo corta). Q = largura: Q alto é um corte estreito e cirúrgico, Q baixo é largo e suave."_u },
+        { "EQ visual"_u,
+          "Liga ou desliga as 6 bandas livres da aba EQ.\n\n"
+          "• Arraste os pontos no gráfico: para os lados muda a frequência, para cima e para baixo o ganho (Shift = só frequência).\n"
+          "• Roda do mouse = Q (largura). Duplo clique = zera o ganho. Botão direito = tipo e liga/desliga.\n"
+          "• Os pontos quadrados são os EQs dos blocos da aba Mix (corte de graves, Abafado, Nasal, Calor, Presença, Ar).\n"
+          "• Analisador: mostra o espectro antes e depois do EQ visual, ao vivo."_u },
         { "Compressor"_u,
           "Diminui a diferença entre as partes fortes e fracas. A voz fica mais constante, presente e 'na cara'.\n\n"
           "• Limiar: a partir de que volume ele começa a agir.\n"

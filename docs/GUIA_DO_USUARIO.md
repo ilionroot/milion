@@ -5,6 +5,7 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 - [O topo da janela](#o-topo-da-janela)
 - [Fluxo recomendado](#fluxo-recomendado)
 - [Os blocos da aba Mix](#os-blocos-da-aba-mix)
+- [Aba EQ](#aba-eq)
 - [Aba Afinação](#aba-afinação)
 - [Aba Harmonias](#aba-harmonias)
 - [Aba Referência](#aba-referência)
@@ -92,6 +93,27 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias 
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
 | **Saída** | Volume final, mistura geral, largura estéreo e limitador. |
+
+## Aba EQ
+
+![Aba EQ](images/eq-visual.png)
+
+Um equalizador que você ajusta **arrastando os pontos** sobre o espectro do som ao vivo, como nos EQs de estúdio.
+
+- **Pontos redondos (1 a 6):** as bandas livres do EQ visual. Cada uma pode ser **Sino**, **Prateleira grave/aguda**, **Corta graves/agudos** ou **Notch**. Com ganho 0 elas não mudam nada no som.
+- **Pontos quadrados:** os EQs que os blocos da aba Mix já usam (**HP** = corte de graves, **A** = Abafado, **N** = Nasal, **C** = Calor, **P** = Presença, **Ar**). Arrastar aqui é o mesmo que girar os botões de lá, e o contrário também.
+- **Linha amarela:** a soma de todos esses EQs, ou seja, o que o seu som recebe. Ao passar o mouse num ponto, a área colorida mostra só aquela banda.
+- **Espectro:** laranja é o som **depois** do EQ visual; a linha clara é o som **antes** dele. Escolha em **Analisador** (Desligado, Depois do EQ, Antes e depois). Ele só trabalha com a aba aberta.
+
+Como mexer:
+
+- **Arrastar:** esquerda/direita = frequência, cima/baixo = ganho. Com **Shift**, só a frequência.
+- **Roda do mouse** sobre o ponto: Q (largura). Q alto = estreito e cirúrgico.
+- **Duplo clique** num ponto zera o ganho. Duplo clique num lugar vazio liga uma banda livre que esteja desligada, ali mesmo.
+- **Botão direito** no ponto: tipo da banda, ligar/desligar, zerar.
+- Os botões embaixo do gráfico mostram os mesmos valores. **Zerar bandas** volta as 6 bandas livres ao começo, sem mexer nos blocos da aba Mix.
+
+O EQ visual fica depois do EQ de tom e antes da Textura na cadeia. As mudanças são suavizadas, então dá para arrastar com o som tocando sem estalos.
 
 ## Aba Afinação
 

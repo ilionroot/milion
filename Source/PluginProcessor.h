@@ -9,6 +9,8 @@
 #include "dsp/Amp.h"
 #include "dsp/Preview.h"
 #include "dsp/Match.h"
+#include "dsp/VisualEq.h"
+#include "dsp/Spectrum.h"
 #include "dsp/Harmony.h"
 #include "dsp/Macros.h"
 
@@ -106,6 +108,11 @@ public:
     int currentLatencySamples() const { return activeLatency.load(); }
     double getSampleRateSafe() const { return currentSr; }
 
+    // EQ visual: o analisador só trabalha enquanto a aba EQ está aberta (a interface liga analyzerWanted).
+    std::atomic<bool> analyzerWanted { false };
+    milion::dsp::SpectrumTap tapBeforeEq, tapAfterEq;
+    milion::dsp::VeqBandSettings veqBand (int band) const;
+
 private:
     float p (const char* pid) const { return params.at (pid)->load(); }
     bool on (const char* pid) const { return p (pid) > 0.5f; }
@@ -152,6 +159,7 @@ private:
     milion::dsp::FdnReverb reverb;
     milion::dsp::Limiter limiter;
     milion::dsp::EnvelopeFollower duckEnv;
+    milion::dsp::VisualEq<milion::kVeqBands> visualEq;
 
     juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet, harmBuf;
     std::vector<float> mono, duckGainDly, duckGainRvb;

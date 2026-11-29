@@ -150,6 +150,7 @@ namespace id
     MILION_ID (rvbDamp) MILION_ID (rvbLowCut) MILION_ID (rvbMod) MILION_ID (rvbDuck) MILION_ID (rvbMix)
 
     MILION_ID (width) MILION_ID (limOn) MILION_ID (limCeiling)
+    MILION_ID (veqOn)
 
     // Harmonias: 2ª, 3ª e 4ª vozes.
     MILION_ID (harmOn) MILION_ID (harmMode)
@@ -170,6 +171,40 @@ inline const std::array<HarmonyVoiceIds, 3>& harmonyVoices()
         { hv3On, hv3Interval, hv3Level, hv3Pan, hv3Formant, hv3Humanize } }};
     return v;
 }
+}
+
+// EQ visual: bandas livres, editadas arrastando os pontos no gráfico da aba EQ.
+constexpr int kVeqBands = 6;
+enum class VeqField { On, Type, Freq, Gain, Q };
+enum VeqType { VeqBell = 0, VeqLowShelf, VeqHighShelf, VeqLowCut, VeqHighCut, VeqNotch };
+
+inline juce::StringArray veqTypeNames()
+{
+    return { "Sino", "Prateleira grave", "Prateleira aguda", "Corta graves", "Corta agudos", "Notch" };
+}
+
+// IDs das bandas: veq1On, veq1Type, veq1Freq, veq1Gain, veq1Q ... (banda de 0 a kVeqBands-1).
+inline const char* veqId (int band, VeqField field)
+{
+    static const auto table = []
+    {
+        std::array<std::array<std::string, 5>, kVeqBands> t;
+        const char* names[] = { "On", "Type", "Freq", "Gain", "Q" };
+        for (int b = 0; b < kVeqBands; ++b)
+            for (int f = 0; f < 5; ++f) t[(size_t) b][(size_t) f] = "veq" + std::to_string (b + 1) + names[f];
+        return t;
+    }();
+    return table[(size_t) juce::jlimit (0, kVeqBands - 1, band)][(size_t) field].c_str();
+}
+
+// Ponto de partida de cada banda (tipo, frequência, Q). Com ganho 0 o EQ visual não muda o som.
+struct VeqDefault { int type; float freq, q; bool on; };
+inline const std::array<VeqDefault, kVeqBands>& veqDefaults()
+{
+    static const std::array<VeqDefault, kVeqBands> d {{
+        { VeqLowCut, 30.f, 0.71f, false }, { VeqLowShelf, 120.f, 0.71f, true }, { VeqBell, 400.f, 1.0f, true },
+        { VeqBell, 1500.f, 1.0f, true }, { VeqBell, 4000.f, 1.0f, true }, { VeqHighShelf, 10000.f, 0.71f, true } }};
+    return d;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
