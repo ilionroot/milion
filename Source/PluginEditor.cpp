@@ -88,6 +88,14 @@ static void buildOutputPanel (ModulePanel& m)
      .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto");
 }
 
+static void buildRiderPanel (ModulePanel& m)
+{
+    m.toggle (id::riderOn, "Vocal rider").toggle (id::breathOn, "De-breath")
+     .toggle (id::breathListen, "Ouvir respiração"_u, true)
+     .knob (id::riderAmount, "Intensidade").knob (id::riderRange, "Alcance").knob (id::riderSpeed, "Velocidade")
+     .knob (id::breathSens, "Resp. sens.").knob (id::breathGain, "Resp. dB");
+}
+
 void MilionEditor::openManual (Manual which)
 {
     auto& s = proc.apvts;
@@ -116,6 +124,13 @@ void MilionEditor::openManual (Manual which)
             auto pnl = std::make_unique<ModulePanel> (s, "Punch e doubler");
             buildPunchPanel (*pnl);
             manual.open ("Punch e doubler", std::make_unique<PunchDoublerGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Rider:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Rider e respiração"_u);
+            buildRiderPanel (*pnl);
+            manual.open ("Rider e respiração"_u, std::make_unique<RiderGraph> (proc), std::move (pnl));
             break;
         }
         case Manual::Output:
@@ -248,7 +263,8 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panels.back()->meter (&popMeter);
     panel ("Ruído e chiado"_u, id::dnOn).editable ([this] { openManual (Manual::Gate); });
     buildNoisePanel (*panels.back());
-    panel ("EQ corretivo", id::eqcOn)
+    // EQ corretivo e Tom são editados arrastando na aba EQ.
+    panel ("EQ corretivo", id::eqcOn).editable ([this] { showPage (5); })
         .knob (id::mudFreq, "Abafado Hz").knob (id::mudGain, "Abafado dB").knob (id::mudQ, "Abafado Q")
         .knob (id::nasalFreq, "Nasal Hz").knob (id::nasalGain, "Nasal dB").knob (id::nasalQ, "Nasal Q");
 
@@ -258,7 +274,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panel ("De-esser", id::dsOn).editable ([this] { openManual (Manual::DeEsser); });
     buildDeEsserPanel (*panels.back());
     panels.back()->meter (&dsMeter);
-    panel ("Tom", id::toneOn)
+    panel ("Tom", id::toneOn).editable ([this] { showPage (5); })
         .knob (id::warmthGain, "Calor").knob (id::presGain, "Presença"_u).knob (id::airGain, "Ar").knob (id::presQ, "Pres. Q")
         .knob (id::warmthFreq, "Calor Hz").knob (id::presFreq, "Pres. Hz").knob (id::airFreq, "Ar Hz");
     panel ("Textura / rouquidão"_u, id::gritOn).editable ([this] { openManual (Manual::Texture); });
@@ -278,12 +294,9 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     buildOutputPanel (*panels.back());
     panels.back()->meter (&limMeter);
     // Entra no fim da lista para não mudar os índices dos outros painéis.
-    panel ("Rider e respiração"_u)
-        .toggle (id::riderOn, "Vocal rider").toggle (id::breathOn, "De-breath")
-        .toggle (id::breathListen, "Ouvir respiração"_u, true)
-        .knob (id::riderAmount, "Intensidade").knob (id::riderRange, "Alcance").knob (id::riderSpeed, "Velocidade")
-        .knob (id::breathSens, "Resp. sens.").knob (id::breathGain, "Resp. dB")
-        .meter (&breathMeter);
+    panel ("Rider e respiração"_u).editable ([this] { openManual (Manual::Rider); });
+    buildRiderPanel (*panels.back());
+    panels.back()->meter (&breathMeter);
     addAndMakeVisible (mixPage);
     addChildComponent (manual);
 

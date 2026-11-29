@@ -76,7 +76,7 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias 
 
 ### Edição manual (gráficos)
 
-Todos os blocos da página Mix, menos o EQ corretivo e o Tom (que você ajusta arrastando na aba EQ), têm o botão **Editar** no cabeçalho, que abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
+Todos os blocos da página Mix, têm o botão **Editar** no cabeçalho. No EQ corretivo e no Tom ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
 - **Entrada**: a curva de correção do microfone (e do violão, no modo Violão), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
@@ -91,6 +91,7 @@ Todos os blocos da página Mix, menos o EQ corretivo e o Tom (que você ajusta a
 - **Textura**: a faixa onde ela age (arraste o pico para frequência e mistura, o ponto lateral para a largura) e a curva de saturação (rouquidão).
 - **Punch e doubler**: a curva da compressão paralela (pressão = limiar, ponto de baixo = mistura) e onde as vozes dobradas ficam no estéreo (abertura x atraso), com a barra da dobra.
 - **Saída**: volume e teto do limitador na curva de entrada x saída, abertura estéreo (de mono até mais largo) e mix geral.
+- **Rider e respiração**: quanto o vocal rider sobe as frases baixas e desce as altas (o ponto muda a intensidade e o alcance de uma vez), a velocidade, e o volume e a sensibilidade do de-breath.
 
 ## Aba EQ
 

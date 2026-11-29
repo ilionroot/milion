@@ -1713,6 +1713,108 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------
+// Vocal rider e de-breath: quanto o rider sobe ou desce conforme a frase está abaixo ou acima
+// do seu nível de referência, a velocidade, e o volume que fica para as respirações.
+class RiderGraph : public GraphView
+{
+public:
+    explicit RiderGraph (MilionProcessor& p)
+        : proc (p), amount (p.apvts, id::riderAmount), range (p.apvts, id::riderRange), speed (p.apvts, id::riderSpeed),
+          breathGain (p.apvts, id::breathGain), breathSens (p.apvts, id::breathSens)
+    {
+        addHandle ({ "Intensidade / alcance", { &amount, &range },
+                     [this] { return pt (-range.get() / juce::jmax (0.05f, amount.get() / 100.f), range.get()); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float r = juce::jlimit (1.f, 12.f, yg.fromPx (m.y));
+                         range.set (r);
+                         amount.set (100.f * r / juce::jmax (0.1f, -xr.fromPx (m.x)));
+                     },
+                     [this] { return amount.text() + ", até ±"_u + range.text(); } });
+        addHandle ({ "Velocidade", { &speed },
+                     [this] { return speedBar.handleAt (speed.get()); },
+                     [this] (juce::Point<float> m) { speed.set (speedBar.y.fromPx (m.y)); },
+                     [this] { return speed.text(); } });
+        addHandle ({ "Respiração (volume)"_u, { &breathGain },
+                     [this] { return breathBar.handleAt (breathGain.get()); },
+                     [this] (juce::Point<float> m) { breathGain.set (breathBar.y.fromPx (m.y)); },
+                     [this] { return breathGain.text(); } });
+        addHandle ({ "Respiração (sensibilidade)"_u, { &breathSens },
+                     [this] { return sensBar.handleAt (breathSens.get()); },
+                     [this] (juce::Point<float> m) { breathSens.set (sensBar.y.fromPx (m.y)); },
+                     [this] { return breathSens.text(); } });
+    }
+
+    void resized() override
+    {
+        area = getLocalBounds().toFloat().reduced (8);
+        auto plot = area.reduced (48, 32).withTrimmedTop (6);
+        auto bars = plot.removeFromRight (230);
+        plot.removeFromRight (20);
+        xr = { -24.f, 24.f, plot.getX(), plot.getRight() };
+        yg = { -13.f, 13.f, plot.getBottom(), plot.getY() };
+        speedBar.layout (bars.removeFromLeft (76), 15.f, 400.f);
+        speedBar.y.kind = Axis::Sqrt;
+        breathBar.layout (bars.removeFromLeft (76), -40.f, 12.f);
+        sensBar.layout (bars, 0.f, 100.f);
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool rOn = raw (id::riderOn) > 0.5f, bOn = raw (id::breathOn) > 0.5f;
+        drawFrame (g, area);
+        caption (g, "VOCAL RIDER (quanto ele mexe no volume)", area.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float db = -24.f; db <= 24.f; db += 6.f)
+        {
+            gridLine (g, xr.toPx (db), yg.p1, xr.toPx (db), yg.p0, db == 0.f);
+            caption (g, (db > 0 ? "+" : "") + juce::String ((int) db), { xr.toPx (db) - 16, yg.p0 + 4, 32, 12 }, juce::Justification::centred);
+        }
+        for (float db = -12.f; db <= 12.f; db += 6.f)
+        {
+            gridLine (g, xr.p0, yg.toPx (db), xr.p1, yg.toPx (db), db == 0.f);
+            caption (g, (db > 0 ? "+" : "") + juce::String ((int) db) + " dB", { xr.p0 - 46, yg.toPx (db) - 6, 42, 12 }, juce::Justification::centredRight);
+        }
+        caption (g, "frase mais baixa  <  nível de referência da voz  >  frase mais alta"_u, { xr.p0, yg.p0 + 16, xr.p1 - xr.p0, 12 },
+                 juce::Justification::centred);
+        juce::Path c;
+        for (int i = 0; i <= 120; ++i)
+        {
+            const float rel = -24.f + 48.f * (float) i / 120.f;
+            const auto q = pt (rel, juce::jlimit (-range.get(), range.get(), amount.get() / 100.f * -rel));
+            if (i == 0) c.startNewSubPath (q); else c.lineTo (q);
+        }
+        g.setColour (rOn ? colours::amber : colours::dim);
+        g.strokePath (c, juce::PathStrokeType (2.2f));
+        if (rOn)
+        {
+            const float now = proc.meters.riderDb.load();
+            g.setColour (colours::ok);
+            g.drawLine (xr.p0, yg.toPx (now), xr.p0 + 30, yg.toPx (now), 3.f);
+            caption (g, "agora", { xr.p0 + 34, yg.toPx (now) - 6, 50, 12 }, juce::Justification::centredLeft, colours::ok);
+        }
+        else
+            caption (g, "Vocal rider desligado", area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+
+        speedBar.draw (g, "velocidade", speed.get(), 15.f, rOn);
+        breathBar.draw (g, "resp. dB", breathGain.get(), 0.f, bOn);
+        sensBar.draw (g, "resp. sens.", breathSens.get(), 0.f, bOn);
+        caption (g, "rápido"_u, { speedBar.r.getX() - 10, speedBar.r.getBottom() - 14, speedBar.r.getWidth() + 20, 12 }, juce::Justification::centred);
+        caption (g, "+12", { breathBar.r.getX(), breathBar.r.getY() - 14, breathBar.r.getWidth(), 12 }, juce::Justification::centred);
+    }
+
+private:
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    juce::Point<float> pt (float rel, float gain) const { return { xr.toPx (rel), yg.toPx (juce::jlimit (-13.f, 13.f, gain)) }; }
+
+    MilionProcessor& proc;
+    ParamLink amount, range, speed, breathGain, breathSens;
+    juce::Rectangle<float> area;
+    Axis xr, yg;
+    ValueBar speedBar, breathBar, sensBar;
+};
+
+// ---------------------------------------------------------------------------------------------
 // Tela de edição manual: gráfico grande à esquerda e os controles do módulo à direita.
 class ManualEditor : public juce::Component
 {

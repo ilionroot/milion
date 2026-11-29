@@ -583,7 +583,7 @@ public:
             setParam (p, "micProfile", 1); // um microfone com curva, para o ponto de correção existir
             for (int src : { 0, 1 })
             for (auto which : { M::Input, M::Cleanup, M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb, M::Modulation, M::Amp, M::Texture,
-                                M::PunchDoubler, M::Output })
+                                M::PunchDoubler, M::Output, M::Rider })
             {
                 setParam (p, "source", (float) src);
                 ed.openManual (which);
