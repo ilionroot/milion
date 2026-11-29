@@ -44,7 +44,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     breathMask = std::make_unique<bool[]> ((size_t) maxBlock);
 
     leveler.prepare (sampleRate);
-    for (auto* f : { &hpf1, &hpf2, &mudEq, &nasalEq, &warmthEq, &presEq, &airEq }) f->reset();
+    for (auto* f : { &hpf1, &hpf2, &mudEq, &nasalEq, &warmthEq, &presEq, &airEq, &brightEq }) f->reset();
     antiPop.prepare (sampleRate);
     hum.prepare (sampleRate);
     denoiser.prepare (sampleRate);
@@ -150,6 +150,9 @@ void MilionProcessor::updateModules()
     warmthEq.set (BiquadCoeffs::lowShelf (sr, p (id::warmthFreq), 0.7, p (id::warmthGain)));
     presEq.set (BiquadCoeffs::peak (sr, p (id::presFreq), p (id::presQ), macros.presGainDb (on (id::toneOn) ? p (id::presGain) : 0.f)));
     airEq.set (BiquadCoeffs::highShelf (sr, p (id::airFreq), 0.7, macros.airGainDb (on (id::toneOn) ? p (id::airGain) : 0.f)));
+    if (macros.bright != 0.f && ! brightEq.active) brightEq.reset(); // sem estado velho ao religar
+    brightEq.active = macros.bright != 0.f;
+    brightEq.set (BiquadCoeffs::highShelf (sr, Macros::brightHz, 0.7, macros.brightShelfDb()));
 
     // Compressores
     Compressor::Settings cs;
@@ -193,6 +196,7 @@ void MilionProcessor::updateModules()
     FdnReverb::Settings rs;
     const auto mr = macros.reverb (on (id::rvbOn), p (id::rvbMix) / 100.f, p (id::rvbDecay));
     rvbActive = mr.on; rvbMix01 = mr.mix01;
+    rvbDuck01 = macros.reverbDuck01 (p (id::rvbDuck) / 100.f);
     dlyMix01 = macros.delayMix01 (p (id::dlyMix) / 100.f);
     rs.type = choice (id::rvbType); rs.predelayMs = p (id::rvbPredelay); rs.decayS = mr.decayS;
     rs.size01 = p (id::rvbSize) / 100.f; rs.dampHz = p (id::rvbDamp); rs.lowCutHz = p (id::rvbLowCut); rs.mod01 = p (id::rvbMod) / 100.f;
@@ -398,7 +402,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
         // Amp de guitarra só no modo Violão/Guitarra: na voz ele fica escondido e não age.
         if (guitar && on (id::ampOn)) amp.process (w, n);
-        warmthEq.process (w, 2, n); presEq.process (w, 2, n); airEq.process (w, 2, n);
+        warmthEq.process (w, 2, n); presEq.process (w, 2, n); airEq.process (w, 2, n); brightEq.process (w, 2, n);
 
         // EQ visual, com o analisador ouvindo antes e depois dele.
         const bool analyse = analyzerWanted.load (std::memory_order_relaxed);
@@ -437,7 +441,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (on (id::dblOn)) doubler.process (w, n);
 
         // Envelope do sinal seco para o ducking de delay e reverb.
-        const float dDly = p (id::dlyDuck) / 100.f, dRvb = p (id::rvbDuck) / 100.f;
+        const float dDly = p (id::dlyDuck) / 100.f, dRvb = rvbDuck01;
         for (int i = 0; i < n; ++i)
         {
             const float e = duckEnv.process (std::max (std::abs (w[0][i]), std::abs (w[1][i])));

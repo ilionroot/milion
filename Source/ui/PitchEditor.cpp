@@ -127,6 +127,7 @@ void PitchEditor::setRecording (bool shouldRecord)
     {
         // Substitui só o trecho regravado, mantendo as edições fora dele.
         const double a = trace.front().time, b = trace.back().time;
+        pushUndo();
         const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
         auto& ns = proc.notes.notes;
         ns.erase (std::remove_if (ns.begin(), ns.end(), [&] (const PitchNote& x) { return x.end > a && x.start < b; }), ns.end());
@@ -145,6 +146,7 @@ void PitchEditor::clearAll()
     proc.capture.armed.store (false);
     proc.capture.clear();
     trace.clear();
+    if (! notesCopy().empty()) pushUndo();
     { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); proc.notes.notes.clear(); }
     selected.clear();
     if (onSelectionChanged) onSelectionChanged();
@@ -154,6 +156,7 @@ void PitchEditor::clearAll()
 void PitchEditor::snapToScale()
 {
     const int key = keyIndex(), mask = scaleMask();
+    pushUndo();
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     for (auto& n : proc.notes.notes) n.target = (float) dsp::PitchCorrector::nearestAllowed (n.detected, key, mask);
     repaint();
@@ -161,6 +164,7 @@ void PitchEditor::snapToScale()
 
 void PitchEditor::resetTargets()
 {
+    pushUndo();
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     for (auto& n : proc.notes.notes) { n.target = std::round (n.detected); n.enabled = true; }
     repaint();
@@ -168,6 +172,7 @@ void PitchEditor::resetTargets()
 
 void PitchEditor::setFlattenForSelection (float v)
 {
+    pushUndo (tagFlatten);
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     auto& ns = proc.notes.notes;
     if (selected.empty()) for (auto& n : ns) n.flatten = v;
@@ -180,6 +185,66 @@ float PitchEditor::selectionFlatten() const
     const auto ns = notesCopy();
     if (! selected.empty() && selected[0] < (int) ns.size()) return ns[(size_t) selected[0]].flatten;
     return ns.empty() ? 0.3f : ns[0].flatten;
+}
+
+// ---- Desfazer/Refazer ---------------------------------------------------------------------------
+void PitchEditor::pushUndo (int tag)
+{
+    history.push (notesCopy(), tag);
+    historyChanged();
+}
+
+void PitchEditor::historyChanged()
+{
+    if (onHistoryChanged) onHistoryChanged();
+}
+
+bool PitchEditor::undo()
+{
+    bool done;
+    { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); done = history.undo (proc.notes.notes); }
+    if (! done) return false;
+    selected.clear(); // os índices podem não valer mais
+    if (onSelectionChanged) onSelectionChanged();
+    historyChanged();
+    repaint();
+    return true;
+}
+
+bool PitchEditor::redo()
+{
+    bool done;
+    { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); done = history.redo (proc.notes.notes); }
+    if (! done) return false;
+    selected.clear();
+    if (onSelectionChanged) onSelectionChanged();
+    historyChanged();
+    repaint();
+    return true;
+}
+
+// ---- Macros de correção --------------------------------------------------------------------------
+void PitchEditor::applyCenterCorrection (std::vector<PitchNote>& notes, const std::vector<int>& selection,
+                                         float amount, int key, int mask)
+{
+    amount = juce::jlimit (0.f, 1.f, amount);
+    auto apply = [&] (PitchNote& n)
+    {
+        const float centre = (float) dsp::PitchCorrector::nearestAllowed (n.detected, key, mask);
+        n.target = n.detected + amount * (centre - n.detected);
+        n.enabled = true;
+    };
+    if (selection.empty()) for (auto& n : notes) apply (n);
+    else for (int i : selection) if (i >= 0 && i < (int) notes.size()) apply (notes[(size_t) i]);
+}
+
+void PitchEditor::correctCenter (float amount)
+{
+    if (notesCopy().empty()) return;
+    pushUndo (tagCenter);
+    const int key = keyIndex(), mask = scaleMask();
+    { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); applyCenterCorrection (proc.notes.notes, selected, amount, key, mask); }
+    repaint();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -448,6 +513,7 @@ void PitchEditor::mouseDown (const juce::MouseEvent& e)
         return;
     }
     const int hit = noteAt (e.position);
+    history.breakCoalescing();
     if (hit < 0)
     {
         if (! e.mods.isShiftDown()) selected.clear();
@@ -467,6 +533,8 @@ void PitchEditor::mouseDown (const juce::MouseEvent& e)
         dragStartMidi = midiForY (e.position.y);
         dragOrigTargets.clear();
         const auto ns = notesCopy();
+        dragBefore = ns;
+        dragPushed = false;
         for (int i : selected) dragOrigTargets.push_back (i < (int) ns.size() ? ns[(size_t) i].target : 0.f);
     }
     if (onSelectionChanged) onSelectionChanged();
@@ -479,6 +547,13 @@ void PitchEditor::mouseDrag (const juce::MouseEvent& e)
     float delta = midiForY (e.position.y) - dragStartMidi;
     const bool fine = e.mods.isAltDown();
     if (! fine) delta = std::round (delta);
+    if (! dragPushed)
+    {
+        if (delta == 0.f) return; // clique sem mover não entra no histórico
+        history.push (dragBefore);
+        dragPushed = true;
+        historyChanged();
+    }
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     auto& ns = proc.notes.notes;
     for (size_t k = 0; k < selected.size(); ++k)
@@ -498,6 +573,7 @@ void PitchEditor::mouseDoubleClick (const juce::MouseEvent& e)
 {
     const int hit = noteAt (e.position);
     if (hit < 0) { followPlayhead = true; return; }
+    pushUndo();
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     auto& n = proc.notes.notes[(size_t) hit];
     n.target = std::round (n.detected);
@@ -541,6 +617,17 @@ bool PitchEditor::keyPressed (const juce::KeyPress& k)
         repaint();
         return true;
     }
+    const auto mods = k.getModifiers();
+    if (mods.isCommandDown() && (k.getKeyCode() == 'z' || k.getKeyCode() == 'Z'))
+    {
+        if (mods.isShiftDown()) redo(); else undo();
+        return true;
+    }
+    if (mods.isCommandDown() && (k.getKeyCode() == 'y' || k.getKeyCode() == 'Y')) { redo(); return true; }
+
+    const bool edits = k.isKeyCode (juce::KeyPress::deleteKey) || k.isKeyCode (juce::KeyPress::backspaceKey)
+                    || k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::downKey);
+    if (edits && ! selected.empty()) pushUndo();
   {
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     auto& ns = proc.notes.notes;
@@ -557,6 +644,7 @@ bool PitchEditor::keyPressed (const juce::KeyPress& k)
     {
         selected.clear();
         for (int i = 0; i < (int) ns.size(); ++i) selected.push_back (i);
+        history.breakCoalescing();
     }
     else return false;
   }

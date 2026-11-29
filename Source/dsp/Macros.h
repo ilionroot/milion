@@ -23,11 +23,14 @@ struct Macros
     }
 
     // ---- Presença: realce em ~3 kHz e, para cima, um pouco menos de "abafado".
-    float presGainDb (float base) const { return std::clamp (base + 6.f * presence, -12.f, 12.f); }
-    float mudGainDb (float base) const  { return std::clamp (base - 2.f * std::max (presence, 0.f), -12.f, 6.f); }
+    float presGainDb (float base) const { return std::clamp (base + 9.f * presence, -15.f, 15.f); }
+    float mudGainDb (float base) const  { return std::clamp (base - 3.f * std::max (presence, 0.f), -12.f, 6.f); }
 
-    // ---- Brilho: prateleira de agudos; para cima, o de-esser trabalha mais para o "s" não estourar.
-    float airGainDb (float base) const  { return std::clamp (base + 6.f * bright, -12.f, 12.f); }
+    // ---- Brilho: prateleira própria em 4,5 kHz (onde a voz tem energia de verdade) mais um toque no Ar.
+    // Para cima, o de-esser trabalha mais para o "s" não estourar.
+    static constexpr float brightHz = 4500.f;
+    float brightShelfDb() const         { return 8.f * bright; }
+    float airGainDb (float base) const  { return std::clamp (base + 4.f * bright, -12.f, 12.f); }
     float dsThreshDb (float base) const { return std::clamp (base - 6.f * std::max (bright, 0.f), -30.f, 0.f); }
 
     // ---- Rouquidão: liga a textura e aumenta força e mistura.
@@ -35,29 +38,31 @@ struct Macros
     Grit grit (bool on, float drive01, float blend01) const
     {
         if (rasp <= 0.f) return { on, drive01, on ? blend01 : 0.f };
-        if (on) return { true, drive01 + (1.f - drive01) * 0.6f * rasp, blend01 + (1.f - blend01) * 0.6f * rasp };
-        return { true, drive01, 0.6f * rasp }; // mistura começa do zero: sem salto ao sair do 0
+        if (on) return { true, drive01 + (1.f - drive01) * 0.8f * rasp, blend01 + (1.f - blend01) * 0.8f * rasp };
+        return { true, drive01 + (1.f - drive01) * 0.5f * rasp, 0.8f * rasp }; // mistura começa do zero: sem salto ao sair do 0
     }
 
-    // ---- Espaço: mais reverb (ligando se preciso) e decaimento mais longo; mais delay se ele estiver ligado.
+    // ---- Espaço: mais reverb (ligando se preciso), decaimento mais longo e menos ducking (senão o reverb
+    // some enquanto a pessoa canta); mais delay se ele estiver ligado.
     struct Reverb { bool on; float mix01, decayS; };
     Reverb reverb (bool on, float mix01, float decayS) const
     {
         if (space <= 0.f) return { on, mix01, decayS };
-        const float decay = std::clamp (decayS * (1.f + 0.8f * space), 0.2f, 10.f);
-        if (on) return { true, mix01 + (1.f - mix01) * 0.3f * space, decay };
-        return { true, 0.35f * space, decay };
+        const float decay = std::clamp (decayS * (1.f + 1.2f * space), 0.2f, 10.f);
+        if (on) return { true, mix01 + (1.f - mix01) * 0.45f * space, decay };
+        return { true, 0.45f * space, decay };
     }
-    float delayMix01 (float base01) const { return std::clamp (base01 + 0.1f * space, 0.f, 1.f); }
+    float reverbDuck01 (float base01) const { return base01 * (1.f - 0.8f * space); }
+    float delayMix01 (float base01) const { return std::clamp (base01 + 0.15f * space, 0.f, 1.f); }
 
     // ---- Controle: limiar mais baixo e razão maior; liga o compressor se estiver desligado.
     struct Comp { bool on; float threshDb, ratio; };
     Comp comp (bool on, float threshDb, float ratio) const
     {
         if (control <= 0.f) return { on, threshDb, ratio };
-        const float thresh = std::clamp (threshDb - 10.f * control, -60.f, 0.f);
-        if (on) return { true, thresh, std::clamp (ratio * (1.f + 1.5f * control), 1.f, 20.f) };
-        return { true, thresh, 1.f + 5.f * control }; // razão parte de 1:1, sem salto
+        const float thresh = std::clamp (threshDb - 14.f * control, -60.f, 0.f);
+        if (on) return { true, thresh, std::clamp (ratio * (1.f + 2.f * control), 1.f, 20.f) };
+        return { true, thresh, 1.f + 7.f * control }; // razão parte de 1:1, sem salto
     }
 };
 } // namespace milion::dsp

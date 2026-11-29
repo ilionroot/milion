@@ -142,7 +142,7 @@ private:
     int maxBlock = 512;
 
     milion::dsp::AutoLeveler leveler;
-    milion::dsp::StereoBiquad hpf1, hpf2, mudEq, nasalEq, warmthEq, presEq, airEq;
+    milion::dsp::StereoBiquad hpf1, hpf2, mudEq, nasalEq, warmthEq, presEq, airEq, brightEq;
     milion::dsp::AntiPop antiPop;
     milion::dsp::HumRemover hum;
     milion::dsp::Denoiser denoiser;
@@ -173,7 +173,7 @@ private:
     // Estado efetivo depois das macros do modo "um botão" (calculado em updateModules).
     milion::dsp::Macros macros;
     bool compActive = false, gritActive = false, rvbActive = false;
-    float rvbMix01 = 0, dlyMix01 = 0;
+    float rvbMix01 = 0, dlyMix01 = 0, rvbDuck01 = 0;
     int totalLatency = 0;
     std::atomic<bool> lowLatency { false };
     std::atomic<int> activeLatency { 0 };
