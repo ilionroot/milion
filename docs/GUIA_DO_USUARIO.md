@@ -65,11 +65,11 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 
 | Botão | Para a esquerda | Para a direita | O que ele mexe |
 |---|---|---|---|
-| **Presença** | voz recuada | voz à frente | Presença do Tom (±6 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
+| **Presença** | voz recuada | voz à frente | Presença do Tom (±9 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
 | **Rouquidão** (no violão, **Saturação**) | (zero = como está) | mais rouca / com pegada | Liga a Textura e aumenta Rouquidão e Mistura. |
-| **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento; aumenta o Delay se ele estiver ligado. |
-| **Brilho** | mais escuro | mais ar e brilho | Ar do Tom (±6 dB). Para a direita o de-esser trabalha mais, para o "s" não estourar. |
-| **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. |
+| **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento e diminui o ducking (o reverb não some enquanto você canta); aumenta o Delay se ele estiver ligado. |
+| **Brilho** | mais escuro | mais ar e brilho | Agudos a partir de 4,5 kHz (±8 dB) e um pouco do Ar do Tom. Para a direita o de-esser trabalha mais, para o "s" não estourar. |
+| **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. Se o preset usa o vocal rider, sobe a intensidade do rider e mexe pouco no compressor, para a voz não bombear. |
 
 **Zerar macros** volta os cinco para o zero. Trocar de preset também zera. As macros ficam salvas no projeto e no preset do usuário, e cada modo (Voz e Violão) guarda as suas. Dá para automatizar na DAW (aparecem como "Macro: …").
 
@@ -192,6 +192,8 @@ Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com 
 
 - **Voz:** Rouco Presente (série pensada para voz rouca com presença), MPB, Intimista, R&B, Soul (incluindo *Soul Carioca, estilo Os Garotin*), Bossa Nova, Samba e Pagode, Sertanejo, Gospel, Pop, Rock, Rap e Trap, Lo-fi, Efeitos (Shimmer, Eco de Fita, Delay Reverso, Voz Anos 80), Harmonias (Coro em 3ª e 5ª, Gospel em Bloco, Oitava Abaixo), Fala e Microfones.
 - **Violão:** Aço, Nylon, Estilos e **Som de guitarra** (Acústico de Palco, Violão Elétrico, Limpa Jazz/Soul, Funk, Indie com Chorus, Dream Pop, Crunch Blues, Rock Clássico, Distorção Pesada, Fuzz, Funk com Phaser, Surf com Mola, Flanger Jato, Solo com Delay).
+
+Os presets de voz já ligam o **vocal rider** e o **de-breath** na medida do estilo: quase nada na bossa e no samba de roda, mais forte no pop, sertanejo, R&B e fala. Alguns também usam bandas do **EQ visual** (Lo-fi, Soul Carioca, Rap Seco, Vocal de Fundo, Aço Dedilhado, Violão Lo-fi). As **harmonias** só vêm ligadas nos presets da categoria Harmonias.
 
 Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do caráter do preset.
 

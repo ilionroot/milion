@@ -79,6 +79,13 @@ inline const std::array<MicProfileDef, 4>& guitarProfiles()
     return p;
 }
 
+// Intervalos das vozes extras (mesma ordem de dsp::HarmonyInterval).
+inline juce::StringArray harmonyIntervals()
+{
+    return { "Oitava abaixo", "6ª abaixo"_u, "5ª abaixo"_u, "4ª abaixo"_u, "3ª abaixo"_u, "Uníssono (dobra)"_u,
+             "3ª acima"_u, "4ª acima"_u, "5ª acima"_u, "6ª acima"_u, "Oitava acima" };
+}
+
 inline juce::StringArray delayDivisions()
 {
     return { "1/2", "1/4 pontuada", "1/4", "1/4 tercina", "1/8 pontuada", "1/8", "1/8 tercina", "1/16" };
@@ -143,10 +150,63 @@ namespace id
     MILION_ID (rvbDamp) MILION_ID (rvbLowCut) MILION_ID (rvbMod) MILION_ID (rvbDuck) MILION_ID (rvbMix)
 
     MILION_ID (width) MILION_ID (limOn) MILION_ID (limCeiling)
+    MILION_ID (veqOn)
 
+    // Harmonias: 2ª, 3ª e 4ª vozes.
+    MILION_ID (harmOn) MILION_ID (harmMode)
+    MILION_ID (hv1On) MILION_ID (hv1Interval) MILION_ID (hv1Level) MILION_ID (hv1Pan) MILION_ID (hv1Formant) MILION_ID (hv1Humanize)
+    MILION_ID (hv2On) MILION_ID (hv2Interval) MILION_ID (hv2Level) MILION_ID (hv2Pan) MILION_ID (hv2Formant) MILION_ID (hv2Humanize)
+    MILION_ID (hv3On) MILION_ID (hv3Interval) MILION_ID (hv3Level) MILION_ID (hv3Pan) MILION_ID (hv3Formant) MILION_ID (hv3Humanize)
     // Modo "um botão" (macros por cima da cadeia; 0 = sem efeito)
     MILION_ID (macroPresence) MILION_ID (macroRasp) MILION_ID (macroSpace) MILION_ID (macroBright) MILION_ID (macroControl)
+    MILION_ID (riderOn) MILION_ID (riderAmount) MILION_ID (riderRange) MILION_ID (riderSpeed)
+    MILION_ID (breathOn) MILION_ID (breathSens) MILION_ID (breathGain) MILION_ID (breathListen)
 #undef MILION_ID
+
+// Parâmetros de cada voz extra (índice 0 = 2ª voz).
+struct HarmonyVoiceIds { const char *on, *interval, *level, *pan, *formant, *humanize; };
+inline const std::array<HarmonyVoiceIds, 3>& harmonyVoices()
+{
+    static const std::array<HarmonyVoiceIds, 3> v {{
+        { hv1On, hv1Interval, hv1Level, hv1Pan, hv1Formant, hv1Humanize },
+        { hv2On, hv2Interval, hv2Level, hv2Pan, hv2Formant, hv2Humanize },
+        { hv3On, hv3Interval, hv3Level, hv3Pan, hv3Formant, hv3Humanize } }};
+    return v;
+}
+}
+
+// EQ visual: bandas livres, editadas arrastando os pontos no gráfico da aba EQ.
+constexpr int kVeqBands = 6;
+enum class VeqField { On, Type, Freq, Gain, Q };
+enum VeqType { VeqBell = 0, VeqLowShelf, VeqHighShelf, VeqLowCut, VeqHighCut, VeqNotch };
+
+inline juce::StringArray veqTypeNames()
+{
+    return { "Sino", "Prateleira grave", "Prateleira aguda", "Corta graves", "Corta agudos", "Notch" };
+}
+
+// IDs das bandas: veq1On, veq1Type, veq1Freq, veq1Gain, veq1Q ... (banda de 0 a kVeqBands-1).
+inline const char* veqId (int band, VeqField field)
+{
+    static const auto table = []
+    {
+        std::array<std::array<std::string, 5>, kVeqBands> t;
+        const char* names[] = { "On", "Type", "Freq", "Gain", "Q" };
+        for (int b = 0; b < kVeqBands; ++b)
+            for (int f = 0; f < 5; ++f) t[(size_t) b][(size_t) f] = "veq" + std::to_string (b + 1) + names[f];
+        return t;
+    }();
+    return table[(size_t) juce::jlimit (0, kVeqBands - 1, band)][(size_t) field].c_str();
+}
+
+// Ponto de partida de cada banda (tipo, frequência, Q). Com ganho 0 o EQ visual não muda o som.
+struct VeqDefault { int type; float freq, q; bool on; };
+inline const std::array<VeqDefault, kVeqBands>& veqDefaults()
+{
+    static const std::array<VeqDefault, kVeqBands> d {{
+        { VeqLowCut, 30.f, 0.71f, false }, { VeqLowShelf, 120.f, 0.71f, true }, { VeqBell, 400.f, 1.0f, true },
+        { VeqBell, 1500.f, 1.0f, true }, { VeqBell, 4000.f, 1.0f, true }, { VeqHighShelf, 10000.f, 0.71f, true } }};
+    return d;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
