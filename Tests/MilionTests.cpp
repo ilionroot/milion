@@ -4,6 +4,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
 #include "../Source/ui/PitchEditor.h"
+#include "../Source/ui/EqGraph.h"
 
 namespace
 {
@@ -115,9 +116,157 @@ float measuredMidi (const juce::AudioBuffer<float>& b)
     std::sort (mids.begin(), mids.end());
     return mids[mids.size() / 2];
 }
+
+// Tom harmônico de "voz" com volume constante (o volume de cada trecho é aplicado por fora).
+float harmonicSample (double& ph, double hz)
+{
+    double s = 0;
+    for (int h = 1; h <= 8; ++h) s += std::sin (ph * h) / h;
+    ph += 2.0 * juce::MathConstants<double>::pi * hz / kSr;
+    return (float) (0.18 * s);
+}
+
+float spreadDb (const std::vector<float>& v)
+{
+    double m = 0, e = 0;
+    for (auto x : v) m += x;
+    m /= (double) v.size();
+    for (auto x : v) e += (x - m) * (x - m);
+    return (float) std::sqrt (e / (double) v.size());
+}
 } // namespace
 
 // =================================================================================================
+class RiderBreathTests : public juce::UnitTest
+{
+public:
+    RiderBreathTests() : juce::UnitTest ("Vocal rider e de-breath", "Milion") {}
+
+    void runTest() override
+    {
+        beginTest ("Vocal rider diminui a diferença de volume entre as sílabas"_u);
+        {
+            const int seg = (int) (0.5 * kSr), segs = 24;
+            const float gains[] = { 0, -9, 3, -6, 1, -10, -2, 4, -7, 0, -4, 2 };
+            juce::AudioBuffer<float> in (2, seg * segs);
+            juce::Random rnd (5);
+            double ph = 0;
+            for (int i = 0; i < in.getNumSamples(); ++i)
+            {
+                const float g = milion::dsp::dbToGain (gains[(i / seg) % 12]);
+                const float x = harmonicSample (ph, 220.0) * g + 0.0002f * (rnd.nextFloat() * 2 - 1);
+                in.setSample (0, i, x); in.setSample (1, i, x);
+            }
+            auto levels = [&] (const juce::AudioBuffer<float>& b)
+            {
+                std::vector<float> v;
+                for (int k = 4; k < segs; ++k) v.push_back (rmsDb (b, k * seg + seg / 3, seg / 2));
+                return v;
+            };
+            MilionProcessor off; allOff (off);
+            MilionProcessor on; allOff (on);
+            setParam (on, "riderOn", 1); setParam (on, "riderAmount", 70); setParam (on, "riderRange", 6); setParam (on, "riderSpeed", 60);
+            const auto outOff = render (off, in), outOn = render (on, in);
+            const float sIn = spreadDb (levels (outOff)), sOut = spreadDb (levels (outOn));
+            logMessage ("variação entre sílabas: sem rider "_u + juce::String (sIn, 2) + " dB, com rider " + juce::String (sOut, 2) + " dB");
+            expectGreaterThan (sIn, 3.f);
+            expectLessThan (sOut, sIn * 0.55f);
+            expect (allFinite (outOn));
+
+            // O nível médio fica no lugar (o rider não é um ganho fixo).
+            const float meanOff = rmsDb (outOff, 2 * (int) kSr, in.getNumSamples() - 2 * (int) kSr);
+            const float meanOn = rmsDb (outOn, 2 * (int) kSr, in.getNumSamples() - 2 * (int) kSr);
+            logMessage ("nível médio: "_u + juce::String (meanOff, 1) + " / " + juce::String (meanOn, 1) + " dB");
+            expectWithinAbsoluteError (meanOn, meanOff, 3.0f);
+        }
+
+        // Frases de canto separadas por respirações (ruído de sopro, sem grave, 24 dB abaixo).
+        const int phrase = (int) (1.2 * kSr), breath = (int) (0.4 * kSr), gap = (int) (0.15 * kSr), cycle = phrase + gap + breath + gap;
+        const int cycles = 6;
+        juce::AudioBuffer<float> in (2, cycle * cycles);
+        {
+            juce::Random rnd (11);
+            milion::dsp::Biquad hp1, hp2;
+            hp1.set (milion::dsp::BiquadCoeffs::highPass (kSr, 1200, 0.707));
+            hp2.set (milion::dsp::BiquadCoeffs::highPass (kSr, 1200, 0.707));
+            double ph = 0;
+            for (int i = 0; i < in.getNumSamples(); ++i)
+            {
+                const int t = i % cycle;
+                const float noise = hp2.process (hp1.process (rnd.nextFloat() * 2 - 1));
+                float x = 0.00015f * (rnd.nextFloat() * 2 - 1); // piso de ruído (~ -80 dB)
+                if (t < phrase) x += harmonicSample (ph, 220.0);
+                else if (t >= phrase + gap && t < phrase + gap + breath) x += 0.03f * noise;
+                in.setSample (0, i, x); in.setSample (1, i, x);
+            }
+        }
+        auto breathLevel = [&] (const juce::AudioBuffer<float>& b)
+        {
+            double e = 0; int c = 0;
+            for (int k = 2; k < cycles; ++k)
+            {
+                e += std::pow (10.0, rmsDb (b, k * cycle + phrase + gap + breath / 4, breath / 2) / 10.0); ++c;
+            }
+            return (float) (10.0 * std::log10 (e / c));
+        };
+        auto voiceLevel = [&] (const juce::AudioBuffer<float>& b)
+        {
+            double e = 0; int c = 0;
+            for (int k = 2; k < cycles; ++k) { e += std::pow (10.0, rmsDb (b, k * cycle + phrase / 5, phrase * 3 / 5) / 10.0); ++c; }
+            return (float) (10.0 * std::log10 (e / c));
+        };
+
+        MilionProcessor ref; allOff (ref);
+        const auto outRef = render (ref, in);
+        beginTest ("De-breath abaixa as respirações sem mexer no canto"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "breathOn", 1); setParam (p, "breathSens", 50); setParam (p, "breathGain", -12);
+            const auto out = render (p, in);
+            const float dB = breathLevel (out) - breathLevel (outRef), dV = voiceLevel (out) - voiceLevel (outRef);
+            logMessage ("respiração "_u + juce::String (dB, 1) + " dB, canto " + juce::String (dV, 2) + " dB");
+            expectLessThan (dB, -8.f);
+            expectWithinAbsoluteError (dV, 0.f, 0.5f);
+        }
+        beginTest ("De-breath com volume positivo realça as respirações"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "breathOn", 1); setParam (p, "breathGain", 6);
+            const auto out = render (p, in);
+            const float dB = breathLevel (out) - breathLevel (outRef), dV = voiceLevel (out) - voiceLevel (outRef);
+            logMessage ("respiração +"_u + juce::String (dB, 1) + " dB, canto " + juce::String (dV, 2) + " dB");
+            expectGreaterThan (dB, 4.f);
+            expectWithinAbsoluteError (dV, 0.f, 0.5f);
+        }
+        beginTest ("Ouvir respirações toca só o que foi detectado"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "breathOn", 1); setParam (p, "breathListen", 1);
+            const auto out = render (p, in);
+            expectLessThan (voiceLevel (out), voiceLevel (outRef) - 30.f, "o canto deveria sumir");
+            expectGreaterThan (breathLevel (out), breathLevel (outRef) - 3.f, "a respiração deveria continuar");
+        }
+        beginTest ("Vocal rider não sobe as respirações"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "riderOn", 1); setParam (p, "riderRange", 12); setParam (p, "riderAmount", 100);
+            const auto out = render (p, in);
+            const float dB = breathLevel (out) - breathLevel (outRef);
+            logMessage ("respiração com rider: "_u + juce::String (dB, 1) + " dB");
+            expectLessThan (dB, 1.5f);
+        }
+        beginTest ("No modo Violão o de-breath não age"_u);
+        {
+            MilionProcessor g; allOff (g); setParam (g, "source", 1);
+            const auto outGtr = render (g, in);
+            MilionProcessor p; allOff (p);
+            setParam (p, "source", 1); setParam (p, "breathOn", 1); setParam (p, "breathGain", -30);
+            const auto out = render (p, in);
+            expectLessThan (residualDb (outGtr, out), -80.f);
+        }
+    }
+};
+
 class NullTests : public juce::UnitTest
 {
 public:
@@ -165,6 +314,128 @@ public:
     }
 };
 
+class LowLatencyTests : public juce::UnitTest
+{
+public:
+    LowLatencyTests() : juce::UnitTest ("Baixa latência"_u, "Milion") {}
+    void runTest() override
+    {
+        auto ms = [] (int samples) { return 1000.0 * samples / kSr; };
+        beginTest ("Latência cai para gravar ouvindo"_u);
+        {
+            MilionProcessor p; allOff (p);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock);
+            p.prepareToPlay (kSr, kBlock);
+            const int normal = p.getLatencySamples();
+            const int lowPitch = p.latencyFor (true, true), lowDry = p.latencyFor (true, false);
+            logMessage ("normal " + juce::String (ms (normal), 1) + " ms / baixa com afinação "_u + juce::String (ms (lowPitch), 1)
+                        + " ms / baixa sem afinação "_u + juce::String (ms (lowDry), 1) + " ms");
+            expectGreaterThan (ms (normal), 60.0);
+            expectLessThan (ms (lowPitch), 35.0);
+            expectEquals (lowDry, 0);
+
+            p.setLowLatency (true);
+            p.prepareToPlay (kSr, kBlock);
+            expectEquals (p.getLatencySamples(), 0);
+            setParam (p, "pitchOn", 1);
+            juce::AudioBuffer<float> blk (2, kBlock); blk.clear(); juce::MidiBuffer m;
+            p.processBlock (blk, m); // a troca acontece no próximo bloco
+            expectEquals (p.currentLatencySamples(), lowPitch);
+            p.setLowLatency (false);
+            p.processBlock (blk, m);
+            expectEquals (p.currentLatencySamples(), normal);
+            // Harmonias sem afinação também passam pelo motor: a latência baixa precisa contar com ele.
+            p.setLowLatency (true); setParam (p, "pitchOn", 0); setParam (p, "harmOn", 1);
+            p.processBlock (blk, m);
+            expectEquals (p.currentLatencySamples(), lowPitch);
+        }
+        beginTest ("O afinador sai alinhado logo depois de ligar, nos dois modos"_u);
+        for (int lowMode = 0; lowMode < 2; ++lowMode)
+        {
+            // Motor direto, sem o atraso do redutor de ruído na frente: a voz começa no primeiro bloco.
+            milion::dsp::PitchEngine e; milion::dsp::NoteStore ns; e.notes = &ns;
+            e.prepare (kSr, lowMode == 1);
+            e.settings.amount = 0;
+            const auto in = voiceLike (3.0);
+            std::vector<float> y ((size_t) in.getNumSamples());
+            for (int i = 0; i < in.getNumSamples(); ++i) y[(size_t) i] = in.getSample (0, i);
+            for (int pos = 0; pos < (int) y.size(); pos += kBlock) e.process (y.data() + pos, std::min (kBlock, (int) y.size() - pos));
+            const int lat = e.getLatency();
+            double err = 0, sig = 0;
+            for (int i = 8192; i < (int) y.size(); ++i)
+            {
+                const double d = in.getSample (0, i - lat) - y[(size_t) i];
+                err += d * d; sig += (double) y[(size_t) i] * y[(size_t) i];
+            }
+            const float r = (float) (10.0 * std::log10 (err / std::max (sig, 1e-20) + 1e-20));
+            logMessage ((lowMode ? "baixa latência"_u : juce::String ("normal")) + ": resíduo "_u + juce::String (r, 1) + " dB");
+            expectLessThan (r, -60.f);
+        }
+        beginTest ("Com tudo desligado a saída é idêntica à entrada, sem atraso"_u);
+        {
+            const auto in = voiceLike (3.0);
+            MilionProcessor p; allOff (p); p.setLowLatency (true);
+            const auto out = render (p, in);
+            const float r = residualDb (in, out);
+            logMessage ("resíduo: "_u + juce::String (r, 1) + " dB");
+            expectLessThan (r, -80.f);
+        }
+        beginTest ("Afinação com intensidade 0 não altera o som nem o alinhamento"_u);
+        {
+            const auto in = voiceLike (3.0);
+            MilionProcessor p; allOff (p); p.setLowLatency (true);
+            setParam (p, "pitchOn", 1); setParam (p, "pitchAmount", 0);
+            const auto out = render (p, in);
+            const float r = residualDb (in, out);
+            logMessage ("resíduo: "_u + juce::String (r, 1) + " dB");
+            expectLessThan (r, -60.f);
+        }
+        beginTest ("Nota desafinada (+35 cents) sai na nota da escala também na baixa latência"_u);
+        {
+            MilionProcessor p; allOff (p); p.setLowLatency (true);
+            setParam (p, "pitchOn", 1); setParam (p, "pitchKey", 4); setParam (p, "pitchScale", 2);
+            setParam (p, "pitchSpeed", 0); setParam (p, "pitchHumanize", 0); setParam (p, "pitchTolerance", 0); setParam (p, "pitchVibrato", 0);
+            const auto in = voiceLike (4.0, 220.f, 35.f);
+            const auto out = render (p, in);
+            expect (allFinite (out));
+            const float after = measuredMidi (out);
+            logMessage ("depois " + juce::String (after, 2) + " (alvo 57)");
+            expectWithinAbsoluteError (after, 57.0f, 0.08f);
+        }
+        beginTest ("Ligar e desligar no meio do som não gera valores inválidos"_u);
+        {
+            MilionProcessor p; p.setCurrentProgram (1); setParam (p, "pitchOn", 1); setParam (p, "dnOn", 1);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock);
+            p.prepareToPlay (kSr, kBlock);
+            const auto in = voiceLike (2.0);
+            juce::AudioBuffer<float> blk (2, kBlock); juce::MidiBuffer m;
+            bool ok = true;
+            for (int pos = 0, k = 0; pos + kBlock <= in.getNumSamples(); pos += kBlock, ++k)
+            {
+                if (k % 20 == 10) p.setLowLatency (! p.isLowLatency());
+                for (int c = 0; c < 2; ++c) blk.copyFrom (c, 0, in, c, pos, kBlock);
+                p.processBlock (blk, m);
+                ok = ok && allFinite (blk) && blk.getMagnitude (0, kBlock) < 4.f;
+            }
+            expect (ok);
+        }
+        beginTest ("Fica ligado ao trocar preset ou modo, e volta ao reabrir o projeto"_u);
+        {
+            MilionProcessor a; a.setLowLatency (true);
+            a.setCurrentProgram (2);
+            expect (a.isLowLatency());
+            a.switchSource (1); a.switchSource (0);
+            expect (a.isLowLatency());
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            MilionProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (b.isLowLatency());
+            MilionProcessor c; c.getStateInformation (mb);
+            b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (! b.isLowLatency());
+        }
+    }
+};
+
 class RobustnessTests : public juce::UnitTest
 {
 public:
@@ -191,9 +462,19 @@ public:
             check (p, list[(size_t) i].name, in);
         }
 
+        beginTest ("Rider e de-breath ligados, nos extremos"_u);
+        for (float speed : { 15.f, 400.f })
+        {
+            MilionProcessor p;
+            setParam (p, "riderOn", 1); setParam (p, "riderAmount", 100); setParam (p, "riderRange", 12); setParam (p, "riderSpeed", speed);
+            setParam (p, "breathOn", 1); setParam (p, "breathSens", 100); setParam (p, "breathGain", 12);
+            check (p, "rider/de-breath velocidade " + juce::String (speed), in);
+        }
+
         struct Opt { const char* pid; int count; const char* extraOn; };
         const Opt opts[] = { { "compStyle", 6, "compOn" }, { "dlyMode", 4, "dlyOn" }, { "rvbType", 9, "rvbOn" },
-                             { "chMode", 4, "chOn" }, { "ampType", 5, "ampOn" }, { "ampCab", 3, "ampOn" } };
+                             { "chMode", 4, "chOn" }, { "ampType", 5, "ampOn" }, { "ampCab", 3, "ampOn" },
+                             { "hv1Interval", 11, "harmOn" }, { "harmMode", 2, "harmOn" } };
         for (auto& o : opts)
         {
             beginTest (juce::String ("Todas as opções de "_u) + o.pid);
@@ -435,13 +716,410 @@ public:
     }
 };
 
+// =================================================================================================
+juce::AudioBuffer<float> sine (double seconds, float hz, float amp = 0.25f)
+{
+    const int n = (int) (seconds * kSr);
+    juce::AudioBuffer<float> b (2, n);
+    for (int i = 0; i < n; ++i)
+    {
+        const float s = amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / kSr);
+        b.setSample (0, i, s); b.setSample (1, i, s);
+    }
+    return b;
+}
+
+// Ganho (dB) do plugin numa frequência, medido com uma senoide (ignora o começo e a cauda).
+float measuredGainDb (MilionProcessor& p, float hz)
+{
+    const auto in = sine (1.0, hz);
+    const auto out = render (p, in);
+    const int start = (int) (0.4 * kSr), len = (int) (0.5 * kSr);
+    return rmsDb (out, start, len) - rmsDb (in, start, len);
+}
+
+void setBand (MilionProcessor& p, int band, int type, float hz, float gain, float q)
+{
+    using milion::VeqField; using milion::veqId;
+    setParam (p, "veqOn", 1);
+    setParam (p, veqId (band, VeqField::On), 1);
+    setParam (p, veqId (band, VeqField::Type), (float) type);
+    setParam (p, veqId (band, VeqField::Freq), hz);
+    setParam (p, veqId (band, VeqField::Gain), gain);
+    setParam (p, veqId (band, VeqField::Q), q);
+}
+
+class VisualEqTests : public juce::UnitTest
+{
+public:
+    VisualEqTests() : juce::UnitTest ("EQ visual e analisador", "Milion") {}
+    void runTest() override
+    {
+        using namespace milion;
+        beginTest ("Banda em sino sobe só onde deve"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 2, VeqBell, 1000.f, 6.f, 1.f);
+            const float at1k = measuredGainDb (p, 1000.f), at100 = measuredGainDb (p, 100.f), at10k = measuredGainDb (p, 10000.f);
+            logMessage ("1 kHz " + juce::String (at1k, 2) + " dB, 100 Hz " + juce::String (at100, 2) + " dB, 10 kHz " + juce::String (at10k, 2) + " dB");
+            expectWithinAbsoluteError (at1k, 6.f, 0.3f);
+            expectWithinAbsoluteError (at100, 0.f, 0.5f);
+            expectWithinAbsoluteError (at10k, 0.f, 0.5f);
+        }
+        beginTest ("Corta graves e prateleira aguda"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 0, VeqLowCut, 200.f, 0.f, 0.71f);
+            setBand (p, 5, VeqHighShelf, 8000.f, -9.f, 0.71f);
+            const float lo = measuredGainDb (p, 50.f), hi = measuredGainDb (p, 16000.f), mid = measuredGainDb (p, 1500.f);
+            logMessage ("50 Hz " + juce::String (lo, 1) + " dB, 1,5 kHz " + juce::String (mid, 1) + " dB, 16 kHz " + juce::String (hi, 1) + " dB");
+            expectLessThan (lo, -20.f);
+            expectWithinAbsoluteError (hi, -9.f, 1.0f);
+            expectWithinAbsoluteError (mid, 0.f, 0.6f);
+        }
+        beginTest ("Desligar o EQ visual volta ao som original"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 3, VeqBell, 2000.f, 9.f, 2.f);
+            setParam (p, "veqOn", 0);
+            const auto in = voiceLike (2.0);
+            expectLessThan (residualDb (in, render (p, in)), -80.f);
+        }
+        beginTest ("O gráfico mostra o que o áudio faz (EQ visual + blocos da aba Mix)"_u);
+        {
+            MilionProcessor p; allOff (p);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock); p.prepareToPlay (kSr, kBlock);
+            setParam (p, "toneOn", 1); setParam (p, "presGain", 5.f); setParam (p, "airGain", 0.f); setParam (p, "warmthGain", -3.f);
+            setParam (p, "eqcOn", 1); setParam (p, "mudGain", -4.f); setParam (p, "nasalGain", 2.f);
+            setBand (p, 1, VeqNotch, 6000.f, 0.f, 4.f);
+            ui::EqGraph graph (p);
+            for (float hz : { 80.f, 250.f, 1000.f, 3000.f, 5000.f, 12000.f })
+            {
+                const float drawn = (float) graph.totalResponseDb (hz), heard = measuredGainDb (p, hz);
+                logMessage (juce::String (hz) + " Hz: gráfico "_u + juce::String (drawn, 2) + " dB, áudio "_u + juce::String (heard, 2) + " dB");
+                expectWithinAbsoluteError (heard, drawn, 0.35f);
+            }
+        }
+        beginTest ("Arrastar um ponto muda os parâmetros certos"_u);
+        {
+            MilionProcessor p;
+            ui::EqGraph graph (p);
+            const int pres = graph.nodeIndex ("Presença"_u), band = graph.nodeIndex ("Banda 4");
+            expectGreaterOrEqual (pres, 0); expectGreaterOrEqual (band, 0);
+            graph.moveNode (pres, 2500.f, 4.5f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("presFreq")->load(), 2500.f, 1.f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("presGain")->load(), 4.5f, 0.06f);
+            graph.moveNode (band, 700.f, 30.f); // passa do limite: fica no máximo
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue (veqId (3, VeqField::Freq))->load(), 700.f, 1.f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue (veqId (3, VeqField::Gain))->load(), 18.f, 0.01f);
+            const int hp = graph.nodeIndex ("Corte de graves");
+            const float gainBefore = p.apvts.getRawParameterValue ("mudGain")->load();
+            graph.moveNode (hp, 120.f, -10.f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("hpfFreq")->load(), 120.f, 1.f);
+            expectEquals (p.apvts.getRawParameterValue ("mudGain")->load(), gainBefore);
+        }
+        beginTest ("Mudar o ganho no meio do som não estala"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 2, VeqBell, 1000.f, 0.f, 1.f);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock); p.prepareToPlay (kSr, kBlock);
+            const auto in = sine (1.0, 1000.f, 0.2f);
+            juce::AudioBuffer<float> blk (2, kBlock);
+            juce::MidiBuffer m;
+            float maxStep = 0, prev = 0;
+            for (int pos = 0; pos + kBlock <= in.getNumSamples(); pos += kBlock)
+            {
+                if (pos == 20 * kBlock) setParam (p, veqId (2, VeqField::Gain), 12.f); // salto de 12 dB de uma vez
+                for (int c = 0; c < 2; ++c) blk.copyFrom (c, 0, in, c, pos, kBlock);
+                p.processBlock (blk, m);
+                for (int i = 0; i < kBlock; ++i) { const float y = blk.getSample (0, i); if (pos > 4 * kBlock) maxStep = std::max (maxStep, std::abs (y - prev)); prev = y; }
+            }
+            // Senoide de 1 kHz com +12 dB: a maior diferença entre amostras é ~0,8 * 2π * 1000/44100 ≈ 0,11.
+            const float steady = 0.2f * dsp::dbToGain (12.f) * 2.f * juce::MathConstants<float>::pi * 1000.f / (float) kSr;
+            logMessage ("maior passo " + juce::String (maxStep, 4) + " (regime: " + juce::String (steady, 4) + ")");
+            expectLessThan (maxStep, steady * 1.15f);
+        }
+        beginTest ("Analisador acha a frequência e o nível de uma senoide"_u);
+        {
+            dsp::SpectrumAnalyzer an;
+            const auto s = sine (0.2, 1000.f, 0.5f);
+            std::vector<float> out (240);
+            an.analyse (s.getReadPointer (0), kSr, 20.f, 20000.f, out);
+            const auto it = std::max_element (out.begin(), out.end());
+            const float peakHz = 20.f * std::pow (1000.f, (float) (it - out.begin()) / 239.f);
+            logMessage ("pico em " + juce::String (peakHz, 0) + " Hz com " + juce::String (*it, 1) + " dB");
+            expectWithinAbsoluteError (peakHz, 1000.f, 60.f);
+            expectWithinAbsoluteError (*it, -6.f, 1.5f);
+            expectLessThan (out[(size_t) std::lround (239.f * std::log (100.f / 20.f) / std::log (1000.f))], -50.f);
+        }
+        beginTest ("O analisador só ouve quando a aba EQ pede"_u);
+        {
+            MilionProcessor p; allOff (p);
+            render (p, sine (0.1, 440.f));
+            expectEquals ((int) p.tapAfterEq.samplesWritten(), 0);
+            p.analyzerWanted.store (true);
+            render (p, sine (0.1, 440.f));
+            expectGreaterThan ((int) p.tapAfterEq.samplesWritten(), 4000);
+            expectEquals ((int) p.tapBeforeEq.samplesWritten(), (int) p.tapAfterEq.samplesWritten());
+        }
+        beginTest ("Bandas e modo do analisador sobrevivem a salvar e reabrir"_u);
+        {
+            MilionProcessor a;
+            setBand (a, 4, VeqHighCut, 9000.f, 0.f, 0.9f);
+            ui::EqGraph ga (a);
+            ga.setAnalyzerMode (ui::EqGraph::AnalyzerAfter);
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            MilionProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expectEquals ((int) b.apvts.getRawParameterValue (veqId (4, VeqField::Type))->load(), (int) VeqHighCut);
+            expectWithinAbsoluteError (b.apvts.getRawParameterValue (veqId (4, VeqField::Freq))->load(), 9000.f, 1.f);
+            ui::EqGraph gb (b);
+            expectEquals (gb.analyzerMode(), (int) ui::EqGraph::AnalyzerAfter);
+        }
+    }
+};
+
+// =================================================================================================
+class OneKnobTests : public juce::UnitTest
+{
+public:
+    OneKnobTests() : juce::UnitTest ("Modo um botão (macros)"_u, "Milion") {}
+
+    static float bandDb (const juce::AudioBuffer<float>& b, bool high, float hz, int len)
+    {
+        juce::AudioBuffer<float> x (b);
+        milion::dsp::StereoBiquad f;
+        f.set (high ? milion::dsp::BiquadCoeffs::highPass (kSr, hz, 0.707) : milion::dsp::BiquadCoeffs::bandPass (kSr, hz, 1.0));
+        f.process (x.getArrayOfWritePointers(), 2, x.getNumSamples());
+        return rmsDb (x, 4096, len - 4096);
+    }
+    // Desvio-padrão do nível em janelas de 50 ms: quanto menor, mais constante.
+    static float levelSpreadDb (const juce::AudioBuffer<float>& b, int len)
+    {
+        const int w = (int) (0.05 * kSr);
+        std::vector<float> v;
+        for (int s = 8192; s + w <= len; s += w) v.push_back (rmsDb (b, s, w));
+        float mean = 0; for (auto x : v) mean += x; mean /= (float) v.size();
+        float var = 0; for (auto x : v) var += (x - mean) * (x - mean);
+        return std::sqrt (var / (float) v.size());
+    }
+
+    void runTest() override
+    {
+        const auto in = voiceLike (3.0);
+        const int len = in.getNumSamples();
+
+        beginTest ("Macros no zero não mudam nada"_u);
+        {
+            milion::dsp::Macros m;
+            expectEquals (m.presGainDb (2.f), 2.f);
+            expectEquals (m.airGainDb (-3.f), -3.f);
+            expectEquals (m.dsThreshDb (-12.f), -12.f);
+            const auto c = m.comp (false, -22.f, 4.f);
+            expect (! c.on); expectEquals (c.ratio, 4.f);
+            expect (! m.grit (false, 0.35f, 0.3f).on);
+            const auto r = m.reverb (true, 0.13f, 1.2f);
+            expectEquals (r.mix01, 0.13f); expectEquals (r.decayS, 1.2f);
+
+            // E no plugin, com um preset completo, a saída é idêntica com e sem passar pelas macros.
+            MilionProcessor a; a.setCurrentProgram (2);
+            MilionProcessor b; b.setCurrentProgram (2);
+            setParam (b, "macroSpace", 40); setParam (b, "macroSpace", 0);
+            expectLessThan (residualDb (render (a, in), render (b, in)), -100.f);
+        }
+
+        beginTest ("Presença e Brilho mexem nas faixas certas"_u);
+        {
+            // Ruído branco: tem energia em todas as faixas.
+            juce::AudioBuffer<float> noise (2, len);
+            juce::Random rnd (5);
+            for (int i = 0; i < len; ++i) { const float v = 0.05f * (rnd.nextFloat() * 2 - 1); noise.setSample (0, i, v); noise.setSample (1, i, v); }
+            MilionProcessor ref; allOff (ref);
+            const auto base = render (ref, noise);
+            MilionProcessor p; allOff (p); setParam (p, "macroPresence", 100);
+            const float d = bandDb (render (p, noise), false, 3000, len) - bandDb (base, false, 3000, len);
+            logMessage ("presença +100: "_u + juce::String (d, 1) + " dB em 3 kHz");
+            expectGreaterThan (d, 3.f);
+            MilionProcessor q; allOff (q); setParam (q, "macroBright", -100);
+            const float e = bandDb (render (q, noise), true, 10000, len) - bandDb (base, true, 10000, len);
+            logMessage ("brilho -100: "_u + juce::String (e, 1) + " dB acima de 10 kHz");
+            expectLessThan (e, -3.f);
+        }
+
+        beginTest ("Espaço liga o reverb e deixa cauda"_u);
+        {
+            MilionProcessor ref; allOff (ref);
+            MilionProcessor p; allOff (p); setParam (p, "macroSpace", 100);
+            const int t0 = len + (int) (0.1 * kSr), tl = (int) (0.5 * kSr);
+            const float dry = rmsDb (render (ref, in), t0, tl), wet = rmsDb (render (p, in), t0, tl);
+            logMessage ("cauda: "_u + juce::String (dry, 1) + " -> " + juce::String (wet, 1) + " dB");
+            expectGreaterThan (wet, dry + 30.f);
+            expectGreaterThan (wet, -70.f);
+        }
+
+        beginTest ("Controle deixa o nível mais constante"_u);
+        {
+            MilionProcessor ref; allOff (ref);
+            MilionProcessor p; allOff (p); setParam (p, "macroControl", 100);
+            const float a = levelSpreadDb (render (ref, in), len), b = levelSpreadDb (render (p, in), len);
+            logMessage ("variação do nível: "_u + juce::String (a, 2) + " -> " + juce::String (b, 2) + " dB");
+            expectLessThan (b, a * 0.8f);
+        }
+
+        beginTest ("Rouquidão liga a textura"_u);
+        {
+            MilionProcessor ref; allOff (ref);
+            MilionProcessor p; allOff (p); setParam (p, "macroRasp", 100);
+            const float r = residualDb (render (ref, in), render (p, in));
+            logMessage ("diferença: "_u + juce::String (r, 1) + " dB");
+            expectGreaterThan (r, -40.f);
+        }
+
+        beginTest ("Macros no máximo e no mínimo não estouram"_u);
+        for (float v : { -100.f, 100.f })
+        {
+            MilionProcessor p; p.setCurrentProgram (0);
+            for (auto pid : { "macroPresence", "macroRasp", "macroSpace", "macroBright", "macroControl" }) setParam (p, pid, v);
+            const auto out = render (p, in);
+            expect (allFinite (out));
+            expectLessOrEqual (out.getMagnitude (0, out.getNumSamples()), 1.0f);
+        }
+
+        beginTest ("Trocar de preset zera as macros e salvar guarda elas"_u);
+        {
+            MilionProcessor p;
+            setParam (p, "macroSpace", 60); setParam (p, "macroBright", -30);
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            expectWithinAbsoluteError (q.apvts.getRawParameterValue ("macroSpace")->load(), 60.f, 0.01f);
+            expectWithinAbsoluteError (q.apvts.getRawParameterValue ("macroBright")->load(), -30.f, 0.01f);
+            p.setCurrentProgram (1);
+            expectEquals (p.apvts.getRawParameterValue ("macroSpace")->load(), 0.f);
+            expectEquals (p.apvts.getRawParameterValue ("macroBright")->load(), 0.f);
+        }
+    }
+};
+
+class HarmonyTests : public juce::UnitTest
+{
+public:
+    HarmonyTests() : juce::UnitTest ("Harmonias", "Milion") {}
+
+    // Passa um sinal pelo motor de afinação e devolve as 3 vozes extras (uma por canal).
+    juce::AudioBuffer<float> voices (milion::dsp::PitchEngine& e, const juce::AudioBuffer<float>& in)
+    {
+        const int n = in.getNumSamples(), lat = e.getLatency();
+        juce::AudioBuffer<float> out (3, n), hv (3, kBlock);
+        std::vector<float> x ((size_t) kBlock);
+        for (int pos = 0; pos < n + lat; pos += kBlock)
+        {
+            const int k = std::min (kBlock, n + lat - pos);
+            for (int i = 0; i < k; ++i) x[(size_t) i] = pos + i < n ? in.getSample (0, pos + i) : 0.f;
+            e.setHostTime (std::nullopt, false);
+            e.process (x.data(), k, hv.getArrayOfWritePointers());
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < k; ++i)
+                    if (pos + i - lat >= 0 && pos + i - lat < n) out.setSample (c, pos + i - lat, hv.getSample (c, i));
+        }
+        return out;
+    }
+    static juce::AudioBuffer<float> channel (const juce::AudioBuffer<float>& b, int c)
+    {
+        juce::AudioBuffer<float> r (2, b.getNumSamples());
+        r.copyFrom (0, 0, b, c, 0, b.getNumSamples()); r.copyFrom (1, 0, b, c, 0, b.getNumSamples());
+        return r;
+    }
+
+    void runTest() override
+    {
+        using namespace milion::dsp;
+        const int major = milion::scales()[1].mask, minor = milion::scales()[2].mask;
+
+        beginTest ("Intervalos diatônicos no tom"_u);
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::ThirdUp, 0, major), 67);   // Mi -> Sol em Dó maior
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::FifthUp, 0, major), 71);   // Mi -> Si
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::ThirdDown, 0, major), 60); // Mi -> Dó
+        expectEquals (harmonyTarget (64, (int) HarmonyInterval::OctaveDown, 0, major), 52);
+        expectEquals (harmonyTarget (60, (int) HarmonyInterval::ThirdUp, 0, major), 64);   // Dó -> Mi (3ª maior)
+        expectEquals (harmonyTarget (62, (int) HarmonyInterval::ThirdUp, 0, major), 65);   // Ré -> Fá (3ª menor)
+        expectEquals (harmonyTarget (57, (int) HarmonyInterval::ThirdUp, 4, minor), 60);   // Lá -> Dó em Mi menor
+        expectEquals (harmonyTarget (57, (int) HarmonyInterval::SixthDown, 4, minor), 48); // Lá -> Dó abaixo
+        expectEquals (harmonyTarget (60, (int) HarmonyInterval::ThirdUp, 0, 0xFFF), 64);   // cromática usa a maior do tom
+
+        auto engine = [&] (PitchEngine& e, NoteStore& ns)
+        {
+            e.prepare (kSr); e.notes = &ns;
+            e.settings.amount = 0; e.settings.transpose = 0; // voz principal intacta
+            e.harmony.enabled = true; e.harmony.key = 4; e.harmony.scaleMask = minor;
+            for (auto& v : e.harmony.voices) { v.on = true; v.humanize = 0; v.formantSemis = 0; }
+            e.harmony.voices[0].interval = (int) HarmonyInterval::ThirdUp;
+            e.harmony.voices[1].interval = (int) HarmonyInterval::FifthUp;
+            e.harmony.voices[2].interval = (int) HarmonyInterval::OctaveDown;
+        };
+        const auto in = voiceLike (4.0, 220.f, 0.f, 5); // Lá3 (57)
+
+        beginTest ("Cada voz sai na nota da escala (Lá em Mi menor: Dó, Mi e Lá abaixo)"_u);
+        {
+            PitchEngine e; NoteStore ns; engine (e, ns);
+            const auto hv = voices (e, in);
+            const float m0 = measuredMidi (channel (hv, 0)), m1 = measuredMidi (channel (hv, 1)), m2 = measuredMidi (channel (hv, 2));
+            logMessage ("vozes: " + juce::String (m0, 2) + " / " + juce::String (m1, 2) + " / " + juce::String (m2, 2) + " (alvos 60, 64, 45)");
+            expectWithinAbsoluteError (m0, 60.f, 0.1f);
+            expectWithinAbsoluteError (m1, 64.f, 0.1f);
+            expectWithinAbsoluteError (m2, 45.f, 0.1f);
+            expectGreaterThan (rmsDb (channel (hv, 0)), rmsDb (in) - 6.f, "a voz extra está baixa demais");
+        }
+
+        beginTest ("Modo MIDI: a nota segurada vira a voz; vozes sem nota ficam mudas");
+        {
+            PitchEngine e; NoteStore ns; engine (e, ns);
+            e.harmony.midi = true;
+            e.noteOn (62); // Ré4
+            const auto hv = voices (e, in);
+            const float m0 = measuredMidi (channel (hv, 0));
+            logMessage ("voz MIDI: " + juce::String (m0, 2) + " (alvo 62)");
+            expectWithinAbsoluteError (m0, 62.f, 0.1f);
+            expectLessThan (rmsDb (channel (hv, 1)), -80.f, "a voz sem nota MIDI deveria ficar muda");
+        }
+
+        beginTest ("No plugin: harmonias somam ao som sem mudar a latência"_u);
+        {
+            MilionProcessor off; allOff (off);
+            const auto dryOut = render (off, in);
+            const int latOff = off.getLatencySamples();
+            MilionProcessor p; allOff (p);
+            setParam (p, "harmOn", 1); setParam (p, "pitchKey", 4); setParam (p, "pitchScale", 2);
+            const auto out = render (p, in);
+            expectEquals (p.getLatencySamples(), latOff);
+            expect (allFinite (out));
+            const float added = rmsDb (out, 0, in.getNumSamples()) - rmsDb (dryOut, 0, in.getNumSamples());
+            logMessage ("harmonias somaram " + juce::String (added, 1) + " dB");
+            expectGreaterThan (added, 0.4f);
+            // A voz principal continua alinhada: o resíduo em relação à entrada é só o das harmonias.
+            float l = 0, r = 0;
+            for (int i = 0; i < in.getNumSamples(); ++i) { l += std::abs (out.getSample (0, i)); r += std::abs (out.getSample (1, i)); }
+            expectGreaterThan (std::abs (l - r) / (l + r), 0.01f, "o pan das vozes deveria abrir o estéreo");
+
+            MilionProcessor g; g.switchSource (1); allOff (g);
+            const auto gOff = render (g, in);
+            setParam (g, "harmOn", 1);
+            const float rg = residualDb (gOff, render (g, in));
+            expectLessThan (rg, -80.f, "no modo Violão as harmonias não devem soar"_u);
+        }
+    }
+};
+
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
+static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
 static PianoRollTests pianoRollTests;
+static VisualEqTests visualEqTests;
+static OneKnobTests oneKnobTests;
+static HarmonyTests harmonyTests;
+static RiderBreathTests riderBreathTests;
 
 int main()
 {

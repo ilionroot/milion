@@ -49,6 +49,12 @@ inline juce::String module (const juce::String& title)
           "• Abafado (~200–400 Hz): som de 'caixa', embolado. Sua voz tem bastante energia aqui.\n"
           "• Nasal (~800–1500 Hz): som de 'nariz', fanhoso.\n\n"
           "Hz = onde mexe. dB = quanto (negativo corta). Q = largura: Q alto é um corte estreito e cirúrgico, Q baixo é largo e suave."_u },
+        { "EQ visual"_u,
+          "Liga ou desliga as 6 bandas livres da aba EQ.\n\n"
+          "• Arraste os pontos no gráfico: para os lados muda a frequência, para cima e para baixo o ganho (Shift = só frequência).\n"
+          "• Roda do mouse = Q (largura). Duplo clique = zera o ganho. Botão direito = tipo e liga/desliga.\n"
+          "• Os pontos quadrados são os EQs dos blocos da aba Mix (corte de graves, Abafado, Nasal, Calor, Presença, Ar).\n"
+          "• Analisador: mostra o espectro antes e depois do EQ visual, ao vivo."_u },
         { "Compressor"_u,
           "Diminui a diferença entre as partes fortes e fracas. A voz fica mais constante, presente e 'na cara'.\n\n"
           "• Limiar: a partir de que volume ele começa a agir.\n"
@@ -65,6 +71,22 @@ inline juce::String module (const juce::String& title)
           "   Bus / Glue: compressão leve que 'cola' e encorpa sem aparecer.\n"
           "   Limitador: segura tudo num teto, não deixa passar nenhum pico.\n"
           "• GR (no topo): quanto ele está abaixando agora."_u },
+        { "Rider e respiração"_u,
+          "Dois ajudantes que trabalham antes do compressor, como um engenheiro com a mão no fader.\n\n"
+          "• Vocal rider: sobe as sílabas e palavras que saíram fracas e desce as que saíram fortes, em volta do nível médio do seu canto. "
+          "O compressor passa a trabalhar menos e a voz fica constante sem perder a naturalidade. Ele não mexe nas pausas nem nas respirações.\n"
+          "   Intensidade = quanto da diferença ele corrige. Alcance = o máximo que ele sobe ou desce. "
+          "Velocidade = quão rápido reage (rápido segue cada sílaba; lento segue frases inteiras).\n\n"
+          "• De-breath: percebe as respirações entre as frases (som de sopro, bem mais baixo que o canto) e abaixa só elas.\n"
+          "   Resp. sens. = quão fácil ele considera um som como respiração. Resp. dB = volume da respiração: negativo abaixa, positivo realça (bom em baladas intimistas).\n"
+          "   Ouvir respiração = toca só o que ele está pegando, para você acertar a sensibilidade.\n"
+          "• RESP (no topo): quanto ele está abaixando agora."_u },
+        { "Nivelador (rider)",
+          "No violão, o rider sobe as partes tocadas mais fraco e desce as mais fortes, em volta do nível médio, antes do compressor. "
+          "Bom para dedilhados irregulares e para o violão não sumir no arranjo.\n\n"
+          "• Intensidade: quanto da diferença ele corrige.\n"
+          "• Alcance: o máximo que ele sobe ou desce.\n"
+          "• Velocidade: rápido segue cada nota; lento segue trechos inteiros."_u },
         { "De-esser"_u,
           "Sibilância é o chiado exagerado do 'S', 'X', 'Z' e 'CH', aquele som que 'fura' o ouvido. Aumenta quando a voz é comprimida ou ganha brilho.\n\n"
           "O de-esser abaixa só esses momentos, sem deixar a voz abafada.\n"
@@ -168,6 +190,17 @@ inline juce::String module (const juce::String& title)
           "• Desfazer / Refazer: volta ou refaz uma edição por vez (Cmd+Z e Cmd+Shift+Z).\n"
           "• Corrigir centro: aproxima o centro das notas (selecionadas ou todas) da nota da escala, na porcentagem escolhida; 100% = no centro.\n"
           "• Correção das notas: 0% só move a nota inteira e mantém deslizes e vibrato; 100% deixa a nota reta, cravada no alvo."_u },
+        { "Harmonias"_u,
+          "Cria até 3 vozes extras a partir da sua voz, como um coro cantando junto.\n\n"
+          "• Escala (automático): cada voz segue a sua melodia num intervalo da escala (3ª, 5ª, oitava...). "
+          "Usa o Tom e a Escala daqui, que são os mesmos da aba Afinação. Acerte o tom (ou use Analisar) para as vozes não desafinarem.\n"
+          "• MIDI (teclado): as notas que você segura no teclado viram as vozes, da mais grave para a mais aguda. "
+          "Funciona em DAWs que mandam MIDI para efeitos (VST3, app independente). No GarageBand use o modo Escala.\n\n"
+          "As vozes entram antes do EQ, compressor e reverb, então soam na mesma sala que a voz principal. "
+          "Funciona melhor com voz solo (uma nota por vez)."_u },
+        { "2ª voz"_u, "Primeira voz extra. Escolha o intervalo e ajuste volume, posição, timbre e quanto ela soa 'humana'."_u },
+        { "3ª voz"_u, "Segunda voz extra. Escolha o intervalo e ajuste volume, posição, timbre e quanto ela soa 'humana'."_u },
+        { "4ª voz"_u, "Terceira voz extra. Escolha o intervalo e ajuste volume, posição, timbre e quanto ela soa 'humana'."_u },
     };
     auto it = m.find (title);
     return it != m.end() ? it->second : juce::String();
@@ -274,6 +307,14 @@ inline juce::String param (const juce::String& pid)
         { "width", "Abre ou fecha o estéreo (100% = normal)."_u },
         { "limOn", "Impede que o som passe do máximo e distorça."_u },
         { "limCeiling", "Volume máximo permitido na saída."_u },
+        { "riderOn", "Liga o vocal rider: sobe as sílabas fracas e desce as fortes antes do compressor."_u },
+        { "riderAmount", "Quanto da diferença de volume ele corrige (100% = tudo)."_u },
+        { "riderRange", "O máximo que ele pode subir ou descer, em dB."_u },
+        { "riderSpeed", "Rapidez: valores baixos seguem cada sílaba, altos seguem frases inteiras."_u },
+        { "breathOn", "Liga o de-breath: abaixa (ou realça) as respirações entre as frases."_u },
+        { "breathSens", "Quão fácil um som é considerado respiração. Alto demais pode pegar sílabas sopradas."_u },
+        { "breathGain", "Volume das respirações: negativo abaixa, positivo realça."_u },
+        { "breathListen", "Toca só as respirações que ele está pegando."_u },
         { "pitchMode", "Automático = em tempo real. Manual = nota por nota."_u },
         { "pitchKey", "Tom da música (a nota principal)."_u },
         { "pitchScale", "Escala da música (maior, menor...)."_u },
@@ -284,6 +325,31 @@ inline juce::String param (const juce::String& pid)
         { "pitchAmount", "Quanto da correção aplicar."_u },
         { "pitchTranspose", "Sobe ou desce a voz em semitons."_u },
         { "pitchFormant", "Timbre mais fino ou mais grosso, sem mudar a nota."_u },
+        { "harmOn", "Liga as vozes extras (harmonias)."_u },
+        { "harmMode", "Escala = as vozes seguem a escala sozinhas. MIDI = as notas do teclado definem as vozes."_u },
+        { "hv1On", "Liga ou desliga esta voz."_u },
+        { "hv1Interval", "Distância desta voz até a sua, contada na escala (no modo MIDI vale a nota do teclado)."_u },
+        { "hv1Level", "Volume desta voz."_u },
+        { "hv1Pan", "Posição no estéreo: E = esquerda, C = centro, D = direita."_u },
+        { "hv1Formant", "Timbre da voz: mais fina (+) ou mais grossa (-), para soar como outra pessoa."_u },
+        { "hv1Humanize", "Leve atraso e desafinação próprios, como alguém cantando junto de verdade."_u },
+        { "hv2On", "Liga ou desliga esta voz."_u },
+        { "hv2Interval", "Distância desta voz até a sua, contada na escala (no modo MIDI vale a nota do teclado)."_u },
+        { "hv2Level", "Volume desta voz."_u },
+        { "hv2Pan", "Posição no estéreo: E = esquerda, C = centro, D = direita."_u },
+        { "hv2Formant", "Timbre da voz: mais fina (+) ou mais grossa (-), para soar como outra pessoa."_u },
+        { "hv2Humanize", "Leve atraso e desafinação próprios, como alguém cantando junto de verdade."_u },
+        { "hv3On", "Liga ou desliga esta voz."_u },
+        { "hv3Interval", "Distância desta voz até a sua, contada na escala (no modo MIDI vale a nota do teclado)."_u },
+        { "hv3Level", "Volume desta voz."_u },
+        { "hv3Pan", "Posição no estéreo: E = esquerda, C = centro, D = direita."_u },
+        { "hv3Formant", "Timbre da voz: mais fina (+) ou mais grossa (-), para soar como outra pessoa."_u },
+        { "hv3Humanize", "Leve atraso e desafinação próprios, como alguém cantando junto de verdade."_u },
+        { "macroPresence", "Voz mais à frente (para a direita) ou mais recuada (para a esquerda)."_u },
+        { "macroRasp", "Realça a rouquidão: liga e aumenta a textura."_u },
+        { "macroSpace", "Mais ambiente: aumenta o reverb (e o delay, se estiver ligado)."_u },
+        { "macroBright", "Mais ar e brilho (direita) ou som mais escuro (esquerda). O de-esser acompanha."_u },
+        { "macroControl", "Voz mais constante: comprime mais forte, ligando o compressor se precisar."_u },
     };
     auto it = m.find (pid);
     return it != m.end() ? it->second : juce::String();

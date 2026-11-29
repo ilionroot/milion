@@ -31,6 +31,13 @@ public:
         rise = (float) std::pow (10.0, 0.3 * (double) H / sr);
     }
 
+    // Zera o que está em trânsito (mantém o ruído aprendido). Seguro na thread de áudio.
+    void reset()
+    {
+        for (auto& c : chans) { std::fill (c.in.begin(), c.in.end(), 0.f); std::fill (c.out.begin(), c.out.end(), 0.f); }
+        pos = 0; count = 0;
+    }
+
     void set (bool enabled, float reductionDb, float sensitivity01, float hiss01)
     {
         on = enabled; floorGain = dbToGain (-reductionDb); sens = sensitivity01; hiss = hiss01;

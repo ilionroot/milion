@@ -38,6 +38,7 @@ Attr dB()    { return fmt ("dB", [] (float v) { return juce::String (v, 1) + " d
 Attr hz()    { return fmt ("Hz", [] (float v) { return v < 1000.f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000.f, v < 10000.f ? 2 : 1) + " kHz"; }); }
 Attr ms()    { return fmt ("ms", [] (float v) { return (v < 10.f ? juce::String (v, 1) : juce::String (juce::roundToInt (v))) + " ms"; }); }
 Attr pct()   { return fmt ("%", [] (float v) { return juce::String (juce::roundToInt (v)) + "%"; }); }
+Attr signedPct() { return fmt ("%", [] (float v) { const int i = juce::roundToInt (v); return (i > 0 ? "+" : "") + juce::String (i) + "%"; }); }
 Attr qf()    { return fmt ("", [] (float v) { return juce::String (v, 2); }); }
 Attr ratio() { return fmt (":1", [] (float v) { return juce::String (v, 1) + ":1"; }); }
 Attr secs()  { return fmt ("s", [] (float v) { return juce::String (v, 2) + " s"; }); }
@@ -232,6 +233,67 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (width, "Abertura estéreo"_u, 0.f, 200.f, 100.f, pct(), 1.f);
     p.b (limOn, "Limitador", true);
     p.f (limCeiling, "Teto", -12.f, 0.f, -1.f, dB(), 0.1f);
+
+    // EQ visual (aba EQ)
+    p.b (veqOn, "EQ visual", true);
+    for (int b = 0; b < kVeqBands; ++b)
+    {
+        const auto& d = veqDefaults()[(size_t) b];
+        const juce::String n = "EQ " + juce::String (b + 1) + " - ";
+        p.b (veqId (b, VeqField::On), n + "ligada", d.on);
+        p.c (veqId (b, VeqField::Type), n + "tipo", veqTypeNames(), d.type);
+        p.f (veqId (b, VeqField::Freq), n + "freq", freqRange (20.f, 20000.f), d.freq, hz());
+        p.f (veqId (b, VeqField::Gain), n + "ganho", -18.f, 18.f, 0.f, dB(), 0.1f);
+        p.f (veqId (b, VeqField::Q), n + "Q", skewed (0.1f, 18.f, 1.f), d.q, qf());
+    }
+
+    // Harmonias (vozes extras geradas a partir da voz principal)
+    p.b (harmOn, "Harmonias", false);
+    p.c (harmMode, "Modo das harmonias", { "Escala (automático)"_u, "MIDI (teclado)" }, 0);
+    const Attr panFmt = Attr().withLabel ("pan")
+        .withStringFromValueFunction ([] (float v, int)
+        {
+            const int i = juce::roundToInt (v);
+            return i == 0 ? juce::String ("C") : (i < 0 ? "E " : "D ") + juce::String (std::abs (i));
+        })
+        .withValueFromStringFunction ([] (const juce::String& t)
+        {
+            const float v = std::abs (parseNumber (t));
+            return t.trimStart().startsWithIgnoreCase ("E") || t.contains ("-") ? -v : v;
+        });
+    struct VoiceDefault { const char* name; bool on; int interval; float level, pan, formant, humanize; };
+    const VoiceDefault defs[] = { { "2ª voz", true, 6, -6.f, -45.f, 0.6f, 40.f },     // 3ª acima, à esquerda
+                                  { "3ª voz", true, 8, -8.f, 45.f, -0.4f, 45.f },     // 5ª acima, à direita
+                                  { "4ª voz", false, 4, -9.f, 0.f, -1.0f, 50.f } };   // 3ª abaixo, no centro
+    for (size_t k = 0; k < 3; ++k)
+    {
+        const auto& ids = harmonyVoices()[k];
+        const auto& d = defs[k];
+        const juce::String n = juce::String::fromUTF8 (d.name);
+        p.b (ids.on, n + " - ligada", d.on);
+        p.c (ids.interval, n + " - intervalo", harmonyIntervals(), d.interval);
+        p.f (ids.level, n + " - volume", -30.f, 6.f, d.level, dB(), 0.1f);
+        p.f (ids.pan, n + " - pan", -100.f, 100.f, d.pan, panFmt, 1.f);
+        p.f (ids.formant, n + " - formante", -6.f, 6.f, d.formant, semis(), 0.1f);
+        p.f (ids.humanize, n + " - humanizar", 0.f, 100.f, d.humanize, pct(), 1.f);
+    }
+
+    // Modo "um botão": macros que agem por cima de tudo. No zero, o som é o do preset.
+    p.f (macroPresence, "Macro: Presença"_u, -100.f, 100.f, 0.f, signedPct(), 1.f);
+    p.f (macroRasp, "Macro: Rouquidão"_u, 0.f, 100.f, 0.f, pct(), 1.f);
+    p.f (macroSpace, "Macro: Espaço"_u, 0.f, 100.f, 0.f, pct(), 1.f);
+    p.f (macroBright, "Macro: Brilho", -100.f, 100.f, 0.f, signedPct(), 1.f);
+    p.f (macroControl, "Macro: Controle", 0.f, 100.f, 0.f, pct(), 1.f);
+
+    // Vocal rider e de-breath (antes do compressor). Novos parâmetros entram sempre no fim.
+    p.b (riderOn, "Vocal rider", false);
+    p.f (riderAmount, "Rider - intensidade", 0.f, 100.f, 70.f, pct(), 1.f);
+    p.f (riderRange, "Rider - alcance", 1.f, 12.f, 6.f, dB(), 0.1f);
+    p.f (riderSpeed, "Rider - velocidade", skewed (15.f, 400.f, 80.f, 1.f), 60.f, ms());
+    p.b (breathOn, "De-breath", false);
+    p.f (breathSens, "De-breath - sensibilidade", 0.f, 100.f, 50.f, pct(), 1.f);
+    p.f (breathGain, "De-breath - volume da respiração"_u, -40.f, 12.f, -12.f, dB(), 0.5f);
+    p.b (breathListen, "Ouvir respirações"_u, false);
 
     return std::move (p.layout);
 }
