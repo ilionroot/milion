@@ -44,7 +44,7 @@ private:
     juce::Component mixPage;
     std::vector<std::unique_ptr<milion::ui::ModulePanel>> panels;
     milion::ui::Meter compMeter { "GR", true, 18.f }, dsMeter { "GR", true, 12.f }, popMeter { "POP", true, 18.f },
-                     limMeter { "GR", true, 12.f };
+                     limMeter { "GR", true, 12.f }, breathMeter { "RESP", true, 24.f };
 
     // Página Afinação
     juce::Component pitchPage;

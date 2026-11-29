@@ -115,9 +115,157 @@ float measuredMidi (const juce::AudioBuffer<float>& b)
     std::sort (mids.begin(), mids.end());
     return mids[mids.size() / 2];
 }
+
+// Tom harmônico de "voz" com volume constante (o volume de cada trecho é aplicado por fora).
+float harmonicSample (double& ph, double hz)
+{
+    double s = 0;
+    for (int h = 1; h <= 8; ++h) s += std::sin (ph * h) / h;
+    ph += 2.0 * juce::MathConstants<double>::pi * hz / kSr;
+    return (float) (0.18 * s);
+}
+
+float spreadDb (const std::vector<float>& v)
+{
+    double m = 0, e = 0;
+    for (auto x : v) m += x;
+    m /= (double) v.size();
+    for (auto x : v) e += (x - m) * (x - m);
+    return (float) std::sqrt (e / (double) v.size());
+}
 } // namespace
 
 // =================================================================================================
+class RiderBreathTests : public juce::UnitTest
+{
+public:
+    RiderBreathTests() : juce::UnitTest ("Vocal rider e de-breath", "Milion") {}
+
+    void runTest() override
+    {
+        beginTest ("Vocal rider diminui a diferença de volume entre as sílabas"_u);
+        {
+            const int seg = (int) (0.5 * kSr), segs = 24;
+            const float gains[] = { 0, -9, 3, -6, 1, -10, -2, 4, -7, 0, -4, 2 };
+            juce::AudioBuffer<float> in (2, seg * segs);
+            juce::Random rnd (5);
+            double ph = 0;
+            for (int i = 0; i < in.getNumSamples(); ++i)
+            {
+                const float g = milion::dsp::dbToGain (gains[(i / seg) % 12]);
+                const float x = harmonicSample (ph, 220.0) * g + 0.0002f * (rnd.nextFloat() * 2 - 1);
+                in.setSample (0, i, x); in.setSample (1, i, x);
+            }
+            auto levels = [&] (const juce::AudioBuffer<float>& b)
+            {
+                std::vector<float> v;
+                for (int k = 4; k < segs; ++k) v.push_back (rmsDb (b, k * seg + seg / 3, seg / 2));
+                return v;
+            };
+            MilionProcessor off; allOff (off);
+            MilionProcessor on; allOff (on);
+            setParam (on, "riderOn", 1); setParam (on, "riderAmount", 70); setParam (on, "riderRange", 6); setParam (on, "riderSpeed", 60);
+            const auto outOff = render (off, in), outOn = render (on, in);
+            const float sIn = spreadDb (levels (outOff)), sOut = spreadDb (levels (outOn));
+            logMessage ("variação entre sílabas: sem rider "_u + juce::String (sIn, 2) + " dB, com rider " + juce::String (sOut, 2) + " dB");
+            expectGreaterThan (sIn, 3.f);
+            expectLessThan (sOut, sIn * 0.55f);
+            expect (allFinite (outOn));
+
+            // O nível médio fica no lugar (o rider não é um ganho fixo).
+            const float meanOff = rmsDb (outOff, 2 * (int) kSr, in.getNumSamples() - 2 * (int) kSr);
+            const float meanOn = rmsDb (outOn, 2 * (int) kSr, in.getNumSamples() - 2 * (int) kSr);
+            logMessage ("nível médio: "_u + juce::String (meanOff, 1) + " / " + juce::String (meanOn, 1) + " dB");
+            expectWithinAbsoluteError (meanOn, meanOff, 3.0f);
+        }
+
+        // Frases de canto separadas por respirações (ruído de sopro, sem grave, 24 dB abaixo).
+        const int phrase = (int) (1.2 * kSr), breath = (int) (0.4 * kSr), gap = (int) (0.15 * kSr), cycle = phrase + gap + breath + gap;
+        const int cycles = 6;
+        juce::AudioBuffer<float> in (2, cycle * cycles);
+        {
+            juce::Random rnd (11);
+            milion::dsp::Biquad hp1, hp2;
+            hp1.set (milion::dsp::BiquadCoeffs::highPass (kSr, 1200, 0.707));
+            hp2.set (milion::dsp::BiquadCoeffs::highPass (kSr, 1200, 0.707));
+            double ph = 0;
+            for (int i = 0; i < in.getNumSamples(); ++i)
+            {
+                const int t = i % cycle;
+                const float noise = hp2.process (hp1.process (rnd.nextFloat() * 2 - 1));
+                float x = 0.00015f * (rnd.nextFloat() * 2 - 1); // piso de ruído (~ -80 dB)
+                if (t < phrase) x += harmonicSample (ph, 220.0);
+                else if (t >= phrase + gap && t < phrase + gap + breath) x += 0.03f * noise;
+                in.setSample (0, i, x); in.setSample (1, i, x);
+            }
+        }
+        auto breathLevel = [&] (const juce::AudioBuffer<float>& b)
+        {
+            double e = 0; int c = 0;
+            for (int k = 2; k < cycles; ++k)
+            {
+                e += std::pow (10.0, rmsDb (b, k * cycle + phrase + gap + breath / 4, breath / 2) / 10.0); ++c;
+            }
+            return (float) (10.0 * std::log10 (e / c));
+        };
+        auto voiceLevel = [&] (const juce::AudioBuffer<float>& b)
+        {
+            double e = 0; int c = 0;
+            for (int k = 2; k < cycles; ++k) { e += std::pow (10.0, rmsDb (b, k * cycle + phrase / 5, phrase * 3 / 5) / 10.0); ++c; }
+            return (float) (10.0 * std::log10 (e / c));
+        };
+
+        MilionProcessor ref; allOff (ref);
+        const auto outRef = render (ref, in);
+        beginTest ("De-breath abaixa as respirações sem mexer no canto"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "breathOn", 1); setParam (p, "breathSens", 50); setParam (p, "breathGain", -12);
+            const auto out = render (p, in);
+            const float dB = breathLevel (out) - breathLevel (outRef), dV = voiceLevel (out) - voiceLevel (outRef);
+            logMessage ("respiração "_u + juce::String (dB, 1) + " dB, canto " + juce::String (dV, 2) + " dB");
+            expectLessThan (dB, -8.f);
+            expectWithinAbsoluteError (dV, 0.f, 0.5f);
+        }
+        beginTest ("De-breath com volume positivo realça as respirações"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "breathOn", 1); setParam (p, "breathGain", 6);
+            const auto out = render (p, in);
+            const float dB = breathLevel (out) - breathLevel (outRef), dV = voiceLevel (out) - voiceLevel (outRef);
+            logMessage ("respiração +"_u + juce::String (dB, 1) + " dB, canto " + juce::String (dV, 2) + " dB");
+            expectGreaterThan (dB, 4.f);
+            expectWithinAbsoluteError (dV, 0.f, 0.5f);
+        }
+        beginTest ("Ouvir respirações toca só o que foi detectado"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "breathOn", 1); setParam (p, "breathListen", 1);
+            const auto out = render (p, in);
+            expectLessThan (voiceLevel (out), voiceLevel (outRef) - 30.f, "o canto deveria sumir");
+            expectGreaterThan (breathLevel (out), breathLevel (outRef) - 3.f, "a respiração deveria continuar");
+        }
+        beginTest ("Vocal rider não sobe as respirações"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setParam (p, "riderOn", 1); setParam (p, "riderRange", 12); setParam (p, "riderAmount", 100);
+            const auto out = render (p, in);
+            const float dB = breathLevel (out) - breathLevel (outRef);
+            logMessage ("respiração com rider: "_u + juce::String (dB, 1) + " dB");
+            expectLessThan (dB, 1.5f);
+        }
+        beginTest ("No modo Violão o de-breath não age"_u);
+        {
+            MilionProcessor g; allOff (g); setParam (g, "source", 1);
+            const auto outGtr = render (g, in);
+            MilionProcessor p; allOff (p);
+            setParam (p, "source", 1); setParam (p, "breathOn", 1); setParam (p, "breathGain", -30);
+            const auto out = render (p, in);
+            expectLessThan (residualDb (outGtr, out), -80.f);
+        }
+    }
+};
+
 class NullTests : public juce::UnitTest
 {
 public:
@@ -189,6 +337,15 @@ public:
         {
             MilionProcessor p; p.setCurrentProgram (i);
             check (p, list[(size_t) i].name, in);
+        }
+
+        beginTest ("Rider e de-breath ligados, nos extremos"_u);
+        for (float speed : { 15.f, 400.f })
+        {
+            MilionProcessor p;
+            setParam (p, "riderOn", 1); setParam (p, "riderAmount", 100); setParam (p, "riderRange", 12); setParam (p, "riderSpeed", speed);
+            setParam (p, "breathOn", 1); setParam (p, "breathSens", 100); setParam (p, "breathGain", 12);
+            check (p, "rider/de-breath velocidade " + juce::String (speed), in);
         }
 
         struct Opt { const char* pid; int count; const char* extraOn; };
@@ -756,6 +913,7 @@ static PlatformTests platformTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
+static RiderBreathTests riderBreathTests;
 
 int main()
 {

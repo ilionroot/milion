@@ -117,6 +117,13 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         .toggle (id::limOn, "Limitador")
         .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto")
         .meter (&limMeter);
+    // Entra no fim da lista para não mudar os índices dos outros painéis.
+    panel ("Rider e respiração"_u)
+        .toggle (id::riderOn, "Vocal rider").toggle (id::breathOn, "De-breath")
+        .toggle (id::breathListen, "Ouvir respiração"_u, true)
+        .knob (id::riderAmount, "Intensidade").knob (id::riderRange, "Alcance").knob (id::riderSpeed, "Velocidade")
+        .knob (id::breathSens, "Resp. sens.").knob (id::breathGain, "Resp. dB")
+        .meter (&breathMeter);
     addAndMakeVisible (mixPage);
 
     // ---------------- Página Afinação
@@ -298,13 +305,16 @@ void MilionEditor::applyModeUi (int mode)
     shownMode = mode;
     const bool guitar = mode == 1;
     // Índices na ordem em que os painéis foram criados.
-    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida };
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider };
     auto& pe = *panels[Entrada];
     for (auto pid : { id::gtrString, id::gtrPickup, id::gtrAmount }) pe.setControlVisible (pid, guitar);
     for (auto pid : { id::popOn, id::popAmount, id::popFreq }) panels[Limpeza]->setControlVisible (pid, ! guitar);
     panels[DeEsser]->setTitle (guitar ? "Ruído de cordas"_u : "De-esser");
     panels[Textura]->setTitle (guitar ? "Textura / saturação"_u : "Textura / rouquidão"_u);
     panels[Entrada]->setTitle (guitar ? "Entrada e captação"_u : "Entrada e microfone");
+    // De-breath é só para voz; no violão o rider nivela as dinâmicas do toque.
+    for (auto pid : { id::breathOn, id::breathListen, id::breathSens, id::breathGain }) panels[Rider]->setControlVisible (pid, ! guitar);
+    panels[Rider]->setTitle (guitar ? "Nivelador (rider)" : "Rider e respiração"_u);
     simplePage.setMode (mode);
 
     // A afinação e as harmonias são da voz: no violão as abas somem.
@@ -407,13 +417,14 @@ void MilionEditor::resized()
         matchGraph.setBounds (rb.reduced (6));
     }
 
-    // Grade de 5 colunas x 3 linhas; o Reverb ocupa duas colunas na última linha.
+    // Grade de 5 colunas x 3 linhas.
     auto mb = mixPage.getLocalBounds();
     const int cw = mb.getWidth() / 5, rh = mb.getHeight() / 3;
     struct Cell { int col, row, span; };
     static const Cell cells[] = { { 0, 0, 1 }, { 1, 0, 1 }, { 2, 0, 1 }, { 3, 0, 1 }, { 4, 0, 1 },   // Entrada, Limpeza, Ruído, EQ, Compressor
                                   { 0, 1, 1 }, { 1, 1, 1 }, { 2, 1, 1 }, { 3, 1, 1 }, { 4, 1, 1 },   // De-esser, Tom, Textura, Amp, Chorus
-                                  { 0, 2, 1 }, { 1, 2, 1 }, { 2, 2, 2 }, { 4, 2, 1 } };              // Punch/doubler, Delay, Reverb, Saída
+                                  { 0, 2, 1 }, { 1, 2, 1 }, { 2, 2, 1 }, { 4, 2, 1 },                // Punch/doubler, Delay, Reverb, Saída
+                                  { 3, 2, 1 } };                                                     // Rider e respiração
     for (size_t i = 0; i < panels.size() && i < std::size (cells); ++i)
         panels[i]->setBounds (cells[i].col * cw, cells[i].row * rh, cw * cells[i].span, rh);
 
@@ -448,6 +459,7 @@ void MilionEditor::timerCallback()
     dsMeter.setValue (m.dsGr.load());
     popMeter.setValue (m.popGr.load());
     limMeter.setValue (m.limGr.load());
+    breathMeter.setValue (-m.breathDb.load());
 
     const int src = (int) proc.apvts.getRawParameterValue (id::source)->load();
     applyModeUi (src);
@@ -526,6 +538,8 @@ void MilionEditor::timerCallback()
     st << "     |     Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB"
        << "   Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB"
        << "   Latência "_u << juce::roundToInt (latMs) << " ms";
+    if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
+        st << "   Rider " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB";
     status.setText (st, juce::dontSendNotification);
 }
 

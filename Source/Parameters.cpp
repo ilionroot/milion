@@ -285,6 +285,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (macroBright, "Macro: Brilho", -100.f, 100.f, 0.f, signedPct(), 1.f);
     p.f (macroControl, "Macro: Controle", 0.f, 100.f, 0.f, pct(), 1.f);
 
+    // Vocal rider e de-breath (antes do compressor). Novos parâmetros entram sempre no fim.
+    p.b (riderOn, "Vocal rider", false);
+    p.f (riderAmount, "Rider - intensidade", 0.f, 100.f, 70.f, pct(), 1.f);
+    p.f (riderRange, "Rider - alcance", 1.f, 12.f, 6.f, dB(), 0.1f);
+    p.f (riderSpeed, "Rider - velocidade", skewed (15.f, 400.f, 80.f, 1.f), 60.f, ms());
+    p.b (breathOn, "De-breath", false);
+    p.f (breathSens, "De-breath - sensibilidade", 0.f, 100.f, 50.f, pct(), 1.f);
+    p.f (breathGain, "De-breath - volume da respiração"_u, -40.f, 12.f, -12.f, dB(), 0.5f);
+    p.b (breathListen, "Ouvir respirações"_u, false);
+
     return std::move (p.layout);
 }
 } // namespace milion
