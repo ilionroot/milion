@@ -16,8 +16,13 @@ MilionProcessor::MilionProcessor()
         if (auto* wp = dynamic_cast<juce::RangedAudioParameter*> (prm))
             params[wp->getParameterID().toStdString()] = apvts.getRawParameterValue (wp->getParameterID());
 
-    pitch.notes = &notes;
-    pitch.capture = &capture;
+    for (auto* e : { &pitch, &pitchLow }) { e->notes = &notes; e->capture = &capture; }
+}
+
+int MilionProcessor::latencyFor (bool lowLatencyMode, bool engineInPath) const
+{
+    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency();
+    return engineInPath ? pitchLow.getLatency() : 0;
 }
 
 bool MilionProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -45,7 +50,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     denoiser.prepare (sampleRate);
     gate.prepare (sampleRate);
     micEq.prepare (sampleRate); gtrEq.prepare (sampleRate);
-    pitch.prepare (sampleRate);
+    pitch.prepare (sampleRate); pitchLow.prepare (sampleRate, true);
     harmMixer.prepare (sampleRate);
     lastEngineRan = false;
     comp.prepare (sampleRate); punchComp.prepare (sampleRate);
@@ -64,9 +69,13 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     duckEnv.setTimes (sampleRate, 5.0, 250.0);
     assistant.prepare (sampleRate);
 
-    totalLatency = Denoiser::latencySamples() + pitch.getLatency();
+    // As linhas de atraso cobrem a maior latência (modo normal); no modo de baixa latência só leem mais perto.
     for (auto& d : pitchBypassDelay) d.prepare (pitch.getLatency() + 8);
-    for (auto& d : dryDelay) d.prepare (totalLatency + 8);
+    for (auto& d : dryDelay) d.prepare (latencyFor (false, true) + 8);
+    lastLowLatency = lowLatency.load();
+    totalLatency = latencyFor (lastLowLatency, engineFeedsOutput());
+    activeLatency.store (totalLatency);
+    cancelPendingUpdate();
     setLatencySamples (totalLatency);
 
     inGainSm = dbToGain (p (id::inGain));
@@ -112,8 +121,7 @@ void MilionProcessor::updateModules()
     ps.vibrato = p (id::pitchVibrato) / 100.f;
     ps.transpose = p (id::pitchTranspose);
     if (! on (id::pitchOn)) { ps.amount = 0; ps.transpose = 0; } // afinação desligada: as harmonias seguem a voz como ela é
-    pitch.settings = ps;
-    pitch.formantSemis = p (id::pitchFormant);
+    for (auto* e : { &pitch, &pitchLow }) { e->settings = ps; e->formantSemis = p (id::pitchFormant); }
 
     // Harmonias (só no modo Voz). Usam o mesmo tom e escala da afinação.
     HarmonySettings hs;
@@ -130,7 +138,7 @@ void MilionProcessor::updateModules()
         v.humanize = p (ids.humanize) / 100.f;
         harmMixer.setVoice ((int) k, hs.enabled && v.on, p (ids.level), p (ids.pan) / 100.f, v.humanize);
     }
-    pitch.harmony = hs;
+    pitch.harmony = hs; pitchLow.harmony = hs;
 
     // EQs
     mudEq.active = nasalEq.active = on (id::eqcOn);
@@ -235,10 +243,35 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     for (const auto meta : midi)
     {
         const auto msg = meta.getMessage();
-        if (msg.isNoteOn()) pitch.noteOn (msg.getNoteNumber());
-        else if (msg.isNoteOff()) pitch.noteOff (msg.getNoteNumber());
-        else if (msg.isAllNotesOff() || msg.isAllSoundOff()) pitch.allNotesOff();
+        for (auto* e : { &pitch, &pitchLow })
+        {
+            if (msg.isNoteOn()) e->noteOn (msg.getNoteNumber());
+            else if (msg.isNoteOff()) e->noteOff (msg.getNoteNumber());
+            else if (msg.isAllNotesOff() || msg.isAllSoundOff()) e->allNotesOff();
+        }
     }
+
+    // Baixa latência: troca de motor e de latência entre blocos (sem alocar). A DAW é avisada
+    // pela thread de mensagens; o alinhamento interno muda na hora.
+    {
+        const bool low = lowLatency.load();
+        const int want = latencyFor (low, engineFeedsOutput());
+        if (low != lastLowLatency)
+        {
+            (low ? pitchLow : pitch).reset();
+            harmMixer.reset();
+            if (! low) denoiser.reset();
+            for (auto& d : pitchBypassDelay) d.reset();
+            lastLowLatency = low;
+        }
+        if (want != totalLatency)
+        {
+            totalLatency = want;
+            activeLatency.store (want);
+            triggerAsyncUpdate();
+        }
+    }
+    auto& pitchEngine = lastLowLatency ? pitchLow : pitch;
 
     for (int start = 0; start < numSamples; start += maxBlock)
     {
@@ -300,7 +333,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (on (id::popOn)) antiPop.process (w, 2, n);
         meters.popGr.store (on (id::popOn) ? antiPop.getGainReductionDb() : 0.f);
         if (on (id::humOn)) hum.process (w, 2, n);
-        denoiser.process (w, 2, n);
+        if (! lastLowLatency) denoiser.process (w, 2, n); // espectral: fica de fora na baixa latência
         if (on (id::gateOn)) gate.process (w, 2, n);
         meters.noiseFloorDb.store (gate.getNoiseFloorDb());
         meters.gateThreshDb.store (gate.getThresholdDb());
@@ -312,15 +345,17 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
         // Afinação (mono) ou atraso equivalente. O mesmo motor gera as harmonias.
         const bool pitchOn = on (id::pitchOn);
-        const bool harmOn = pitch.harmony.enabled;
+        const bool harmOn = pitchEngine.harmony.enabled;
         const bool engineRuns = pitchOn || harmOn || capture.armed.load(); // grava a melodia mesmo com a afinação desligada
         float* const* hv = harmBuf.getArrayOfWritePointers();
+        // Sem afinação a voz principal espera o motor só quando ele entra no som (harmonias) ou no modo normal.
+        const int bypassLatency = lastLowLatency ? (totalLatency > 0 ? pitchLow.getLatency() : 0) : pitch.getLatency();
         if (engineRuns)
         {
-            if (! lastEngineRan) { pitch.reset(); harmMixer.reset(); }
-            pitch.setHostTime (blockTime, blockPlaying);
+            if (! lastEngineRan) { pitchEngine.reset(); harmMixer.reset(); }
+            pitchEngine.setHostTime (blockTime, blockPlaying);
             for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
-            pitch.process (mono.data(), n, harmOn ? hv : nullptr);
+            pitchEngine.process (mono.data(), n, harmOn ? hv : nullptr);
         }
         lastEngineRan = engineRuns;
         if (pitchOn)
@@ -337,7 +372,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                 for (int i = 0; i < n; ++i)
                 {
                     pitchBypassDelay[(size_t) c].push (w[c][i]);
-                    w[c][i] = pitchBypassDelay[(size_t) c].readInt (pitch.getLatency());
+                    w[c][i] = pitchBypassDelay[(size_t) c].readInt (bypassLatency);
                 }
         }
         // Vozes extras entram aqui, antes do EQ, compressor e efeitos: soam como um coro na mesma sala.
@@ -672,6 +707,7 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     xml->setAttribute ("preset", currentPresetName);
+    xml->setAttribute ("baixaLatencia", lowLatency.load());
     auto* notesXml = xml->createNewChildElement ("Notes");
     {
         const juce::SpinLock::ScopedLockType sl (notes.lock);
@@ -707,6 +743,8 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
     std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
     currentPresetName = xml->getStringAttribute ("preset", "Padrão"_u);
+    lowLatency.store (xml->getBoolAttribute ("baixaLatencia", false));
+    xml->removeAttribute ("baixaLatencia");
     std::vector<PitchNote> loaded;
     if (auto* nx = xml->getChildByName ("Notes"))
     {
