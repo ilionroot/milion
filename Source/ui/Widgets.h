@@ -424,6 +424,13 @@ public:
         return *this;
     }
     juce::Button* getEditButton() const { return edit.get(); }
+    // Controle extra no cabeçalho, à direita do título (ex.: o "Solo" das vozes). Não passa a ser dono dele.
+    ModulePanel& headerExtra (juce::Component& c, int width)
+    {
+        extra = &c; extraW = width;
+        addAndMakeVisible (c);
+        return *this;
+    }
 
     // Muda o título (e a explicação do ⓘ, que é procurada pelo título).
     const juce::String& getModuleTitle() const { return title; }
@@ -553,6 +560,7 @@ public:
         if (power) power->setBounds (head.removeFromLeft (18));
         if (info) { info->setBounds (head.removeFromRight (18)); head.removeFromRight (8); }
         if (edit) { edit->setBounds (head.removeFromRight (48).withSizeKeepingCentre (48, 18)); head.removeFromRight (6); }
+        if (extra) { extra->setBounds (head.removeFromRight (extraW).withSizeKeepingCentre (extraW, 18)); head.removeFromRight (6); }
         if (headerMeter)
         {
             // O medidor fica à direita do título, sem passar por cima dele (títulos longos ficam com um medidor menor).
@@ -622,6 +630,8 @@ private:
     std::vector<bool> smallFull;
     std::map<juce::String, juce::Component*> byId;
     Meter* headerMeter = nullptr;
+    juce::Component::SafePointer<juce::Component> extra;
+    int extraW = 0;
     juce::Colour accent { juce::Colours::transparentBlack };
 };
 } // namespace milion::ui

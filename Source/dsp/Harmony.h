@@ -6,6 +6,18 @@
 
 namespace milion::dsp
 {
+// Modo de escuta das harmonias: serve para conferir as vozes extras sem a voz principal.
+// Não é parâmetro: não vai para presets nem para o projeto, e volta ao normal ao reabrir.
+enum class HarmonyListen { Normal = 0, OnlyHarmonies = 1, Solo2 = 2, Solo3 = 3, Solo4 = 4 };
+
+// A voz principal soa? (some em qualquer modo de escuta)
+inline bool harmonyListenKeepsMain (int mode) { return mode == (int) HarmonyListen::Normal; }
+// A voz extra k (0 = 2ª voz) soa neste modo?
+inline bool harmonyListenKeepsVoice (int mode, int k)
+{
+    return mode <= (int) HarmonyListen::OnlyHarmonies || mode == (int) HarmonyListen::Solo2 + k;
+}
+
 // Mistura das vozes extras: atraso "humano", volume e posição no estéreo de cada uma.
 class HarmonyMixer
 {
@@ -83,6 +95,25 @@ private:
     std::array<DelayLine, kVoices> lines;
     std::array<double, kVoices> phase {};
     std::array<float, kVoices> gain {}, gSm {}, pans {}, human {};
+};
+
+// Volume da voz principal com rampa curta (sem clique ao entrar e sair do modo de escuta).
+class MainVoiceGate
+{
+public:
+    void reset (bool open) { g = open ? 1.0f : 0.0f; }
+    void process (float* const* data, int channels, int n, bool open)
+    {
+        const float target = open ? 1.0f : 0.0f;
+        if (g == target && open) return;
+        const float g0 = g;
+        g = target;
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < n; ++i) data[c][i] *= g0 + (target - g0) * (float) (i + 1) / (float) n;
+    }
+
+private:
+    float g = 1.0f;
 };
 
 // Trechos da música em que as harmonias tocam. As posições são em tempos (semínimas), como o

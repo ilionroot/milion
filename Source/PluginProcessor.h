@@ -124,6 +124,12 @@ public:
     float pitchTargetMidi() const { return activePitch().targetMidi.load(); }
     float pitchShiftSemis() const { return activePitch().shiftSemis.load(); }
     float harmonyMidi (int voice) const { return activePitch().harmonyMidi[(size_t) voice].load(); }
+    // Escuta das harmonias (dsp::HarmonyListen): só as vozes extras, ou uma delas, sem a voz principal.
+    // Fica fora dos presets e do projeto: ao reabrir, volta ao som normal.
+    void setHarmonyListen (milion::dsp::HarmonyListen m) { harmListen.store ((int) m); }
+    milion::dsp::HarmonyListen getHarmonyListen() const { return (milion::dsp::HarmonyListen) harmListen.load(); }
+    // O modo de escuta está mudando o som agora (harmonias ligadas, na voz)?
+    bool isHarmonyListenActive() const { return harmListen.load() != 0 && on (milion::id::harmOn) && choice (milion::id::source) != 1; }
 
     // Modo de baixa latência (para gravar ouvindo o efeito): afinação com janela menor e sem a
     // redução de ruído espectral. Sem afinação (e sem harmonias), a latência vai a zero. Fica fora
@@ -200,6 +206,8 @@ private:
     milion::dsp::ProfileEq micEq, gtrEq;
     milion::dsp::PitchEngine pitch, pitchLow; // normal e baixa latência (as duas prontas, troca sem alocar)
     milion::dsp::HarmonyMixer harmMixer;
+    milion::dsp::MainVoiceGate mainGate;
+    std::atomic<int> harmListen { 0 };
     std::array<milion::dsp::DelayLine, 2> pitchBypassDelay, dryDelay;
     milion::dsp::Compressor comp, punchComp;
     milion::dsp::DeEsser deEsser;

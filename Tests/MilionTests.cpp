@@ -1530,6 +1530,52 @@ public:
             const float rg = residualDb (gOff, render (g, in));
             expectLessThan (rg, -80.f, "no modo Violão as harmonias não devem soar"_u);
         }
+
+        beginTest ("Ouvir só as harmonias tira a voz principal; Solo toca uma voz só"_u);
+        {
+            using milion::dsp::HarmonyListen;
+            auto setup = [] (MilionProcessor& p)
+            {
+                allOff (p);
+                setParam (p, "harmOn", 1); setParam (p, "pitchKey", 4); setParam (p, "pitchScale", 2);
+                setParam (p, "hv3On", 1);
+            };
+            const int len = in.getNumSamples();
+            MilionProcessor full; setup (full);
+            const auto mixOut = render (full, in);
+            MilionProcessor only; setup (only); only.setHarmonyListen (HarmonyListen::OnlyHarmonies);
+            const auto onlyOut = render (only, in);
+            expect (allFinite (onlyOut));
+            // Sem a voz principal, o que sobra é exatamente a mistura menos a entrada.
+            juce::AudioBuffer<float> diff (2, len);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < len; ++i) diff.setSample (c, i, mixOut.getSample (c, i) - in.getSample (c, i));
+            expectLessThan (residualDb (onlyOut, diff), -60.f, "só as harmonias deveria ser a mistura sem a voz principal"_u);
+            expectGreaterThan (rmsDb (onlyOut, 0, len), rmsDb (in, 0, len) - 20.f, "as harmonias deveriam continuar soando");
+
+            // Solo de cada voz: só ela (mesmo volume e pan), e as três juntas somam o "só harmonias".
+            juce::AudioBuffer<float> sum (2, len); sum.clear();
+            for (int k = 0; k < 3; ++k)
+            {
+                MilionProcessor s; setup (s);
+                s.setHarmonyListen ((HarmonyListen) ((int) HarmonyListen::Solo2 + k));
+                const auto o = render (s, in);
+                expectGreaterThan (rmsDb (o, 0, len), rmsDb (in, 0, len) - 25.f, "a voz em solo deveria soar");
+                for (int c = 0; c < 2; ++c) sum.addFrom (c, 0, o, c, 0, len);
+            }
+            expectLessThan (residualDb (sum, onlyOut), -50.f, "os três solos somados deveriam dar o mesmo que só as harmonias"_u);
+
+            // Com as harmonias desligadas, o modo de escuta não cala a voz.
+            MilionProcessor offH; allOff (offH); offH.setHarmonyListen (HarmonyListen::OnlyHarmonies);
+            expectLessThan (residualDb (render (offH, in), in), -80.f, "sem harmonias a voz deveria passar inteira");
+            expect (! offH.isHarmonyListenActive());
+            expect (only.isHarmonyListenActive());
+
+            // Não vai para o projeto: ao reabrir, volta ao som normal.
+            juce::MemoryBlock mb; only.getStateInformation (mb);
+            MilionProcessor reopened; reopened.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (reopened.getHarmonyListen() == HarmonyListen::Normal);
+        }
     }
 };
 

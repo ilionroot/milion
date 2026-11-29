@@ -207,6 +207,7 @@ Cria até **3 vozes extras** (2ª, 3ª e 4ª vozes) a partir da sua voz, como um
    - **Formante**: timbre mais fino (+) ou mais grosso (−), para soar como outra pessoa.
    - **Humanizar**: leve atraso (8 a 30 ms) e desafinação lenta próprios de cada voz.
 4. O quadro mostra os últimos segundos da sua voz (branco) e de cada voz extra (cores), sobre as notas da escala.
+5. Para conferir as vozes extras sem a sua voz por cima: **Ouvir só as harmonias** tira a voz principal e deixa só as vozes extras; o botão **Solo** no topo de cada voz toca só aquela voz. Tudo continua passando pelo EQ, compressor e reverb, então você ouve as vozes como elas vão soar na mixagem. Enquanto um desses estiver ligado, o botão fica laranja e a barra de baixo avisa; clique de novo para voltar. Esse modo de escuta não vai para o preset nem para o projeto: ao reabrir, o som volta ao normal.
 
 ### Onde as harmonias entram (linha do tempo)
 
