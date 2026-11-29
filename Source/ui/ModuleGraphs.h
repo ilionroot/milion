@@ -1224,11 +1224,18 @@ struct ValueBar
 {
     juce::Rectangle<float> r;
     Axis y;
+    // Rótulos dos extremos (ex.: "lento"/"rápido"). Ficam sempre fora da barra: o de cima acima dela,
+    // o de baixo embaixo do nome, para nunca cobrir a faixa nem a alça.
+    juce::String topLabel, bottomLabel;
     void layout (juce::Rectangle<float> area, float lo, float hi) { r = area; y = { lo, hi, area.getBottom(), area.getY() }; }
     juce::Point<float> handleAt (float v) const { return { r.getCentreX(), y.toPx (v) }; }
+    juce::Rectangle<float> barBounds() const { return r.withSizeKeepingCentre (14, r.getHeight()); }
+    juce::Rectangle<float> nameBox() const { return { r.getX() - 20, r.getBottom() + 4, r.getWidth() + 40, 12 }; }
+    juce::Rectangle<float> topLabelBox() const { return { r.getX() - 10, r.getY() - 14, r.getWidth() + 20, 12 }; }
+    juce::Rectangle<float> bottomLabelBox() const { return nameBox().translated (0, 13); }
     void draw (juce::Graphics& g, const juce::String& label, float v, float from, bool on, float live = -1000.f) const
     {
-        auto bar = r.withSizeKeepingCentre (14, r.getHeight());
+        auto bar = barBounds();
         g.setColour (colours::track);
         g.fillRoundedRectangle (bar, 4);
         const float a = y.toPx (from), b = y.toPx (v);
@@ -1242,7 +1249,9 @@ struct ValueBar
         }
         g.setColour (colours::dim);
         g.setFont (juce::FontOptions (10.5f));
-        g.drawText (label, juce::Rectangle<float> (r.getX() - 20, r.getBottom() + 4, r.getWidth() + 40, 12), juce::Justification::centred);
+        g.drawText (label, nameBox(), juce::Justification::centred);
+        if (topLabel.isNotEmpty())    g.drawText (topLabel, topLabelBox(), juce::Justification::centred);
+        if (bottomLabel.isNotEmpty()) g.drawText (bottomLabel, bottomLabelBox(), juce::Justification::centred);
     }
 };
 
@@ -1350,6 +1359,8 @@ public:
         yd = { -9.f, 9.f, plot.getBottom(), plot.getY() };
         gainBar.layout (bars.removeFromLeft (75), -24.f, 24.f);
         targetBar.layout (bars, -40.f, 0.f);
+        gainBar.topLabel = "+24";
+        targetBar.topLabel = "0 dB";
     }
 
 protected:
@@ -1396,8 +1407,6 @@ protected:
 
         gainBar.draw (g, "ganho", gain.get(), 0.f, true);
         targetBar.draw (g, "alvo do nível"_u, target.get(), -40.f, raw (id::autoLevel) > 0.5f);
-        caption (g, "+24", { gainBar.r.getX(), gainBar.r.getY() - 14, gainBar.r.getWidth(), 12 }, juce::Justification::centred);
-        caption (g, "0 dB", { targetBar.r.getX(), targetBar.r.getY() - 14, targetBar.r.getWidth(), 12 }, juce::Justification::centred);
     }
 
 private:
@@ -1812,6 +1821,9 @@ public:
         speedBar.y.kind = Axis::Sqrt;
         breathBar.layout (bars.removeFromLeft (76), -40.f, 12.f);
         sensBar.layout (bars, 0.f, 100.f);
+        speedBar.topLabel = "lento";
+        speedBar.bottomLabel = "rápido"_u;
+        breathBar.topLabel = "+12";
     }
 
 protected:
@@ -1854,8 +1866,6 @@ protected:
         speedBar.draw (g, "velocidade", speed.get(), 15.f, rOn);
         breathBar.draw (g, "resp. dB", breathGain.get(), 0.f, bOn);
         sensBar.draw (g, "resp. sens.", breathSens.get(), 0.f, bOn);
-        caption (g, "rápido"_u, { speedBar.r.getX() - 10, speedBar.r.getBottom() - 14, speedBar.r.getWidth() + 20, 12 }, juce::Justification::centred);
-        caption (g, "+12", { breathBar.r.getX(), breathBar.r.getY() - 14, breathBar.r.getWidth(), 12 }, juce::Justification::centred);
     }
 
 private:

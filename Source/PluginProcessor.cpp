@@ -105,7 +105,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     gate.prepare (sampleRate);
     micEq.prepare (sampleRate); gtrEq.prepare (sampleRate);
     pitch.prepare (sampleRate); pitchLow.prepare (sampleRate, true);
-    harmMixer.prepare (sampleRate);
+    harmMixer.prepare (sampleRate, maxBlock);
+    harmGate.assign ((size_t) maxBlock, 1.f);
     lastEngineRan = false;
     comp.prepare (sampleRate); punchComp.prepare (sampleRate);
     deEsser.prepare (sampleRate);
@@ -293,7 +294,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const int numSamples = buffer.getNumSamples();
 
     // Informações da DAW.
-    std::optional<double> hostTime;
+    std::optional<double> hostTime, hostPpqNow;
     bool playing = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
@@ -301,8 +302,13 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             if (auto b = pos->getBpm()) hostBpm.store (*b);
             playing = pos->getIsPlaying();
             if (auto t = pos->getTimeInSeconds()) { hostTime = *t; hostTimeSeconds.store (*t); }
+            if (auto q = pos->getPpqPosition()) hostPpqNow = *q;
+            else if (hostTime) hostPpqNow = *hostTime * hostBpm.load() / 60.0; // DAW sem tempos: deduz pelo andamento
+            if (auto sig = pos->getTimeSignature()) { hostSigNum.store (std::max (1, sig->numerator)); hostSigDen.store (std::max (1, sig->denominator)); }
         }
     hostPlaying.store (playing);
+    if (hostPpqNow) hostPpq.store (*hostPpqNow);
+    hostHasPpq.store (hostPpqNow.has_value());
     if (! playing) blocksWhileStopped.fetch_add (1);
     const bool previewing = false; // a prévia agora toca direto na saída do computador (PreviewPlayer)
 
@@ -449,7 +455,22 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         // Vozes extras entram aqui, antes do EQ, compressor e efeitos: soam como um coro na mesma sala.
         // Modo de escuta: só as harmonias (ou uma voz só), sem a voz principal. Vale só com as harmonias soando.
         mainGate.process (w, 2, n, ! harmOn || harmonyListenKeepsMain (harmListen.load()));
-        if (harmOn) harmMixer.process (hv, w[0], w[1], n);
+        if (harmOn)
+        {
+            // Trechos com/sem harmonia: a voz que sai do motor agora entrou há "latência do motor"
+            // amostras, então o tempo da música dela é o do bloco menos essa latência.
+            const float* gate = nullptr;
+            if (hostPpqNow && blockPlaying && ! previewing)
+            {
+                const double ppqPerSample = hostBpm.load() / 60.0 / currentSr;
+                const double ppq0 = *hostPpqNow + ppqPerSample * (double) (start - pitchEngine.getLatency());
+                if (harmonySections.fill (ppq0, ppqPerSample, harmGate.data(), n)) gate = harmGate.data();
+                else if (harmonySections.isEnabled()) { std::fill (harmGate.begin(), harmGate.begin() + n, lastHarmGate); gate = harmGate.data(); } // lista em edição: mantém
+            }
+            lastHarmGate = gate != nullptr ? gate[n - 1] : 1.f;
+            harmMixer.process (hv, w[0], w[1], n, gate);
+            harmGateNow.store (harmMixer.sectionGain());
+        }
 
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);
 
@@ -575,6 +596,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 void MilionProcessor::applyAnalysis (const AnalysisResult& r)
 {
     if (! r.valid) return;
+    keyCandidates = r.guitar ? std::vector<milion::dsp::KeyCandidate>() : r.keyCandidates;
     analysisUndo.clear();
     matchUndoPending = false;
     auto set = [this] (const char* pid, float v)
@@ -620,11 +642,26 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     set (id::gateThresh, juce::jlimit (-90.f, -20.f, r.noiseFloorDb + gainAfter + 10.f));
     set (id::gateOn, r.noiseFloorDb > -65.f ? 1.f : 0.f);
 
-    if (! r.guitar && r.key >= 0 && r.keyConfidence > 0.7f)
+    if (! r.guitar && r.key >= 0 && r.keyConfident)
     {
         set (id::pitchKey, (float) r.key);
         set (id::pitchScale, (float) r.scaleIndex);
     }
+}
+
+void MilionProcessor::chooseKey (int key, int scaleIndex)
+{
+    auto set = [this] (const char* pid, float v)
+    {
+        if (auto* prm = apvts.getParameter (pid))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+            prm->endChangeGesture();
+        }
+    };
+    set (milion::id::pitchKey, (float) juce::jlimit (0, 11, key));
+    set (milion::id::pitchScale, (float) scaleIndex);
 }
 
 void MilionProcessor::switchSource (int newSource)
@@ -633,6 +670,7 @@ void MilionProcessor::switchSource (int newSource)
     const int cur = choice (milion::id::source);
     if (cur == newSource) return;
     analysisUndo.clear(); matchUndoPending = false;
+    keyCandidates.clear();
 
     modeSnapshot[(size_t) cur] = apvts.copyState();
     modePresetName[(size_t) cur] = currentPresetName;
@@ -807,6 +845,17 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             if (auto snap = modeSnapshot[(size_t) m].createXml()) e->addChildElement (snap.release());
         }
 
+    // Trechos com harmonia (da música deste projeto: ficam fora dos presets e dos modos).
+    {
+        auto* hx = xml->createNewChildElement ("TrechosHarmonia");
+        hx->setAttribute ("on", harmonySections.isEnabled());
+        for (const auto& t : harmonySections.get())
+        {
+            auto* e = hx->createNewChildElement ("T");
+            e->setAttribute ("s", t.start); e->setAttribute ("e", t.end);
+        }
+    }
+
     // Referência: curva aplicada e retratos (para o gráfico).
     auto* mx = xml->createNewChildElement ("Match");
     mx->setAttribute ("ref", refName);
@@ -848,6 +897,19 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (auto* snap = e->getFirstChildElement()) modeSnapshot[(size_t) m] = juce::ValueTree::fromXml (*snap);
             xml->removeChildElement (e, true);
         }
+    {
+        std::vector<milion::dsp::HarmonySection> secs;
+        bool secOn = false;
+        if (auto* hx = xml->getChildByName ("TrechosHarmonia"))
+        {
+            secOn = hx->getBoolAttribute ("on", false);
+            for (auto* e : hx->getChildIterator())
+                secs.push_back ({ e->getDoubleAttribute ("s"), e->getDoubleAttribute ("e") });
+            xml->removeChildElement (hx, true);
+        }
+        harmonySections.set (std::move (secs));
+        harmonySections.setEnabled (secOn);
+    }
     if (auto* mx = xml->getChildByName ("Match"))
     {
         auto parse = [] (const juce::String& s, auto&& put)

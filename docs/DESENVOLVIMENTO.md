@@ -48,6 +48,7 @@ Source/
     Effects.h             # textura (ADAA), doubler, modulação, delay, reverb FDN, EQs de perfil, anti-zumbido
     Amp.h                 # simulador de amp (oversampling 4x) e gabinete
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
+    KeyDetect.h           # detecção de tom: notas da voz ou cromagrama do violão, escala e candidatas
     Match.h               # Referência: retrato sonoro, curva de correspondência e EQ de 27 faixas
     VisualEq.h            # EQ visual: bandas livres com transições suaves (arrastar sem estalos)
     Spectrum.h            # analisador: ponto de escuta sem travas (áudio -> interface) e FFT em escala log
@@ -90,7 +91,7 @@ flowchart LR
 - **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
 - **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.
 - **Afinação**: `YinDetector` (detecção), `PitchCorrector` (decide o deslocamento: escala, tolerância, humanizar, vibrato ou notas manuais) e `PitchEngine` (PSOLA com marcas alinhadas aos pulsos glotais). Com intensidade 0 a saída é idêntica à entrada (teste nulo).
-- **Harmonias** (`dsp/Pitch.h`, `dsp/Harmony.h`): a mesma análise do `PitchEngine` alimenta até 3 sínteses PSOLA extras. O `HarmonyPlanner` escolhe a nota de cada voz (graus da escala com `harmonyTarget`, ou notas MIDI seguradas) e o `HarmonyMixer` aplica atraso humano, volume e pan. As vozes saem alinhadas com a voz principal, então a latência não muda.
+- **Harmonias** (`dsp/Pitch.h`, `dsp/Harmony.h`): a mesma análise do `PitchEngine` alimenta até 3 sínteses PSOLA extras. O `HarmonyPlanner` escolhe a nota de cada voz (graus da escala com `harmonyTarget`, ou notas MIDI seguradas) e o `HarmonyMixer` aplica atraso humano, volume e pan. As vozes saem alinhadas com a voz principal, então a latência não muda. Os trechos com/sem harmonia (`HarmonySections`, em tempos/ppq da DAW) viram um ganho por amostra no `HarmonyMixer` com rampa de 25 ms; o tempo de cada amostra desconta a latência do motor. A linha do tempo fica em `ui/HarmonySections.h` e os trechos são salvos no estado (`TrechosHarmonia`), fora dos presets.
 - **Edição manual**: `PitchCapture` guarda altura e áudio durante a gravação; `NoteStore` (protegido por `SpinLock`, o áudio só usa `try-lock`) guarda as notas; `PreviewPlayer` toca a prévia por um `AudioDeviceManager` próprio, independente da DAW.
 
 ## Regras do código em tempo real

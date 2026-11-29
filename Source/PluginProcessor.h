@@ -86,6 +86,14 @@ public:
     double previewPosition() const { return preview.position(); }
     juce::String previewError() const { return preview.error(); }
     std::atomic<bool> hostPlaying { false };
+    // Posição da DAW em tempos (semínimas) e fórmula de compasso, para a linha do tempo das harmonias.
+    std::atomic<double> hostPpq { 0 };
+    std::atomic<bool> hostHasPpq { false };
+    std::atomic<int> hostSigNum { 4 }, hostSigDen { 4 };
+    // Trechos da música em que as harmonias tocam (aba Harmonias). Salvos com o projeto.
+    milion::dsp::HarmonySections harmonySections;
+    // Ganho atual dos trechos (0 = sem harmonia, 1 = com), para a interface.
+    float harmonySectionGain() const { return harmGateNow.load(); }
 
     juce::String currentPresetName { "Padrão"_u };
 
@@ -94,6 +102,9 @@ public:
     void switchSource (int newSource);
     int getSource() const { return choice (milion::id::source); }
     void applyAnalysis (const milion::dsp::AnalysisResult& r);
+    // Tons prováveis da última análise (a melhor primeiro) e a escolha de um deles pelo usuário.
+    std::vector<milion::dsp::KeyCandidate> keyCandidates;
+    void chooseKey (int key, int scaleIndex);
     // Desfazer a análise: volta só os controles que ela mudou.
     bool canUndoAnalysis() const { return ! analysisUndo.empty() || matchUndoPending; }
     void undoAnalysis();
@@ -213,7 +224,9 @@ private:
     milion::dsp::VisualEq<milion::kVeqBands> visualEq;
 
     juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet, harmBuf;
-    std::vector<float> mono, duckGainDly, duckGainRvb;
+    std::vector<float> mono, duckGainDly, duckGainRvb, harmGate;
+    std::atomic<float> harmGateNow { 1.f };
+    float lastHarmGate = 1.f;
     std::unique_ptr<bool[]> breathMask;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
     bool lastEngineRan = false, lastLowLatency = false;

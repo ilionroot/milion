@@ -6,6 +6,7 @@
 #include "ui/ModuleGraphs.h"
 #include "ui/EqGraph.h"
 #include "ui/HarmonyView.h"
+#include "ui/HarmonySections.h"
 #include "ui/OneKnobPage.h"
 #include "ui/Protection.h"
 
@@ -32,6 +33,13 @@ public:
     enum class Manual { Input, Cleanup, Compressor, Gate, DeEsser, Delay, Reverb, Modulation, Amp, Texture, PunchDoubler, Output, Rider };
     void openManual (Manual which);
     milion::ui::ManualEditor& getManualEditor() { return manual; }
+    juce::TextButton& getKeyButton() { return keyButton; }
+    void timerCallbackForTests() { timerCallback(); }
+    juce::PopupMenu keyMenu() const; // tons prováveis da última análise
+    static constexpr int resetKeyItem = 1000;
+private:
+    void showKeyMenu();
+    juce::TextButton keyButton;
 private:
     int shownMode = -1;
 
@@ -54,6 +62,7 @@ private:
     juce::TextButton lowLatencyButton { "Baixa latência"_u };
 public:
     milion::ui::ProtectionButton& getProtectionButton() { return protection; } // para os testes
+    milion::ui::HarmonySectionsView& getHarmonySections() { return harmSections; } // para os testes
 private:
     milion::ui::ProtectionButton protection;
 
@@ -86,6 +95,7 @@ private:
     std::unique_ptr<milion::ui::ModulePanel> harmPanel;
     std::array<std::unique_ptr<milion::ui::ModulePanel>, 3> voicePanels;
     milion::ui::HarmonyView harmView;
+    milion::ui::HarmonySectionsView harmSections;
     juce::Label harmLive, harmHelp;
     // Escuta: só as harmonias, ou uma voz só (Solo), sem a voz principal.
     juce::TextButton onlyHarmButton { "Ouvir só as harmonias"_u };

@@ -209,6 +209,18 @@ Cria até **3 vozes extras** (2ª, 3ª e 4ª vozes) a partir da sua voz, como um
 4. O quadro mostra os últimos segundos da sua voz (branco) e de cada voz extra (cores), sobre as notas da escala.
 5. Para conferir as vozes extras sem a sua voz por cima: **Ouvir só as harmonias** tira a voz principal e deixa só as vozes extras; o botão **Solo** no topo de cada voz toca só aquela voz. Tudo continua passando pelo EQ, compressor e reverb, então você ouve as vozes como elas vão soar na mixagem. Enquanto um desses estiver ligado, o botão fica laranja e a barra de baixo avisa; clique de novo para voltar. Esse modo de escuta não vai para o preset nem para o projeto: ao reabrir, o som volta ao normal.
 
+### Onde as harmonias entram (linha do tempo)
+
+Embaixo do quadro fica uma linha do tempo da música, em compassos, que segue o cursor da DAW. Nela você escolhe se as harmonias vão na **Faixa toda** (padrão) ou **Só nos trechos marcados**, por exemplo *(sem) – (com) – (sem)*:
+
+- **Clique** num compasso vazio para marcar aquele compasso; **arraste** para marcar vários. Com **Shift**, a marcação encaixa no tempo em vez do compasso. Marcar o primeiro trecho já liga *Só nos trechos marcados*.
+- **Arraste o meio** de um trecho para movê-lo e **a borda** para esticar ou encurtar. Trechos que se encostam viram um só.
+- **Duplo clique** (ou botão direito) num trecho apaga. **Limpar trechos** apaga todos.
+- **Roda do mouse** anda pela música; **Ctrl/Cmd + roda** dá zoom. Tocando, a janela acompanha o cursor.
+- À direita aparece se agora está **com** ou **sem** harmonia.
+
+A entrada e a saída de cada trecho têm uma rampa curta (25 ms), sem clique. Os trechos são da música: ficam salvos **no projeto**, não nos presets, e trocar de preset ou de modo não apaga. Eles só valem com a DAW **tocando**: parada (ou no app independente, que não tem linha do tempo), as harmonias soam sempre, para você ensaiar. Outra forma de fazer o mesmo é automatizar o botão **Harmonias** na DAW.
+
 **Modo MIDI (teclado):** as notas que você segura no teclado viram as vozes, da mais grave para a mais aguda (a nota igual à que você canta é ignorada). Precisa de uma DAW que mande MIDI para efeitos de áudio: funciona no **app independente** e em DAWs com **VST3**. No GarageBand (Audio Unit de efeito) não chega MIDI; use o modo Escala.
 
 As vozes entram logo depois da afinação e passam pelo EQ, compressor, de-esser e efeitos junto com a voz principal, então soam na mesma sala. Ligar as harmonias **não aumenta a latência**. Presets prontos: categoria **Harmonias** (*Coro em 3ª e 5ª*, *Gospel em Bloco*, *Oitava Abaixo*). Se a afinação estiver ligada, as vozes seguem a nota já corrigida; se estiver desligada, seguem a sua voz como ela é, mas sempre caem na nota certa da escala.
@@ -256,7 +268,10 @@ Os seus microfones aparecem em **Meus microfones**, no mesmo menu, em qualquer p
 
 **O Analisar ficou em "Ouvindo 0%".** Ele só ouve enquanto há som chegando na faixa. Dê play num trecho com voz.
 
-**O Analisar disse "Tom incerto".** Ele ouve só a sua voz, sem os acordes. Se não tiver certeza, mantém o tom que você escolheu.
+**O Analisar disse "Tom incerto".** Quando não tem certeza, ele mantém o tom que você escolheu. Três jeitos de resolver:
+- Clique no botão **Tom** da barra de baixo e escolha entre os tons mais prováveis. Cada um aparece com a relativa (por exemplo, Fá# menor e Lá maior), que tem as mesmas notas e corrige igual.
+- Clique em **Analisar** de novo em outro trecho da música. As análises se somam (o resumo diz "somando N análises"). Para começar de novo, use **Recomeçar a contagem do tom** no botão Tom.
+- Analise também o violão ou a base no modo **Violão/Guitarra**: o tom dos acordes entra na mesma soma e ajuda a análise da voz.
 
 **Não ouço a prévia da afinação manual.** Grave a melodia de novo com esta versão e confira se o volume do computador está aberto; a prévia sai direto pela saída padrão do sistema.
 
