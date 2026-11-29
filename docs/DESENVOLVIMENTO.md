@@ -177,7 +177,7 @@ ctest --test-dir build --output-on-failure
 - **Release**: é automática a cada merge na `main`. O número vem de `scripts/next_version.sh`: se a versão de `project(Milion VERSION ...)` no `CMakeLists.txt` ainda não tem tag, usa ela; senão, o próximo patch (`1.1.0`, `1.1.1`, `1.1.2`...). Para uma versão nova (`1.2.0`, `2.0.0`), mude a versão no `CMakeLists.txt` no PR. O CI grava esse número no build (plugin, `.pkg`, `.exe`, `.tar.gz`).
 - **Notas da release**: `scripts/release_notes.sh` junta o texto de `docs/releases/vX.Y.Z.md` (opcional, para versões com novidades grandes) com a lista dos PRs desde a tag anterior e os downloads. Uma tag `v*` criada à mão também publica a release dela.
 - **Instalador local**: depois de compilar, `scripts/make_installer.sh` (macOS), `scripts/package_linux.sh` (Linux) ou `iscc /DVersao=X.Y.Z installer\windows\Milion.iss` (Windows, com o Inno Setup 6).
-- **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script. O `.exe` do Windows também não é assinado (o SmartScreen avisa na primeira vez).
+- **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script. O `.exe` do Windows também não é assinado (o SmartScreen avisa na primeira vez). Enquanto isso, `scripts/atualizar_milion_macos.sh` instala a release mais recente sem a tela de Privacidade e Segurança: baixa com `curl` (sem quarentena), roda o `installer`, reassina ad-hoc se preciso e valida com `auval`.
 
 ## Limitações conhecidas e próximos passos
 
