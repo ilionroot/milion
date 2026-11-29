@@ -306,6 +306,11 @@ inline juce::String param (const juce::String& pid)
         { "pitchAmount", "Quanto da correção aplicar."_u },
         { "pitchTranspose", "Sobe ou desce a voz em semitons."_u },
         { "pitchFormant", "Timbre mais fino ou mais grosso, sem mudar a nota."_u },
+        { "macroPresence", "Voz mais à frente (para a direita) ou mais recuada (para a esquerda)."_u },
+        { "macroRasp", "Realça a rouquidão: liga e aumenta a textura."_u },
+        { "macroSpace", "Mais ambiente: aumenta o reverb (e o delay, se estiver ligado)."_u },
+        { "macroBright", "Mais ar e brilho (direita) ou som mais escuro (esquerda). O de-esser acompanha."_u },
+        { "macroControl", "Voz mais constante: comprime mais forte, ligando o compressor se precisar."_u },
     };
     auto it = m.find (pid);
     return it != m.end() ? it->second : juce::String();

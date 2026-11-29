@@ -9,6 +9,7 @@
 #include "dsp/Amp.h"
 #include "dsp/Preview.h"
 #include "dsp/Match.h"
+#include "dsp/Macros.h"
 #include "dsp/Rider.h"
 
 class MilionProcessor : public juce::AudioProcessor
@@ -144,6 +145,10 @@ private:
     std::unique_ptr<bool[]> breathMask;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
     bool lastPitchOn = false;
+    // Estado efetivo depois das macros do modo "um botão" (calculado em updateModules).
+    milion::dsp::Macros macros;
+    bool compActive = false, gritActive = false, rvbActive = false;
+    float rvbMix01 = 0, dlyMix01 = 0;
     int totalLatency = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MilionProcessor)
