@@ -586,6 +586,7 @@ void MilionEditor::updateMacroGhosts()
     const auto rv = mc.reverb (on (id::rvbOn), p (id::rvbMix) / 100.f, p (id::rvbDecay));
     panels[Reverb]->setGhost (id::rvbMix, when (mc.space > 0.f, 100.0 * rv.mix01));
     panels[Reverb]->setGhost (id::rvbDecay, when (mc.space > 0.f, rv.decayS));
+    panels[Reverb]->setGhost (id::rvbDuck, when (mc.space > 0.f, 100.0 * mc.reverbDuck01 (p (id::rvbDuck) / 100.f)));
     panels[Delay]->setGhost (id::dlyMix, when (mc.space > 0.f && on (id::dlyOn), 100.0 * mc.delayMix01 (p (id::dlyMix) / 100.f)));
 }
 
