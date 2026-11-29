@@ -81,6 +81,7 @@ flowchart LR
 ```
 
 - **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
+- **Baixa latência** (`setLowLatency`, fora do APVTS para não mudar com presets nem com Voz/Violão; salvo no estado como `baixaLatencia`). Há dois `PitchEngine` prontos: o normal e o `pitchLow` (`prepare (sr, true)`: YIN a ~11 kHz com integração mínima de 96 amostras, voz a partir de 100 Hz, salto de 64 amostras, ~1430 amostras a 44,1 kHz). O redutor de ruído sai do caminho. Com a afinação desligada a latência é 0. `latencyFor (baixa, afinação)` calcula o valor; a troca acontece entre blocos, sem alocar, e a DAW é avisada pela thread de mensagens (`AsyncUpdater`).
 - **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
 - **Vocal rider e de-breath** (`dsp/Rider.h`), sem latência. O de-breath compara duas bandas (320 Hz, corpo da voz, e 3,5 kHz, sopro) e o nível com o nível aprendido do canto: respiração é som acima do piso de ruído, bem abaixo do canto e sem grave. Ele marca as amostras de respiração numa máscara que o rider usa para não subi-las. O rider mede o RMS na faixa de 150 Hz a 5 kHz, aprende o nível médio do canto (3 s) e aplica `Intensidade × (médio − atual)`, limitado ao Alcance; não sobe fins de frase (quando o nível rápido despenca) nem pausas. Os dois usam o piso do gate somado ao ganho do Nível automático.
 - **Modo "um botão"** (`dsp/Macros.h`, aba Simples): as 5 macros **nunca gravam** nos outros parâmetros. Em `updateModules()`, `Macros` recebe o valor do preset e devolve o valor efetivo (ex.: `macros.presGainDb (p (id::presGain))`) e se o bloco precisa ser ligado (`compActive`, `gritActive`, `rvbActive`). No zero, toda função devolve a entrada sem mudança, então o som é idêntico ao do preset (há teste para isso).
@@ -168,7 +169,7 @@ ctest --test-dir build --output-on-failure
 
 ## Limitações conhecidas e próximos passos
 
-- **Latência ~72 ms**: ótima para mixar, ruim para gravar ouvindo. Um modo de baixa latência (afinação com janela menor, sem redução espectral) seria bem-vindo.
+- **Latência ~72 ms** no modo normal; para gravar ouvindo existe o modo de baixa latência (~32 ms com afinação, 0 ms sem). Abaixo disso a afinação precisaria de outro algoritmo (os grãos PSOLA de dois períodos são o limite).
 - **Prévia da afinação manual** toca só a afinação (sem o resto da cadeia).
 - **Detecção de tom** usa só a melodia; pode errar entre tons relativos.
-- Ideias: assinatura/notarização, modo de baixa latência, mais perfis de microfone, presets em JSON.
+- Ideias: assinatura/notarização, mais perfis de microfone, presets em JSON.
