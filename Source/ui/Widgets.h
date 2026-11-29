@@ -329,6 +329,16 @@ public:
         return *this;
     }
     ModulePanel& meter (Meter* m) { headerMeter = m; addAndMakeVisible (*m); return *this; }
+    // Botão "Editar" no cabeçalho: abre o gráfico de edição manual do módulo.
+    ModulePanel& editable (std::function<void()> onEdit)
+    {
+        edit = std::make_unique<juce::TextButton> ("Editar");
+        edit->setTooltip ("Abre o gráfico para ajustar este bloco à mão, arrastando os pontos da curva."_u);
+        edit->onClick = std::move (onEdit);
+        addAndMakeVisible (*edit);
+        return *this;
+    }
+    juce::Button* getEditButton() const { return edit.get(); }
 
     // Muda o título (e a explicação do ⓘ, que é procurada pelo título).
     void setTitle (const juce::String& t)
@@ -336,6 +346,7 @@ public:
         if (t == title) return;
         title = t;
         if (info) info->setText (help::module (t));
+        resized();
         repaint();
     }
     // Esconde/mostra um controle; o painel se reorganiza.
@@ -367,7 +378,16 @@ public:
         auto head = r.removeFromTop (18);
         if (power) power->setBounds (head.removeFromLeft (18));
         if (info) { info->setBounds (head.removeFromRight (18)); head.removeFromRight (8); }
-        if (headerMeter) headerMeter->setBounds (head.removeFromRight (head.getWidth() / 2).reduced (0, 3));
+        if (edit) { edit->setBounds (head.removeFromRight (48).withSizeKeepingCentre (48, 18)); head.removeFromRight (6); }
+        if (headerMeter)
+        {
+            // O medidor fica à direita do título, sem passar por cima dele (títulos longos ficam com um medidor menor).
+            const float titleW = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)), upperPt (title));
+            const int free = head.getWidth() - (power ? 22 : 0) - (int) std::ceil (titleW) - 10;
+            const int mw = std::min (head.getWidth() / 2, free);
+            headerMeter->setVisible (mw >= 24);
+            if (mw >= 24) headerMeter->setBounds (head.removeFromRight (mw).reduced (0, 3));
+        }
         r.removeFromTop (4);
 
         // Escolhas e alternadores: duas colunas, ou linha inteira quando pedido.
@@ -404,6 +424,7 @@ private:
     juce::String title;
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<InfoButton> info;
+    std::unique_ptr<juce::TextButton> edit;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt;
     std::vector<std::unique_ptr<Knob>> knobs;
     std::vector<std::unique_ptr<juce::Component>> smalls;

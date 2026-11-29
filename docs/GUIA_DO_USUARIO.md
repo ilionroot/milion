@@ -88,12 +88,31 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias 
 | **De-esser** | Abaixa só os "S" estridentes (sibilância). "Ouvir 's'" ajuda a achar a frequência certa. |
 | **Tom** | Calor (corpo), Presença (voz à frente) e Ar (brilho). |
 | **Textura / rouquidão** | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
-| **Amp / guitarra** | Amplificador e gabinete simulados, para o violão soar como guitarra. |
+| **Amp / guitarra** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
 | **Punch e doubler** | Punch = compressão paralela (mais firmeza). Doubler = voz dobrada e mais larga. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
 | **Saída** | Volume final, mistura geral, largura estéreo e limitador. |
+
+### Edição manual (gráficos)
+
+Todos os blocos da página Mix, têm o botão **Editar** no cabeçalho. No EQ corretivo e no Tom ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
+
+- **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
+- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
+- **Limpeza**: o filtro de graves (arraste o corte), a faixa vigiada pelo anti-pop (frequência e sensibilidade) e os entalhes do anti-zumbido.
+- **Compressor**: curva de entrada x saída (arraste o limiar, a razão na ponta direita e o joelho na base) e o desenho do ataque e do relaxamento. O ponto verde é o seu som ao vivo. A curva mostra o que o estilo realmente usa: no Bus a razão para em 4:1, no Óptico o joelho é de pelo menos 10 dB, no Limitador razão e ataque são fixos. A linha tracejada é o que os botões pedem.
+- **Ruído e chiado** (gate): curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
+- **De-esser**: arraste o ponto principal para escolher a frequência (horizontal) e o limiar (vertical); o segundo ponto define a redução máxima. A curva verde mostra quanto ele está abaixando agora.
+- **Delay**: cada barra é uma repetição. Arraste a primeira para mudar o tempo (com "Sincronizar" ligado ela pula entre as divisões da música) e a mistura; a segunda define quanto cada repetição cai. Embaixo ficam os cortes de grave e de agudo das repetições (Fita e Analógico limitam o agudo).
+- **Reverb**: a cauda no tempo. O primeiro ponto muda o pré-atraso e a mistura; o do meio da queda muda o decaimento. Embaixo, os cortes de grave e de agudo da cauda.
+- **Modulação**: a onda do LFO. Arraste o pico para mudar a velocidade (horizontal) e a profundidade (vertical); a barra à direita é a mistura. A linha verde é o lado direito.
+- **Amp / guitarra**: à esquerda a curva de saturação do tipo escolhido (arraste para cima = mais drive); à direita o timbre com tom, médios e gabinete (arraste os pontos em 5 kHz e 750 Hz).
+- **Textura**: a faixa onde ela age (arraste o pico para frequência e mistura, o ponto lateral para a largura) e a curva de saturação (rouquidão).
+- **Punch e doubler**: a curva da compressão paralela (pressão = limiar, ponto de baixo = mistura) e onde as vozes dobradas ficam no estéreo (abertura x atraso), com a barra da dobra.
+- **Saída**: volume e teto do limitador na curva de entrada x saída, abertura estéreo (de mono até mais largo) e mix geral.
+- **Rider e respiração**: quanto o vocal rider sobe as frases baixas e desce as altas (o ponto muda a intensidade e o alcance de uma vez), a velocidade, e o volume e a sensibilidade do de-breath.
 
 ## Aba EQ
 
