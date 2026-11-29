@@ -7,8 +7,11 @@ namespace milion::ui
 // Linha do tempo da aba Harmonias: o usuário marca em que trechos da música cada voz extra entra,
 // por exemplo (sem) - (com) - (sem). Uma faixa por voz (2ª, 3ª, 4ª). Segue a posição da DAW,
 // com grade em compassos.
-//   Clique ou arraste no vazio: marca um trecho (encaixa no compasso; com Shift, no tempo).
-//   Arraste o meio de um trecho: move. Arraste a borda: estica ou encurta.
+//   Clique ou arraste no vazio: marca um trecho (encaixa no compasso; com Shift, no tempo;
+//   com Alt/Option, livre, sem grade).
+//   Arraste o meio de um trecho: move. Arraste a borda: estica ou encurta (mesmos atalhos).
+//   Ctrl/Cmd+Z desfaz; Ctrl+Y ou Ctrl/Cmd+Shift+Z refaz.
+//   Clique na régua (DAW parada): ouve dali a voz gravada com as harmonias; Espaço pausa.
 //   Duplo clique ou botão direito num trecho: apaga.
 //   Clique no nome da voz: copiar os trechos dela para as outras, ou limpar só ela.
 //   Roda do mouse: anda pela música. Ctrl/Cmd + roda: zoom.
@@ -17,6 +20,14 @@ class HarmonySectionsView : public juce::Component
 public:
     using Section = milion::dsp::HarmonySection;
     static constexpr int kVoices = milion::dsp::HarmonySections::kVoices;
+    // Encaixe ao marcar e arrastar: compasso (padrão), tempo (Shift) ou livre (Alt/Option).
+    enum class Snap { Bar, Beat, Free };
+    static Snap snapFor (const juce::ModifierKeys& m) { return m.isAltDown() ? Snap::Free : m.isShiftDown() ? Snap::Beat : Snap::Bar; }
+    static constexpr double kMinFree = 1.0 / 16.0; // menor trecho no modo livre (1/16 de tempo)
+
+    // Gravar a voz (para a prévia) usa a mesma gravação da aba Afinação; o editor liga isto.
+    std::function<void (bool)> onRecord;
+    std::function<bool()> isRecording;
 
     explicit HarmonySectionsView (MilionProcessor& p) : proc (p)
     {
@@ -35,12 +46,18 @@ public:
         partsButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
         wholeButton.setTooltip ("As harmonias tocam na música inteira (como sempre foi)."_u);
         partsButton.setTooltip ("Cada voz só toca nos trechos marcados na faixa dela, na linha do tempo abaixo."_u);
-        wholeButton.onClick = [this] { if (wholeButton.getToggleState()) proc.harmonySections.setEnabled (false); repaint(); };
-        partsButton.onClick = [this] { if (partsButton.getToggleState()) proc.harmonySections.setEnabled (true); repaint(); };
+        wholeButton.onClick = [this] { if (wholeButton.getToggleState()) setMode (false); };
+        partsButton.onClick = [this] { if (partsButton.getToggleState()) setMode (true); };
 
-        clearButton.setTooltip ("Apaga os trechos marcados de todas as vozes."_u);
-        clearButton.onClick = [this] { proc.harmonySections.clear(); for (auto& e : edit) e.clear(); repaint(); };
+        clearButton.setTooltip ("Apaga os trechos marcados de todas as vozes (Ctrl/Cmd+Z desfaz)."_u);
+        clearButton.onClick = [this] { clearAll(); };
         addAndMakeVisible (clearButton);
+
+        recordButton.setTooltip ("Grava a sua voz com a DAW tocando, para depois ouvir as harmonias clicando na régua com a DAW parada. "
+                                 "É a mesma gravação do Gravar melodia da aba Afinação."_u);
+        recordButton.onClick = [this] { if (onRecord) onRecord (! (isRecording && isRecording())); poll(); };
+        addAndMakeVisible (recordButton);
+        setWantsKeyboardFocus (true);
 
         status.setFont (juce::FontOptions (12.5f));
         status.setJustificationType (juce::Justification::centredRight);
@@ -57,14 +74,31 @@ public:
             for (int k = 0; k < kVoices; ++k) edit[(size_t) k] = proc.harmonySections.get (k);
 
         const bool hasPos = proc.hostHasPpq.load(), playing = proc.hostPlaying.load();
-        const double now = proc.hostPpq.load();
+        if (playing && proc.isPreviewing()) proc.stopPreview(); // a DAW tocando manda
+        const bool previewing = proc.isPreviewing();
+        const double now = previewing ? previewPpq() : proc.hostPpq.load();
         // Tocando, a janela acompanha o cursor (vira a página quando ele sai da tela).
-        if (hasPos && playing && drag == Drag::None && (now < viewStart || now >= viewStart + viewLen))
+        if (((hasPos && playing) || previewing) && drag == Drag::None && (now < viewStart || now >= viewStart + viewLen))
             viewStart = std::max (0.0, std::floor (now / barLen()) * barLen() - barLen());
+
+        const bool rec = isRecording && isRecording();
+        recordButton.setButtonText (rec ? "Parar gravação"_u : "Gravar voz");
+        recordButton.setToggleState (rec, juce::dontSendNotification);
+        if (hintTicks > 0) --hintTicks;
 
         juce::String s;
         juce::Colour c = colours::dim;
-        if (! proc.apvts.getRawParameterValue (milion::id::harmOn)->load()) s = "Harmonias desligadas";
+        if (hintTicks > 0) { s = hint; c = colours::amber; }
+        else if (rec) { s = playing ? "Gravando a voz..." : "Toque a música na DAW para gravar a voz"_u; c = colours::amber; }
+        else if (previewing)
+        {
+            juce::StringArray with;
+            for (int k = 0; k < kVoices; ++k)
+                if (voiceOn (k) && (! on || milion::dsp::HarmonySections::contains (edit[(size_t) k], now))) with.add (juce::String (k + 2) + "ª"_u);
+            s = "Ouvindo (Espaço pausa): "_u + (with.isEmpty() ? juce::String ("sem harmonia") : with.joinIntoString (", ") + (with.size() == 1 ? " voz" : " vozes"));
+            c = colours::amber;
+        }
+        else if (! proc.apvts.getRawParameterValue (milion::id::harmOn)->load()) s = "Harmonias desligadas";
         else if (! on) s = "Harmonia na faixa toda";
         else if (! hasPos) s = "Sem posição da DAW: harmonias sempre soam"_u;
         else if (! playing) s = "Parado: harmonias soam sempre (os trechos valem tocando)";
@@ -89,14 +123,15 @@ public:
 
     // ---- Edição em tempos (semínimas). O mouse chama estas funções; os testes também.
     // voice: 0 = 2ª voz, 1 = 3ª, 2 = 4ª. tol: distância (em tempos) para pegar a borda de um
-    // trecho; fine: encaixa no tempo, não no compasso.
-    void press (int voice, double ppq, double tol, bool fine)
+    // trecho; snap: encaixe (compasso, tempo ou livre).
+    void press (int voice, double ppq, double tol, Snap snap = Snap::Bar)
     {
         if (voice < 0 || voice >= kVoices) return;
         dragVoice = voice;
+        before = snapshot();
         auto& list = edit[(size_t) voice];
         list = proc.harmonySections.get (voice);
-        unit = fine ? 1.0 : barLen();
+        setSnap (snap);
         anchor = std::max (0.0, ppq);
         index = -1;
         for (int k = 0; k < (int) list.size(); ++k)
@@ -116,6 +151,9 @@ public:
         dragTo (ppq);
     }
 
+    // Muda o encaixe no meio do arraste (o atalho pode ser apertado ou solto durante ele).
+    void setSnap (Snap snap) { unit = snap == Snap::Free ? 0.0 : snap == Snap::Beat ? 1.0 : barLen(); }
+
     void dragTo (double ppq)
     {
         if (drag == Drag::None) return;
@@ -127,6 +165,12 @@ public:
         {
             case Drag::Create:
             {
+                if (unit <= 0) // livre: exatamente onde o mouse foi (um clique sem arrastar marca 1 tempo)
+                {
+                    const double a = std::min (anchor, ppq), b = std::max (anchor, ppq);
+                    s = b - a < kMinFree ? Section { a, a + 1.0 } : Section { a, b };
+                    break;
+                }
                 const double a = std::floor (std::min (anchor, ppq) / unit) * unit;
                 double b = std::ceil (std::max (anchor, ppq) / unit - 1e-9) * unit;
                 if (b <= a) b = a + unit;
@@ -135,12 +179,12 @@ public:
             }
             case Drag::Move:
             {
-                const double d = std::max (-original.start, std::round ((ppq - anchor) / unit) * unit);
+                const double d = std::max (-original.start, snapTo (ppq - anchor));
                 s = { original.start + d, original.end + d };
                 break;
             }
-            case Drag::Start: s.start = std::clamp (std::round (ppq / unit) * unit, 0.0, s.end - unit); break;
-            case Drag::End:   s.end = std::max (std::round (ppq / unit) * unit, s.start + unit); break;
+            case Drag::Start: s.start = std::clamp (snapTo (ppq), 0.0, s.end - minLen()); break;
+            case Drag::End:   s.end = std::max (snapTo (ppq), s.start + minLen()); break;
             case Drag::None: break;
         }
         repaint();
@@ -154,18 +198,21 @@ public:
         proc.harmonySections.set (dragVoice, edit[(size_t) dragVoice]);
         // Marcar o primeiro trecho já liga "Só nos trechos".
         if (created) proc.harmonySections.setEnabled (true);
+        remember (before);
         poll();
     }
 
     // Apaga o trecho da voz que contém ppq. Devolve true se apagou.
     bool eraseAt (int voice, double ppq)
     {
+        const auto b = snapshot();
         auto v = proc.harmonySections.get (voice);
         const auto before = v.size();
         v.erase (std::remove_if (v.begin(), v.end(), [ppq] (const Section& s) { return ppq >= s.start && ppq < s.end; }), v.end());
         if (v.size() == before) return false;
         proc.harmonySections.set (voice, v);
         edit[(size_t) voice] = proc.harmonySections.get (voice);
+        remember (b);
         repaint();
         return true;
     }
@@ -173,11 +220,64 @@ public:
     // Copia os trechos de uma voz para as outras duas.
     void copyToOthers (int voice)
     {
+        const auto b = snapshot();
         const auto v = proc.harmonySections.get (voice);
         for (int k = 0; k < kVoices; ++k) if (k != voice) proc.harmonySections.set (k, v);
+        remember (b);
         poll();
     }
-    void clearVoice (int voice) { proc.harmonySections.set (voice, {}); poll(); }
+    void clearVoice (int voice) { const auto b = snapshot(); proc.harmonySections.set (voice, {}); remember (b); poll(); }
+    void clearAll() { const auto b = snapshot(); proc.harmonySections.clear(); remember (b); poll(); }
+    void setMode (bool onlyMarked) { const auto b = snapshot(); proc.harmonySections.setEnabled (onlyMarked); remember (b); poll(); }
+
+    // ---- Desfazer / refazer (Ctrl/Cmd+Z, Ctrl+Y ou Ctrl/Cmd+Shift+Z)
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
+    bool undo()
+    {
+        if (undoStack.empty() || drag != Drag::None) return false;
+        redoStack.push_back (snapshot());
+        restore (undoStack.back()); undoStack.pop_back();
+        return true;
+    }
+    bool redo()
+    {
+        if (redoStack.empty() || drag != Drag::None) return false;
+        undoStack.push_back (snapshot());
+        restore (redoStack.back()); redoStack.pop_back();
+        return true;
+    }
+
+    // ---- Prévia: ouvir a voz gravada com as harmonias a partir de um tempo (DAW parada).
+    // Devolve false (e mostra o motivo) se não der.
+    bool listenFrom (double ppq)
+    {
+        if (proc.hostPlaying.load()) { showHint ("Pare a DAW para ouvir por aqui"); return false; }
+        if (! proc.hasRecordedVoice()) { showHint ("Para ouvir aqui, grave a voz primeiro (Gravar voz, com a DAW tocando)"); return false; }
+        const double t = std::max (proc.capture.audioStartTime(), ppq * 60.0 / bpm());
+        if (t >= proc.capture.audioEndTime() - 0.05) { showHint ("A voz gravada acaba antes deste ponto"); return false; }
+        listenPpq = ppq;
+        const bool ok = proc.startHarmonyPreview (t);
+        if (! ok) showHint ("Não consegui abrir a saída de som: "_u + proc.previewError());
+        poll();
+        return ok;
+    }
+    void stopListening() { if (proc.isPreviewing()) { listenPpq = previewPpq(); proc.stopPreview(); } poll(); }
+
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        const auto m = k.getModifiers();
+        const int code = k.getKeyCode();
+        const bool cmd = m.isCommandDown() || m.isCtrlDown();
+        if (cmd && (code == 'z' || code == 'Z')) { if (m.isShiftDown()) redo(); else undo(); return true; }
+        if (cmd && (code == 'y' || code == 'Y')) { redo(); return true; }
+        if (k == juce::KeyPress::spaceKey)
+        {
+            if (proc.isPreviewing()) stopListening(); else listenFrom (listenPpq);
+            return true;
+        }
+        return false;
+    }
 
     double barLen() const
     {
@@ -213,6 +313,9 @@ public:
         partsButton.setBounds (head.removeFromLeft (170).reduced (0, 2));
         head.removeFromLeft (10);
         clearButton.setBounds (head.removeFromRight (110).reduced (0, 2));
+        head.removeFromRight (6);
+        recordButton.setBounds (head.removeFromRight (110).reduced (0, 2));
+        head.removeFromRight (6);
         status.setBounds (head.reduced (6, 0));
         r.removeFromTop (4);
         auto rulerRow = r.removeFromTop (16);
@@ -339,13 +442,21 @@ public:
                         lane.reduced (8, 0), juce::Justification::centred);
         }
 
-        // Cursor da música.
-        if (proc.hostHasPpq.load())
+        // Régua: dica de clique para ouvir.
+        if (ruler.contains (getMouseXYRelative().toFloat()) && ! proc.hostPlaying.load())
         {
-            const float x = xAtPpq (proc.hostPpq.load());
+            g.setColour (colours::text.withAlpha (0.05f));
+            g.fillRect (ruler);
+        }
+
+        // Cursor da música (ou da prévia, em laranja).
+        const bool previewing = proc.isPreviewing();
+        if (previewing || proc.hostHasPpq.load())
+        {
+            const float x = xAtPpq (previewing ? previewPpq() : proc.hostPpq.load());
             if (x >= lane.getX() && x <= lane.getRight())
             {
-                g.setColour (colours::text);
+                g.setColour (previewing ? colours::amber : colours::text);
                 g.fillRect (x - 0.75f, ruler.getY(), 1.5f, lane.getBottom() - ruler.getY());
                 juce::Path tri; tri.addTriangle (x - 5, ruler.getY(), x + 5, ruler.getY(), x, ruler.getY() + 6);
                 g.fillPath (tri);
@@ -355,6 +466,8 @@ public:
 
     void mouseMove (const juce::MouseEvent& e) override
     {
+        repaint (ruler.toNearestInt().expanded (2));
+        if (ruler.contains (e.position)) { setMouseCursor (juce::MouseCursor::PointingHandCursor); return; }
         if (labels.contains (e.position)) { setMouseCursor (juce::MouseCursor::PointingHandCursor); return; }
         if (! lane.contains (e.position)) { setMouseCursor (juce::MouseCursor::NormalCursor); return; }
         const double q = ppqAtX (e.position.x), tol = tolerance();
@@ -368,13 +481,15 @@ public:
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
+        grabKeyboardFocus();
+        if (ruler.contains (e.position)) { listenFrom (std::max (0.0, ppqAtX (e.position.x))); return; }
         if (labels.contains (e.position)) { showVoiceMenu (voiceAtY (e.position.y)); return; }
         if (! lane.contains (e.position)) return;
         const int v = voiceAtY (e.position.y);
         if (e.mods.isPopupMenu()) { eraseAt (v, ppqAtX (e.position.x)); return; }
-        press (v, ppqAtX (e.position.x), tolerance(), e.mods.isShiftDown());
+        press (v, ppqAtX (e.position.x), tolerance(), snapFor (e.mods));
     }
-    void mouseDrag (const juce::MouseEvent& e) override { dragTo (ppqAtX (e.position.x)); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (drag != Drag::None) setSnap (snapFor (e.mods)); dragTo (ppqAtX (e.position.x)); }
     void mouseUp (const juce::MouseEvent&) override { release(); }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
@@ -396,6 +511,7 @@ public:
     juce::TextButton& getWholeButton() { return wholeButton; }
     juce::TextButton& getPartsButton() { return partsButton; }
     juce::Label& getStatus() { return status; }
+    juce::TextButton& getRecordButton() { return recordButton; }
 
 private:
     enum class Drag { None, Create, Move, Start, End };
@@ -426,10 +542,48 @@ private:
         });
     }
     double tolerance() const { return 5.0 * viewLen / std::max (1.0, (double) lane.getWidth()); }
+    double snapTo (double x) const { return unit > 0 ? std::round (x / unit) * unit : x; }
+    double minLen() const { return unit > 0 ? unit : kMinFree; }
+    double bpm() const { return std::max (20.0, proc.hostBpm.load()); }
+    double previewPpq() const { return proc.previewPosition() * bpm() / 60.0; }
+    void showHint (const juce::String& h) { hint = h; hintTicks = 24 * 4; poll(); }
+
+    struct Snapshot
+    {
+        std::array<std::vector<Section>, kVoices> lanes;
+        bool on = false;
+        bool operator== (const Snapshot& o) const { return on == o.on && lanes == o.lanes; }
+    };
+    Snapshot snapshot() const
+    {
+        Snapshot s;
+        for (int k = 0; k < kVoices; ++k) s.lanes[(size_t) k] = proc.harmonySections.get (k);
+        s.on = proc.harmonySections.isEnabled();
+        return s;
+    }
+    void restore (const Snapshot& s)
+    {
+        for (int k = 0; k < kVoices; ++k) proc.harmonySections.set (k, s.lanes[(size_t) k]);
+        proc.harmonySections.setEnabled (s.on);
+        poll();
+    }
+    // Guarda o estado de antes de uma mudança (se algo mudou de fato).
+    void remember (const Snapshot& b)
+    {
+        if (b == snapshot()) return;
+        undoStack.push_back (b);
+        if (undoStack.size() > 200) undoStack.erase (undoStack.begin());
+        redoStack.clear();
+    }
 
     MilionProcessor& proc;
     juce::Label title, status;
-    juce::TextButton wholeButton { "Faixa toda" }, partsButton { "Só nos trechos marcados"_u }, clearButton { "Limpar trechos" };
+    juce::TextButton wholeButton { "Faixa toda" }, partsButton { "Só nos trechos marcados"_u }, clearButton { "Limpar trechos" }, recordButton { "Gravar voz" };
+    std::vector<Snapshot> undoStack, redoStack;
+    Snapshot before;
+    juce::String hint;
+    int hintTicks = 0;
+    double listenPpq = 0;
     juce::Rectangle<float> ruler, lane, labels;
     std::array<std::vector<Section>, kVoices> edit;
     Drag drag = Drag::None;
