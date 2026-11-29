@@ -49,17 +49,17 @@ Source/
     Amp.h                 # simulador de amp (oversampling 4x) e gabinete
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
     Match.h               # Referência: retrato sonoro, curva de correspondência e EQ de 27 faixas
-    Macros.h              # modo "um botão": como as 5 macros somam por cima dos parâmetros
     VisualEq.h            # EQ visual: bandas livres com transições suaves (arrastar sem estalos)
     Spectrum.h            # analisador: ponto de escuta sem travas (áudio -> interface) e FFT em escala log
+    Macros.h              # modo "um botão": como as 5 macros somam por cima dos parâmetros
   ui/
     Widgets.h             # look & feel, botões giratórios, painéis, ⓘ
     Help.h                # textos de ajuda (blocos e controles)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
-    OneKnobPage.h         # aba Simples (modo "um botão")
-    EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
     ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (entrada, limpeza, compressor, gate, de-esser, delay, reverb, modulação, amp, textura, punch/doubler, saída) e a tela "Editar"
+    EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
+    OneKnobPage.h         # aba Simples (modo "um botão")
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
 installer/                # distribution.xml e recursos do instalador
@@ -81,7 +81,7 @@ flowchart LR
   RVB --> OUT
 ```
 
-- **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
+- **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Processado" (`mix`) é atrasado pelo total.
 - **Baixa latência** (`setLowLatency`, fora do APVTS para não mudar com presets nem com Voz/Violão; salvo no estado como `baixaLatencia`). Há dois `PitchEngine` prontos: o normal e o `pitchLow` (`prepare (sr, true)`: YIN a ~11 kHz com integração mínima de 96 amostras, voz a partir de 100 Hz, salto de 64 amostras, ~1430 amostras a 44,1 kHz). O redutor de ruído sai do caminho. Com a afinação desligada a latência é 0. `latencyFor (baixa, afinação)` calcula o valor; a troca acontece entre blocos, sem alocar, e a DAW é avisada pela thread de mensagens (`AsyncUpdater`).
 - **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
 - **Vocal rider e de-breath** (`dsp/Rider.h`), sem latência. O de-breath compara duas bandas (320 Hz, corpo da voz, e 3,5 kHz, sopro) e o nível com o nível aprendido do canto: respiração é som acima do piso de ruído, bem abaixo do canto e sem grave. Ele marca as amostras de respiração numa máscara que o rider usa para não subi-las. O rider mede o RMS na faixa de 150 Hz a 5 kHz, aprende o nível médio do canto (3 s) e aplica `Intensidade × (médio − atual)`, limitado ao Alcance; não sobe fins de frase (quando o nível rápido despenca) nem pausas. Os dois usam o piso do gate somado ao ganho do Nível automático.
@@ -154,12 +154,13 @@ ctest --test-dir build --output-on-failure
 
 - **Fluxo de trabalho:** a `main` é protegida por rulesets do GitHub:
   - todo código entra por **pull request** (sem aprovação obrigatória por enquanto), com merge só por **squash** e histórico linear;
-  - o merge só é liberado quando os checks **Testes** e **Build (AU, VST3, App)** passam, com o branch atualizado com a `main`;
+  - o merge só é liberado quando o check **Testes** passa, com o branch atualizado com a `main`;
   - a `main` não pode ser apagada nem receber force push, e ninguém tem exceção (nem administradores);
   - tags de versão (`v*`) são **imutáveis**: não podem ser apagadas nem movidas, para o instalador de uma release nunca mudar;
   - o branch do PR é apagado automaticamente depois do merge.
-- **CI** (`.github/workflows/build.yml`), em cada push e PR:
-  - **Testes:** compila e roda o `MilionTests` (ctest).
+- **CI** (`.github/workflows/build.yml`):
+  - **Testes** (em cada PR e na `main`): compila e roda o `MilionTests` (ctest). É o único job que roda em pull requests.
+  - Os builds abaixo rodam só depois do merge: na `main`, em tags `v*` ou disparados à mão em *Run workflow*.
   - **Build (AU, VST3, App):** compila universal (arm64 + x86_64), roda o `auval`, gera o `.pkg` e publica como artefato.
   - **Build Windows (VST3, App):** compila com MSVC (x64), roda os testes e o [pluginval](https://github.com/Tracktion/pluginval) no VST3, gera o instalador `.exe` (Inno Setup) e um `.zip`.
   - **Build Linux (VST3, App):** compila no Ubuntu 22.04 (para rodar em distribuições mais antigas também), roda os testes e o pluginval, gera o `.tar.gz` com `scripts/package_linux.sh`.

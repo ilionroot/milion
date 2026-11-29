@@ -12,12 +12,14 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 | **Modo "um botão"** | Aba **Simples**: 5 macros (Presença, Rouquidão, Espaço, Brilho, Controle) por cima de toda a cadeia, como o VOXA. | #8 |
 | **Desfazer/Refazer no piano-roll** | Aba Afinação, modo manual: botões e Cmd+Z / Cmd+Shift+Z. | #9 |
 | **Macros de correção** | "Corrigir centro" (com porcentagem) e "Firmeza das notas" (deriva), nas notas selecionadas ou em todas. | #9 |
-| **Vocal rider e de-breath** | Bloco **Rider e respiração** da aba Mix, antes do compressor. | #10 |
+| **Vocal rider e de-breath** | Bloco **Nivelador e respiração** da aba Mix, antes do compressor. | #10 |
 | **Harmonias automáticas** | Aba **Harmonias**: até 3 vozes no tom (3ª, 5ª, oitava...), com volume, pan, formante e humanizar; modo MIDI opcional. | #11 |
-| **Windows e Linux** | VST3 e app independente; instaladores `.exe`/`.zip` (Windows) e `.tar.gz` (Linux) gerados pelo CI. | #12 |
+| **Windows e Linux** | VST3 e app independente; instaladores `.exe`/`.zip` (Windows) e `.tar.gz` (Linux) gerados pelo CI depois de cada merge na `main`. | #12, #18 |
 | **EQ visual com analisador** | Aba **EQ**: 6 bandas livres arrastáveis, mais os EQs da aba Mix, com espectro antes/depois. | #13 |
 | **Edição manual com gráficos** | Botão **Editar** nos blocos da aba Mix: gráficos arrastáveis (curva do compressor, gate, de-esser, delay, reverb, amp...). | #14 |
 | **Modo de baixa latência** | Botão **Baixa latência** na barra de baixo: ~32 ms com afinação, 0 ms sem (era ~72 ms). | #15 |
+| **Presets com as novidades** | Presets de voz já usam o Nivelador e o Abaixar respiração na medida do estilo; alguns usam o EQ visual. | #20 |
+| **Interface reorganizada** | Mix em 5 colunas na ordem do sinal, nomes mais claros (Timbre, Rouquidão, Nivelador, Processado...), Amp só no Violão/Guitarra, cabeçalho em grupos e macros visíveis na Mix. | #19, #21, #22, #23 |
 
 ## 1. Afinação e voz (inspirado no Melodyne e em harmonizadores)
 

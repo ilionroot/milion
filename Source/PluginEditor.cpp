@@ -4,6 +4,212 @@
 using namespace milion;
 using namespace milion::ui;
 
+// Controles de cada módulo editável: usados no painel da página Mix e de novo na tela de edição manual.
+static void buildCompressorPanel (ModulePanel& m)
+{
+    m.combo (id::compStyle).toggle (id::compAutoRelease, "Relaxamento auto")
+     .toggle (id::compAutoMakeup, "Ganho auto")
+     .knob (id::compThresh, "Limiar").knob (id::compRatio, "Razão"_u).knob (id::compAttack, "Ataque").knob (id::compRelease, "Relaxamento")
+     .knob (id::compKnee, "Joelho").knob (id::compMakeup, "Ganho");
+}
+
+static void buildNoisePanel (ModulePanel& m)
+{
+    // Sem botão de liga/desliga no bloco: o redutor e o gate têm cada um o seu.
+    m.toggle (id::dnOn, "Redutor de ruído"_u, true)
+     .toggle (id::gateOn, "Gate").toggle (id::gateAuto, "Gate adaptativo")
+     .knob (id::dnReduction, "Ruído"_u).knob (id::dnSensitivity, "Sensibilidade").knob (id::dnHiss, "Chiado")
+     .knob (id::gateThresh, "Gate limiar").knob (id::gateRange, "Gate atenuação"_u);
+}
+
+static void buildDeEsserPanel (ModulePanel& m)
+{
+    m.toggle (id::dsListen, "Ouvir 's'")
+     .knob (id::dsFreq, "Frequência"_u).knob (id::dsThresh, "Limiar").knob (id::dsRange, "Redução máx."_u);
+}
+
+static void buildDelayPanel (ModulePanel& m)
+{
+    m.combo (id::dlyMode).toggle (id::dlySync, "Sincronizar").combo (id::dlyDiv)
+     .toggle (id::dlyPingPong, "Ping-pong")
+     .knob (id::dlyMix, "Mistura").knob (id::dlyFeedback, "Repetições"_u).knob (id::dlyTime, "Tempo ms").knob (id::dlyDuck, "Ducking")
+     .knob (id::dlyHP, "Corta graves").knob (id::dlyLP, "Corta agudos");
+}
+
+static void buildReverbPanel (ModulePanel& m)
+{
+    m.combo (id::rvbType)
+     .knob (id::rvbMix, "Mistura").knob (id::rvbDecay, "Decaimento").knob (id::rvbPredelay, "Pré-atraso"_u).knob (id::rvbSize, "Tamanho")
+     .knob (id::rvbDamp, "Corta agudos").knob (id::rvbLowCut, "Corta graves").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
+}
+
+static void buildTexturePanel (ModulePanel& m)
+{
+    m.knob (id::gritDrive, "Intensidade").knob (id::gritBlend, "Mistura").knob (id::gritFreq, "Frequência"_u).knob (id::gritWidth, "Q")
+     .knob (id::gritCharacter, "Caráter"_u).knob (id::gritDynamic, "Dinâmica"_u);
+}
+
+static void buildAmpPanel (ModulePanel& m)
+{
+    m.combo (id::ampType).combo (id::ampCab)
+     .knob (id::ampDrive, "Drive").knob (id::ampTone, "Agudos").knob (id::ampMid, "Médios"_u).knob (id::ampLevel, "Volume")
+     .knob (id::ampMix, "Mistura");
+}
+
+static void buildModulationPanel (ModulePanel& m)
+{
+    m.combo (id::chMode, true)
+     .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profundidade").knob (id::chMix, "Mistura").knob (id::chWidth, "Estéreo"_u);
+}
+
+static void buildInputPanel (ModulePanel& m)
+{
+    m.combo (id::micProfile).toggle (id::autoLevel, "Nível auto"_u)
+     .combo (id::gtrString).combo (id::gtrPickup)
+     .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
+     .knob (id::micAmount, "Correção mic"_u).knob (id::gtrAmount, "Correção violão"_u);
+}
+
+static void buildCleanupPanel (ModulePanel& m)
+{
+    // Sem botão de liga/desliga no bloco: cada parte (graves, pop, zumbido) tem o seu.
+    m.toggle (id::hpfOn, "Corta graves").combo (id::hpfSlope).toggle (id::popOn, "Anti-pop")
+     .toggle (id::humOn, "Anti-zumbido").combo (id::humFreq)
+     .knob (id::hpfFreq, "Corta graves").knob (id::popAmount, "Pop sensib.").knob (id::popFreq, "Pop freq");
+}
+
+static void buildPunchPanel (ModulePanel& m)
+{
+    m.toggle (id::punchOn, "Punch").toggle (id::dblOn, "Dobra")
+     .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u).knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Estéreo"_u)
+     .knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
+}
+
+static void buildOutputPanel (ModulePanel& m)
+{
+    m.toggle (id::limOn, "Limitador")
+     .knob (id::outGain, "Saída"_u).knob (id::mix, "Processado").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto");
+}
+
+static void buildRiderPanel (ModulePanel& m)
+{
+    m.toggle (id::riderOn, "Nivelador").toggle (id::breathOn, "Abaixar respiração"_u)
+     .toggle (id::breathListen, "Ouvir respiração"_u, true)
+     .knob (id::riderAmount, "Intensidade").knob (id::riderRange, "Alcance").knob (id::riderSpeed, "Velocidade")
+     .knob (id::breathSens, "Sensibilidade").knob (id::breathGain, "Respiração dB"_u);
+}
+
+void MilionEditor::openManual (Manual which)
+{
+    auto& s = proc.apvts;
+    const bool guitar = (int) s.getRawParameterValue (id::source)->load() == 1;
+    switch (which)
+    {
+        case Manual::Input:
+        {
+            const auto title = guitar ? "Entrada e captação"_u : juce::String ("Entrada e microfone");
+            auto pnl = std::make_unique<ModulePanel> (s, title);
+            buildInputPanel (*pnl);
+            for (auto pid : { id::gtrString, id::gtrPickup, id::gtrAmount }) pnl->setControlVisible (pid, guitar);
+            manual.open (title, std::make_unique<InputGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Cleanup:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Limpeza");
+            buildCleanupPanel (*pnl);
+            for (auto pid : { id::popOn, id::popAmount, id::popFreq }) pnl->setControlVisible (pid, ! guitar);
+            manual.open ("Limpeza", std::make_unique<CleanupGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::PunchDoubler:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Punch e dobra");
+            buildPunchPanel (*pnl);
+            manual.open ("Punch e dobra", std::make_unique<PunchDoublerGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Rider:
+        {
+            const bool gtr = (int) s.getRawParameterValue (id::source)->load() == 1;
+            const auto title = gtr ? juce::String ("Nivelador") : "Nivelador e respiração"_u;
+            auto pnl = std::make_unique<ModulePanel> (s, title);
+            buildRiderPanel (*pnl);
+            if (gtr) for (auto pid : { id::breathOn, id::breathListen, id::breathSens, id::breathGain }) pnl->setControlVisible (pid, false);
+            pnl->setListenToggle (id::breathListen);
+            manual.open (title, std::make_unique<RiderGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Output:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Saída"_u);
+            buildOutputPanel (*pnl);
+            manual.open ("Saída"_u, std::make_unique<OutputGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Compressor:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Compressor", id::compOn);
+            buildCompressorPanel (*pnl);
+            manual.open ("Compressor", std::make_unique<CompressorGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Gate:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Ruído e gate"_u);
+            buildNoisePanel (*pnl);
+            manual.open ("Gate", std::make_unique<GateGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::DeEsser:
+        {
+            // No violão o bloco se chama "Ruído de cordas".
+            const auto title = (int) s.getRawParameterValue (id::source)->load() == 1 ? "Ruído de cordas"_u : juce::String ("De-esser");
+            auto pnl = std::make_unique<ModulePanel> (s, title, id::dsOn);
+            buildDeEsserPanel (*pnl);
+            pnl->setListenToggle (id::dsListen);
+            manual.open (title, std::make_unique<DeEsserGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Delay:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Delay", id::dlyOn);
+            buildDelayPanel (*pnl);
+            manual.open ("Delay", std::make_unique<DelayGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Reverb:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Reverb", id::rvbOn);
+            buildReverbPanel (*pnl);
+            manual.open ("Reverb", std::make_unique<ReverbGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Modulation:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Modulação"_u, id::chOn);
+            buildModulationPanel (*pnl);
+            manual.open ("Modulação"_u, std::make_unique<ModulationGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Amp:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Amp", id::ampOn);
+            buildAmpPanel (*pnl);
+            manual.open ("Amp", std::make_unique<AmpGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Texture:
+        {
+            const auto title = (int) s.getRawParameterValue (id::source)->load() == 1 ? "Saturação"_u : "Rouquidão"_u;
+            auto pnl = std::make_unique<ModulePanel> (s, title, id::gritOn);
+            buildTexturePanel (*pnl);
+            manual.open (title, std::make_unique<TextureGraph> (proc), std::move (pnl));
+            break;
+        }
+    }
+}
+
 MilionEditor::MilionEditor (MilionProcessor& p)
     : AudioProcessorEditor (&p), proc (p), simplePage (p.apvts), pitchEditor (p), harmView (p), matchGraph (p), eqGraph (p)
 {
@@ -11,7 +217,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     auto& s = proc.apvts;
 
     // ---------------- Cabeçalho
-    for (auto* b : { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &simpleTab, &mixTab, &eqTab, &pitchTab })
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &simpleTab, &mixTab, &eqTab, &pitchTab })
         addAndMakeVisible (*b);
     presetButton.onClick = [this] { showPresetMenu(); };
     prevButton.onClick = [this] { stepPreset (-1); };
@@ -19,7 +225,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     saveButton.onClick = [this] { savePreset(); };
     voiceButton.onClick = [this] { setSource (0); };
     guitarButton.onClick = [this] { setSource (1); };
-    for (auto* b : { &voiceButton, &guitarButton, &simpleTab, &mixTab, &eqTab, &pitchTab }) b->setClickingTogglesState (false);
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &voiceButton, &guitarButton, &simpleTab, &mixTab, &eqTab, &pitchTab }) b->setClickingTogglesState (false);
     analyseButton.setTooltip ("Ouve 10 segundos de canto/toque e ajusta filtro, ressonâncias, de-esser, compressor, ruído e tom da afinação."_u);
     analyseButton.onClick = [this]
     {
@@ -28,7 +234,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         analysisSummary = "Ouvindo... toque ou cante normalmente (com a DAW tocando).";
     };
     addAndMakeVisible (undoAnalysisButton);
-    undoAnalysisButton.setTooltip ("Volta os controles que o Analisar mudou para como estavam antes."_u);
+    undoAnalysisButton.setTooltip ("Desfaz o último ajuste automático (Analisar ou Referência): os controles voltam para como estavam antes."_u);
     undoAnalysisButton.onClick = [this]
     {
         if (! proc.canUndoAnalysis()) return;
@@ -50,6 +256,10 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     status.setColour (juce::Label::textColourId, colours::dim);
     status.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (status);
+    statusInfo.setColour (juce::Label::textColourId, colours::dim);
+    statusInfo.setFont (juce::FontOptions (12.5f));
+    statusInfo.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (statusInfo);
     lowLatencyButton.setClickingTogglesState (true);
     lowLatencyButton.setTooltip ("Para gravar ouvindo o efeito. A afinação usa uma janela menor (vozes a partir de ~100 Hz) "
                                  "e a redução de ruído fica pausada. Sem afinação, a latência vai a zero. "
@@ -65,73 +275,91 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         mixPage.addAndMakeVisible (*panels.back());
         return *panels.back();
     };
-    panel ("Entrada e microfone")
-        .combo (id::micProfile).toggle (id::autoLevel, "Nível auto"_u)
-        .combo (id::gtrString).combo (id::gtrPickup)
-        .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
-        .knob (id::micAmount, "Corr. mic").knob (id::gtrAmount, "Corr. violão"_u);
-    panel ("Limpeza", id::hpfOn)
-        .combo (id::hpfSlope).toggle (id::popOn, "Anti-pop")
-        .toggle (id::humOn, "Anti-zumbido").combo (id::humFreq)
-        .knob (id::hpfFreq, "Corte graves").knob (id::popAmount, "Pop sens.").knob (id::popFreq, "Pop freq")
-        .meter (&popMeter);
-    panel ("Ruído e chiado"_u, id::dnOn)
-        .toggle (id::gateOn, "Gate").toggle (id::gateAuto, "Gate adaptativo")
-        .knob (id::dnReduction, "Redução"_u).knob (id::dnSensitivity, "Sensib.").knob (id::dnHiss, "Chiado")
-        .knob (id::gateThresh, "Gate limiar").knob (id::gateRange, "Gate atenua");
-    panel ("EQ corretivo", id::eqcOn)
+    panel ("Entrada e microfone").editable ([this] { openManual (Manual::Input); });
+    buildInputPanel (*panels.back());
+    panel ("Limpeza").editable ([this] { openManual (Manual::Cleanup); });
+    buildCleanupPanel (*panels.back());
+    panels.back()->meter (&popMeter);
+    panel ("Ruído e gate"_u).editable ([this] { openManual (Manual::Gate); });
+    buildNoisePanel (*panels.back());
+    // EQ corretivo e Tom são editados arrastando na aba EQ.
+    panel ("EQ corretivo", id::eqcOn).editable ([this] { showPage (5); })
         .knob (id::mudFreq, "Abafado Hz").knob (id::mudGain, "Abafado dB").knob (id::mudQ, "Abafado Q")
         .knob (id::nasalFreq, "Nasal Hz").knob (id::nasalGain, "Nasal dB").knob (id::nasalQ, "Nasal Q");
 
-    panel ("Compressor", id::compOn)
-        .combo (id::compStyle).toggle (id::compAutoRelease, "Relax. auto")
-        .toggle (id::compAutoMakeup, "Compens. auto")
-        .knob (id::compThresh, "Limiar").knob (id::compRatio, "Razão"_u).knob (id::compAttack, "Ataque").knob (id::compRelease, "Relax.")
-        .knob (id::compKnee, "Joelho").knob (id::compMakeup, "Ganho")
-        .meter (&compMeter);
-    panel ("De-esser", id::dsOn)
-        .toggle (id::dsListen, "Ouvir 's'")
-        .knob (id::dsFreq, "Frequência"_u).knob (id::dsThresh, "Limiar").knob (id::dsRange, "Redução"_u)
-        .meter (&dsMeter);
-    panel ("Tom", id::toneOn)
-        .knob (id::warmthGain, "Calor").knob (id::presGain, "Presença"_u).knob (id::airGain, "Ar").knob (id::presQ, "Pres. Q")
-        .knob (id::warmthFreq, "Calor Hz").knob (id::presFreq, "Pres. Hz").knob (id::airFreq, "Ar Hz");
-    panel ("Textura / rouquidão"_u, id::gritOn)
-        .knob (id::gritDrive, "Rouquidão"_u).knob (id::gritBlend, "Mistura").knob (id::gritFreq, "Faixa Hz").knob (id::gritWidth, "Largura")
-        .knob (id::gritCharacter, "Caráter"_u).knob (id::gritDynamic, "Dinâmica"_u);
+    panel ("Compressor", id::compOn).editable ([this] { openManual (Manual::Compressor); });
+    buildCompressorPanel (*panels.back());
+    panels.back()->meter (&compMeter);
+    panel ("De-esser", id::dsOn).editable ([this] { openManual (Manual::DeEsser); });
+    buildDeEsserPanel (*panels.back());
+    panels.back()->meter (&dsMeter);
+    panel ("Timbre", id::toneOn).editable ([this] { showPage (5); })
+        .knob (id::warmthGain, "Calor").knob (id::presGain, "Presença"_u).knob (id::airGain, "Brilho").knob (id::presQ, "Presença Q"_u)
+        .knob (id::warmthFreq, "Calor Hz").knob (id::presFreq, "Presença Hz"_u).knob (id::airFreq, "Brilho Hz");
+    panel ("Rouquidão"_u, id::gritOn).editable ([this] { openManual (Manual::Texture); });
+    buildTexturePanel (*panels.back());
 
-    panel ("Amp / guitarra", id::ampOn)
-        .combo (id::ampType).combo (id::ampCab)
-        .knob (id::ampDrive, "Drive").knob (id::ampTone, "Tom").knob (id::ampMid, "Médios"_u).knob (id::ampLevel, "Volume")
-        .knob (id::ampMix, "Mistura");
-    panel ("Modulação"_u, id::chOn)
-        .combo (id::chMode, true)
-        .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profund.").knob (id::chMix, "Mistura").knob (id::chWidth, "Abertura");
-    panel ("Punch e doubler")
-        .toggle (id::punchOn, "Punch").toggle (id::dblOn, "Doubler")
-        .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u).knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Abertura")
-        .knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
-    panel ("Delay", id::dlyOn)
-        .combo (id::dlyMode).toggle (id::dlySync, "Sincronizar").combo (id::dlyDiv)
-        .toggle (id::dlyPingPong, "Ping-pong")
-        .knob (id::dlyMix, "Mistura").knob (id::dlyFeedback, "Repetições"_u).knob (id::dlyTime, "Tempo ms").knob (id::dlyDuck, "Ducking")
-        .knob (id::dlyHP, "Corta grave").knob (id::dlyLP, "Corta agudo");
-    panel ("Reverb", id::rvbOn)
-        .combo (id::rvbType)
-        .knob (id::rvbMix, "Mistura").knob (id::rvbDecay, "Decaimento").knob (id::rvbPredelay, "Pré-atraso"_u).knob (id::rvbSize, "Tamanho")
-        .knob (id::rvbDamp, "Corta agudo").knob (id::rvbLowCut, "Corta grave").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
-    panel ("Saída"_u)
-        .toggle (id::limOn, "Limitador")
-        .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto")
-        .meter (&limMeter);
+    panel ("Amp", id::ampOn).editable ([this] { openManual (Manual::Amp); });
+    buildAmpPanel (*panels.back());
+    panel ("Modulação"_u, id::chOn).editable ([this] { openManual (Manual::Modulation); });
+    buildModulationPanel (*panels.back());
+    // Punch e dobra ficam em blocos separados na Mix (a dobra é espaço; o punch, corpo).
+    // Os dois abrem a mesma tela de edição.
+    panel ("Punch", id::punchOn).editable ([this] { openManual (Manual::PunchDoubler); })
+        .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u);
+    panel ("Delay", id::dlyOn).editable ([this] { openManual (Manual::Delay); });
+    buildDelayPanel (*panels.back());
+    panel ("Reverb", id::rvbOn).editable ([this] { openManual (Manual::Reverb); });
+    buildReverbPanel (*panels.back());
+    panel ("Saída"_u).editable ([this] { openManual (Manual::Output); });
+    buildOutputPanel (*panels.back());
+    panels.back()->meter (&limMeter);
     // Entra no fim da lista para não mudar os índices dos outros painéis.
-    panel ("Rider e respiração"_u)
-        .toggle (id::riderOn, "Vocal rider").toggle (id::breathOn, "De-breath")
-        .toggle (id::breathListen, "Ouvir respiração"_u, true)
-        .knob (id::riderAmount, "Intensidade").knob (id::riderRange, "Alcance").knob (id::riderSpeed, "Velocidade")
-        .knob (id::breathSens, "Resp. sens.").knob (id::breathGain, "Resp. dB")
-        .meter (&breathMeter);
+    panel ("Nivelador e respiração"_u).editable ([this] { openManual (Manual::Rider); });
+    buildRiderPanel (*panels.back());
+    panels.back()->meter (&breathMeter);
+    panel ("Dobra", id::dblOn).editable ([this] { openManual (Manual::PunchDoubler); })
+        .knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Estéreo"_u).knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
+    panels[5]->setListenToggle (id::dsListen);
+    panels[14]->setListenToggle (id::breathListen);
+
+    // Na Mix cada bloco mostra só os ajustes principais; o resto fica no "Editar" (e na aba EQ).
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider, Dobra };
+    panels[Entrada]->setSecondary ({ id::micAmount, id::gtrAmount });
+    panels[Limpeza]->setSecondary ({ id::hpfSlope, id::popAmount, id::popFreq, id::humFreq });
+    panels[Ruido]->setSecondary ({ id::dnSensitivity, id::gateAuto, id::gateThresh, id::gateRange });
+    panels[EqCorretivo]->setSecondary ({ id::mudFreq, id::mudQ, id::nasalFreq, id::nasalQ });
+    panels[Compressor]->setSecondary ({ id::compAttack, id::compRelease, id::compKnee, id::compAutoRelease, id::compAutoMakeup });
+    panels[DeEsser]->setSecondary ({ id::dsListen });
+    panels[Tom]->setSecondary ({ id::presQ, id::warmthFreq, id::presFreq, id::airFreq });
+    panels[Textura]->setSecondary ({ id::gritFreq, id::gritWidth, id::gritCharacter, id::gritDynamic });
+    panels[Amp]->setSecondary ({ id::ampMid, id::ampLevel, id::ampCab });
+    panels[Modulacao]->setSecondary ({ id::chDepth, id::chWidth });
+    panels[Dobra]->setSecondary ({ id::dblDetune, id::dblDelay });
+    panels[Delay]->setSecondary ({ id::dlyPingPong, id::dlyDuck, id::dlyHP, id::dlyLP });
+    panels[Reverb]->setSecondary ({ id::rvbPredelay, id::rvbSize, id::rvbDamp, id::rvbLowCut, id::rvbMod, id::rvbDuck });
+    panels[Rider]->setSecondary ({ id::riderRange, id::riderSpeed, id::breathSens, id::breathListen });
+    // A modulação é pouco usada na voz: fica recolhida até ser ligada ou aberta.
+    panels[Modulacao]->setCollapsible (true);
+    panels[Modulacao]->onCollapseChanged = [this] { resized(); };
+
+    // Maiúsculas escritas à mão: o toUpperCase do JUCE não converte o "ç".
+    static const char* const columnNames[] = { "1 · LIMPAR", "2 · CONTROLAR", "3 · TIMBRE", "4 · ESPAÇO", "5 · SAÍDA" };
+    for (int c = 0; c < 5; ++c)
+    {
+        auto& l = mixColumnLabels[c];
+        l.setText (juce::String::fromUTF8 (columnNames[c]), juce::dontSendNotification);
+        l.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+        l.setColour (juce::Label::textColourId, colours::dim);
+        mixPage.addAndMakeVisible (l);
+    }
+    metersTitle.setText ("MEDIDORES", juce::dontSendNotification);
+    metersTitle.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    metersTitle.setColour (juce::Label::textColourId, colours::dim);
+    mixPage.addAndMakeVisible (metersTitle);
+    for (auto* mt : { &mixIn, &mixOut, &mixComp, &mixLim }) mixPage.addAndMakeVisible (*mt);
     addAndMakeVisible (mixPage);
+    addChildComponent (manual);
 
     // ---------------- Página Afinação
     pitchPanel = std::make_unique<ModulePanel> (s, "Afinação"_u, id::pitchOn);
@@ -297,6 +525,9 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     setResizeLimits (1340, 760, 2400, 1500); // cabeçalho com 6 abas
     setSize (1420, 820);
     showPage (0);
+    // Já abre no modo certo, sem esperar o primeiro tique do timer.
+    applyModeUi ((int) proc.apvts.getRawParameterValue (id::source)->load());
+    updateDependentControls();
     startTimerHz (24);
 }
 
@@ -309,6 +540,7 @@ MilionEditor::~MilionEditor()
 void MilionEditor::showPage (int pg)
 {
     page = pg;
+    if (manual.isVisible()) manual.close();
     mixPage.setVisible (pg == 0);
     pitchPage.setVisible (pg == 1);
     refPage.setVisible (pg == 2);
@@ -335,11 +567,11 @@ void MilionEditor::applyModeUi (int mode)
     for (auto pid : { id::gtrString, id::gtrPickup, id::gtrAmount }) pe.setControlVisible (pid, guitar);
     for (auto pid : { id::popOn, id::popAmount, id::popFreq }) panels[Limpeza]->setControlVisible (pid, ! guitar);
     panels[DeEsser]->setTitle (guitar ? "Ruído de cordas"_u : "De-esser");
-    panels[Textura]->setTitle (guitar ? "Textura / saturação"_u : "Textura / rouquidão"_u);
+    panels[Textura]->setTitle (guitar ? "Saturação"_u : "Rouquidão"_u);
     panels[Entrada]->setTitle (guitar ? "Entrada e captação"_u : "Entrada e microfone");
     // De-breath é só para voz; no violão o rider nivela as dinâmicas do toque.
     for (auto pid : { id::breathOn, id::breathListen, id::breathSens, id::breathGain }) panels[Rider]->setControlVisible (pid, ! guitar);
-    panels[Rider]->setTitle (guitar ? "Nivelador (rider)" : "Rider e respiração"_u);
+    panels[Rider]->setTitle (guitar ? "Nivelador" : "Nivelador e respiração"_u);
     // O amp de guitarra não faz sentido na voz: some da tela (e o áudio também o ignora).
     panels[Amp]->setVisible (guitar);
     simplePage.setMode (mode);
@@ -349,6 +581,72 @@ void MilionEditor::applyModeUi (int mode)
     harmTab.setVisible (! guitar);
     if (guitar && (page == 1 || page == 4)) showPage (0);
     resized();
+}
+
+// Controles que não têm efeito no momento ficam apagados (continuam editáveis).
+void MilionEditor::updateDependentControls()
+{
+    auto on = [this] (const char* pid) { return proc.apvts.getRawParameterValue (pid)->load() > 0.5f; };
+    auto en = [] (ModulePanel& pnl, std::initializer_list<const char*> pids, bool b) { for (auto* pid : pids) pnl.setControlEnabled (pid, b); };
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider };
+    en (*panels[Entrada], { id::micAmount }, (int) proc.apvts.getRawParameterValue (id::micProfile)->load() != 0);
+    en (*panels[Entrada], { id::autoLevelTarget }, on (id::autoLevel));
+    en (*panels[Limpeza], { id::hpfFreq, id::hpfSlope }, on (id::hpfOn));
+    en (*panels[Limpeza], { id::popAmount, id::popFreq }, on (id::popOn));
+    en (*panels[Limpeza], { id::humFreq }, on (id::humOn));
+    en (*panels[Ruido], { id::dnReduction, id::dnSensitivity, id::dnHiss }, on (id::dnOn));
+    en (*panels[Ruido], { id::gateAuto, id::gateThresh, id::gateRange }, on (id::gateOn));
+    // Modulação recolhida na voz enquanto estiver desligada, a não ser que a pessoa a abra.
+    if (! panels[Modulacao]->wasToggledByUser())
+        panels[Modulacao]->setCollapsed (shownMode == 0 && ! on (id::chOn));
+    en (*panels[Delay], { id::dlyTime }, ! on (id::dlySync)); // sincronizado, vale a divisão
+    en (*panels[Delay], { id::dlyDiv }, on (id::dlySync));
+    en (*panels[Saida], { id::limCeiling }, on (id::limOn));
+    en (*panels[Rider], { id::riderAmount, id::riderRange, id::riderSpeed }, on (id::riderOn));
+    en (*panels[Rider], { id::breathSens, id::breathGain, id::breathListen }, on (id::breathOn));
+}
+
+// As macros da aba Simples agem por cima dos botões sem mexer neles: na aba Mix, um arco verde
+// mostra o valor que realmente toca. Mesma conta do processador (dsp::Macros).
+void MilionEditor::updateMacroGhosts()
+{
+    auto p = [this] (const char* pid) { return proc.apvts.getRawParameterValue (pid)->load(); };
+    auto on = [&] (const char* pid) { return p (pid) > 0.5f; };
+    const auto mc = milion::dsp::Macros::fromPercent (p (id::macroPresence), p (id::macroRasp), p (id::macroSpace),
+                                                      p (id::macroBright), p (id::macroControl));
+    using Opt = std::optional<double>;
+    auto when = [] (bool active, double v) { return active ? Opt (v) : Opt(); };
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider };
+    panels[EqCorretivo]->setGhost (id::mudGain, when (mc.presence > 0.f, mc.mudGainDb (p (id::mudGain))));
+    panels[Tom]->setGhost (id::presGain, when (mc.presence != 0.f, mc.presGainDb (on (id::toneOn) ? p (id::presGain) : 0.f)));
+    panels[Tom]->setGhost (id::airGain, when (mc.bright != 0.f, mc.airGainDb (on (id::toneOn) ? p (id::airGain) : 0.f)));
+    panels[DeEsser]->setGhost (id::dsThresh, when (mc.bright > 0.f, mc.dsThreshDb (p (id::dsThresh))));
+    const auto g = mc.grit (on (id::gritOn), p (id::gritDrive) / 100.f, p (id::gritBlend) / 100.f);
+    panels[Textura]->setGhost (id::gritDrive, when (mc.rasp > 0.f, 100.0 * g.drive01));
+    panels[Textura]->setGhost (id::gritBlend, when (mc.rasp > 0.f, 100.0 * g.blend01));
+    const auto c = mc.comp (on (id::compOn), p (id::compThresh), p (id::compRatio));
+    panels[Compressor]->setGhost (id::compThresh, when (mc.control > 0.f, c.threshDb));
+    panels[Compressor]->setGhost (id::compRatio, when (mc.control > 0.f, c.ratio));
+    const auto rv = mc.reverb (on (id::rvbOn), p (id::rvbMix) / 100.f, p (id::rvbDecay));
+    panels[Reverb]->setGhost (id::rvbMix, when (mc.space > 0.f, 100.0 * rv.mix01));
+    panels[Reverb]->setGhost (id::rvbDecay, when (mc.space > 0.f, rv.decayS));
+    panels[Reverb]->setGhost (id::rvbDuck, when (mc.space > 0.f, 100.0 * mc.reverbDuck01 (p (id::rvbDuck) / 100.f)));
+    panels[Delay]->setGhost (id::dlyMix, when (mc.space > 0.f && on (id::dlyOn), 100.0 * mc.delayMix01 (p (id::dlyMix) / 100.f)));
+}
+
+// Bandas do EQ visual com o nome do que fazem ("2 · Sino 250 Hz") e a cor do ponto no gráfico.
+void MilionEditor::updateEqBandTitles()
+{
+    const auto types = milion::veqTypeNames();
+    for (int b = 0; b < kVeqBands && b < (int) eqBandPanels.size(); ++b)
+    {
+        const int t = (int) proc.apvts.getRawParameterValue (veqId (b, VeqField::Type))->load();
+        const float hz = proc.apvts.getRawParameterValue (veqId (b, VeqField::Freq))->load();
+        const auto f = hz >= 1000.f ? juce::String (hz / 1000.f, hz >= 10000.f ? 0 : 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz";
+        auto& pnl = *eqBandPanels[(size_t) b];
+        pnl.setTitle (juce::String (b + 1) + " · "_u + types[juce::jlimit (0, types.size() - 1, t)] + " " + f);
+        pnl.setAccent (eqBandColour (b));
+    }
 }
 
 void MilionEditor::setSource (int sIdx)
@@ -369,28 +667,35 @@ void MilionEditor::paint (juce::Graphics& g)
     g.setColour (colours::dim);
     g.setFont (juce::FontOptions (11.f));
     g.drawText ("voz, violão e guitarra"_u, 20, 42, 150, 14, juce::Justification::centredLeft);
+    // Separadores entre os grupos de abas.
+    g.setColour (colours::panelEdge);
+    for (int x : tabSepX)
+        if (x >= 0) g.fillRect (x, 18, 1, 24);
 }
 
 void MilionEditor::resized()
 {
     auto r = getLocalBounds();
     auto head = r.removeFromTop (60).reduced (12, 14);
-    head.removeFromLeft (140);
-    prevButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (4);
-    presetButton.setBounds (head.removeFromLeft (150)); head.removeFromLeft (4);
-    nextButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (6);
-    saveButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (18);
-    voiceButton.setBounds (head.removeFromLeft (64));
+    // Esquerda: o que define o som (modo e preset). Centro: as abas. Direita: os assistentes e os medidores.
+    head.removeFromLeft (130);
+    voiceButton.setBounds (head.removeFromLeft (58));
     guitarButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (14);
-    analyseButton.setBounds (head.removeFromLeft (100)); head.removeFromLeft (4);
-    undoAnalysisButton.setBounds (head.removeFromLeft (76)); head.removeFromLeft (8);
-    simpleTab.setBounds (head.removeFromLeft (66));
-    mixTab.setBounds (head.removeFromLeft (62));
-    eqTab.setBounds (head.removeFromLeft (50));
-    if (pitchTab.isVisible()) pitchTab.setBounds (head.removeFromLeft (82));
+    prevButton.setBounds (head.removeFromLeft (26)); head.removeFromLeft (2);
+    presetButton.setBounds (head.removeFromLeft (140)); head.removeFromLeft (2);
+    nextButton.setBounds (head.removeFromLeft (26)); head.removeFromLeft (4);
+    saveButton.setBounds (head.removeFromLeft (62)); head.removeFromLeft (16);
+    simpleTab.setBounds (head.removeFromLeft (64));
+    mixTab.setBounds (head.removeFromLeft (46));
+    eqTab.setBounds (head.removeFromLeft (40));
+    tabSepX[0] = head.getX() + 6; head.removeFromLeft (12);
+    tabSepX[1] = -1;
+    if (pitchTab.isVisible()) pitchTab.setBounds (head.removeFromLeft (78));
     if (harmTab.isVisible()) harmTab.setBounds (head.removeFromLeft (88));
-    refTab.setBounds (head.removeFromLeft (92));
-    head.removeFromLeft (14);
+    if (pitchTab.isVisible() || harmTab.isVisible()) { tabSepX[1] = head.getX() + 6; head.removeFromLeft (12); }
+    refTab.setBounds (head.removeFromLeft (90)); head.removeFromLeft (6);
+    analyseButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (4);
+    undoAnalysisButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (10);
     auto meters = head;
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
     outMeter.setBounds (meters.reduced (0, 2));
@@ -398,11 +703,13 @@ void MilionEditor::resized()
     {
         auto bar = r.removeFromBottom (26).reduced (14, 2);
         lowLatencyButton.setBounds (bar.removeFromRight (130).reduced (0, 1));
+        statusInfo.setBounds (bar.removeFromRight (480).withTrimmedRight (8));
         status.setBounds (bar.withTrimmedRight (8));
     }
 
     auto body = r.reduced (8, 2);
     mixPage.setBounds (body);
+    manual.setBounds (body);
     pitchPage.setBounds (body);
     refPage.setBounds (body);
     eqPage.setBounds (body);
@@ -446,21 +753,7 @@ void MilionEditor::resized()
         matchGraph.setBounds (rb.reduced (6));
     }
 
-    // Grade de 5 colunas x 3 linhas.
-    auto mb = mixPage.getLocalBounds();
-    const int cw = mb.getWidth() / 5, rh = mb.getHeight() / 3;
-    struct Cell { int col, row, span; };
-    static const Cell cells[] = { { 0, 0, 1 }, { 1, 0, 1 }, { 2, 0, 1 }, { 3, 0, 1 }, { 4, 0, 1 },   // Entrada, Limpeza, Ruído, EQ, Compressor
-                                  { 0, 1, 1 }, { 1, 1, 1 }, { 2, 1, 1 }, { 3, 1, 1 }, { 4, 1, 1 },   // De-esser, Tom, Textura, Amp, Chorus
-                                  { 0, 2, 1 }, { 1, 2, 1 }, { 2, 2, 1 }, { 4, 2, 1 },                // Punch/doubler, Delay, Reverb, Saída
-                                  { 3, 2, 1 } };                                                     // Rider e respiração
-    for (size_t i = 0; i < panels.size() && i < std::size (cells); ++i)
-        panels[i]->setBounds (cells[i].col * cw, cells[i].row * rh, cw * cells[i].span, rh);
-    if (! panels[8]->isVisible()) // sem o Amp (modo Voz): o Rider sobe para o lugar dele e o Reverb ocupa duas colunas
-    {
-        panels[14]->setBounds (3 * cw, 1 * rh, cw, rh);
-        panels[12]->setBounds (2 * cw, 2 * rh, cw * 2, rh);
-    }
+    layoutMix();
 
     auto pb = pitchPage.getLocalBounds();
     auto side = pb.removeFromLeft (340);
@@ -503,9 +796,65 @@ void MilionEditor::updateEditHistoryButtons()
     redoEditButton.setEnabled (pitchEditor.canRedo());
 }
 
+// Mix em 5 colunas na ordem do sinal: limpar, controlar, timbre, espaço e saída.
+// Em cada coluna os blocos empilham pela altura que pedem; sobra ou falta é dividida entre eles.
+void MilionEditor::layoutMix()
+{
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider, Dobra };
+    static const std::vector<int> columns[5] = { { Entrada, Limpeza, Ruido, EqCorretivo },
+                                                 { Rider, Compressor, DeEsser },
+                                                 { Amp, Tom, Textura, Punch },
+                                                 { Dobra, Modulacao, Delay, Reverb },
+                                                 { Saida } };
+        auto mb = mixPage.getLocalBounds();
+        int x = mb.getX();
+    for (int c = 0; c < 5; ++c)
+    {
+        const int w = c == 4 ? mb.getRight() - x : mb.getWidth() / 5;
+        auto col = juce::Rectangle<int> (x, mb.getY(), w, mb.getHeight());
+        x += w;
+        mixColumnLabels[c].setBounds (col.removeFromTop (20).withTrimmedLeft (10));
+
+        std::vector<ModulePanel*> shown;
+        for (int i : columns[c]) if (i < (int) panels.size() && panels[(size_t) i]->isVisible()) shown.push_back (panels[(size_t) i].get());
+        if (c == 4)
+        {
+            // Saída no topo e os medidores logo abaixo.
+            auto* out = shown.empty() ? nullptr : shown.front();
+            if (out != nullptr) out->setBounds (col.removeFromTop (std::min (col.getHeight() / 2, out->preferredHeight (w) + 40)));
+            col.removeFromTop (10);
+            metersTitle.setBounds (col.removeFromTop (20).withTrimmedLeft (10));
+            auto mr = col.reduced (14, 4);
+            for (auto* mt : { &mixIn, &mixOut, &mixComp, &mixLim })
+            {
+                mt->setBounds (mr.removeFromTop (16));
+                mr.removeFromTop (10);
+            }
+            continue;
+        }
+        std::vector<int> hs;
+        int sum = 0, flexible = 0;
+        for (auto* pnl : shown) { hs.push_back (pnl->preferredHeight (w)); sum += hs.back(); if (! pnl->isCollapsed()) flexible += hs.back(); }
+        const int extra = col.getHeight() - sum;
+        int y = col.getY();
+        for (size_t i = 0; i < shown.size(); ++i)
+        {
+            int h = hs[i];
+            if (! shown[i]->isCollapsed() && flexible > 0) h += extra * hs[i] / flexible;
+            if (i + 1 == shown.size()) h = col.getBottom() - y;
+            shown[i]->setBounds (col.getX(), y, w, std::max (36, h));
+            y += h;
+        }
+    }
+}
+
 void MilionEditor::timerCallback()
 {
     auto& m = proc.meters;
+    mixIn.setValue (m.inDb.load());
+    mixOut.setValue (m.outDb.load());
+    mixComp.setValue (m.compGr.load());
+    mixLim.setValue (m.limGr.load());
     inMeter.setValue (m.inDb.load());
     outMeter.setValue (m.outDb.load());
     compMeter.setValue (m.compGr.load());
@@ -516,9 +865,12 @@ void MilionEditor::timerCallback()
 
     const int src = (int) proc.apvts.getRawParameterValue (id::source)->load();
     applyModeUi (src);
+    updateDependentControls();
+    if (page == 0) updateMacroGhosts();
+    if (page == 5) updateEqBandTitles();
     voiceButton.setToggleState (src == 0, juce::dontSendNotification);
     guitarButton.setToggleState (src == 1, juce::dontSendNotification);
-    presetButton.setButtonText (proc.currentPresetName + "   v");
+    presetButton.setButtonText (proc.currentPresetName + "  ▾"_u);
     if (analyzerBox.getSelectedItemIndex() != eqGraph.analyzerMode())
         analyzerBox.setSelectedItemIndex (eqGraph.analyzerMode(), juce::dontSendNotification);
 
@@ -588,16 +940,32 @@ void MilionEditor::timerCallback()
     const bool low = proc.isLowLatency();
     lowLatencyButton.setToggleState (low, juce::dontSendNotification);
     const double latMs = 1000.0 * proc.currentLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
-    juce::String st = analysisSummary.isNotEmpty() ? analysisSummary
-                                                  : juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u);
-    st << "     |     Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB"
-       << "   Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB"
-       << "   Latência "_u << juce::roundToInt (latMs) << " ms";
-    if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
-        st << " (redução de ruído pausada)"_u;
-    if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
-        st << "   Rider " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB";
+    const bool listenS = proc.apvts.getRawParameterValue (id::dsListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::dsOn)->load() > 0.5f;
+    const bool listenB = proc.apvts.getRawParameterValue (id::breathListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::breathOn)->load() > 0.5f && src == 0;
+    // Esquerda: a mensagem do momento (some depois de ~12 s). Direita: números fixos.
+    const auto now = juce::Time::getMillisecondCounter();
+    if (analysisSummary != lastSummary) { lastSummary = analysisSummary; summaryTime = now; }
+    const bool busy = proc.assistant.isCapturing() || proc.assistant.isAnalysing() || proc.isCapturingOwn();
+    const bool fresh = analysisSummary.isNotEmpty() && (busy || now - summaryTime < 12000);
+    juce::String st = listenS ? juce::String (src == 1 ? "Ouvindo só o ruído das cordas: desligue \"Ouvir 's'\" para voltar ao som normal."_u
+                                                       : "Ouvindo só o 's': desligue \"Ouvir 's'\" para voltar ao som normal."_u)
+                    : listenB ? juce::String ("Ouvindo só as respirações: desligue \"Ouvir respiração\" para voltar ao som normal."_u)
+                    : fresh ? analysisSummary
+                    : analysisSummary.isEmpty() ? juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u)
+                                                : juce::String();
+    status.setColour (juce::Label::textColourId, listenS || listenB ? colours::amber : colours::dim);
     status.setText (st, juce::dontSendNotification);
+    status.setTooltip (analysisSummary);
+
+    juce::String info;
+    if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
+        info << "Nivelador " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB     ";
+    info << "Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB     "
+         << "Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB     "
+         << "Latência "_u << juce::roundToInt (latMs) << " ms";
+    if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
+        info << " (redução de ruído pausada)"_u;
+    statusInfo.setText (info, juce::dontSendNotification);
 }
 
 // Presets do modo atual (Voz ou Violão).

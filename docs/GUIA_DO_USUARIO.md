@@ -22,12 +22,16 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 
 | Controle | O que faz |
 |---|---|
-| **< Preset >** | Escolhe um preset. O menu mostra só os presets do modo atual (voz ou violão). As setas andam entre eles. |
+O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas, à direita o Analisar e os medidores.
+
+| Controle | O que faz |
+|---|---|
+| **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra as abas Afinação e Harmonias somem, aparece o bloco **Amp**, o De-esser vira **Ruído de cordas**, a Rouquidão vira **Saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
+| **◀ Preset ▾ ▶** | Escolhe um preset. O menu mostra só os presets do modo atual. As setas andam entre eles. |
 | **Salvar** | Salva o som atual como preset seu (fica em `Milion/Presets`, dentro da pasta Música do seu usuário; no Mac, `~/Music/Milion/Presets`). |
-| **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra as abas Afinação e Harmonias somem, aparece o bloco **Amp / guitarra**, o De-esser vira **Ruído de cordas**, a Textura vira **Textura / saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
+| **Simples · Mix · EQ \| Afinação · Harmonias \| Referência** | As abas: o modo simples (cinco botões), os blocos de efeito, o EQ visual, a afinação, as harmonias e a referência. A aba ativa fica sublinhada. |
 | **Analisar** | Ouve 10 s do que está tocando **na faixa onde o Milion está** e ajusta a cadeia para essa gravação. |
-| **Desfazer** | Volta só os controles que o Analisar mudou. |
-| **Simples / Mix / EQ / Afinação / Harmonias / Referência** | Alternam entre o modo simples (cinco botões), a tela de efeitos, o EQ visual, a afinação, as harmonias e a referência. |
+| **Desfazer ajuste** | Volta só os controles que o Analisar mudou. |
 | **IN / OUT** | Medidores de entrada e saída. |
 | **Baixa latência** (barra de baixo, à direita) | Para **gravar ouvindo o efeito**. Ver abaixo. |
 
@@ -40,8 +44,8 @@ Ligue **Baixa latência** no canto direito da barra de baixo antes de gravar:
 | | Latência a 44,1 kHz |
 |---|---|
 | Normal | ~72 ms |
-| Baixa latência, com Afinação ligada | ~32 ms |
-| Baixa latência, com Afinação desligada | **0 ms** |
+| Baixa latência, com Afinação ou Harmonias ligadas | ~32 ms |
+| Baixa latência, sem Afinação nem Harmonias | **0 ms** |
 
 O que muda enquanto ela está ligada:
 
@@ -56,7 +60,7 @@ Depois de gravar, desligue para mixar com a qualidade máxima. A latência atual
 1. **Escolha o modo** (Voz ou Violão/Guitarra) e, em *Entrada e microfone*, o seu microfone. No violão, escolha também Aço/Nylon e Microfonado/Plugado.
 2. **Escolha um preset** próximo do estilo da música.
 3. **Dê play num trecho com som e clique em Analisar.** Ele ajusta o corte de graves, os cortes de ressonância, o de-esser, o compressor, a limpeza de ruído e, se tiver certeza, o tom da afinação. O resumo aparece na barra de baixo.
-4. **Ajuste por ouvido.** O jeito mais rápido é a aba **Simples**: cinco botões grandes que mexem em tudo de uma vez. Na aba Mix, os controles mais úteis são *Presença* e *Ar* (Tom), *Rouquidão* (Textura), *Mistura* do reverb e do delay.
+4. **Ajuste por ouvido.** O jeito mais rápido é a aba **Simples**: cinco botões grandes que mexem em tudo de uma vez. Na aba Mix, os controles mais úteis são *Presença* e *Brilho* (Timbre), *Intensidade* (Rouquidão), *Mistura* do reverb e do delay.
 5. **Compare** desligando o plugin pelo botão de energia da DAW.
 
 ## Aba Simples (modo "um botão")
@@ -65,58 +69,66 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 
 | Botão | Para a esquerda | Para a direita | O que ele mexe |
 |---|---|---|---|
-| **Presença** | voz recuada | voz à frente | Presença do Tom (±9 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
-| **Rouquidão** (no violão, **Saturação**) | (zero = como está) | mais rouca / com pegada | Liga a Textura e aumenta Rouquidão e Mistura. |
+| **Presença** | voz recuada | voz à frente | Presença do Timbre (±9 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
+| **Rouquidão** (no violão, **Saturação**) | (zero = como está) | mais rouca / com pegada | Liga a Rouquidão e aumenta a Intensidade e a Mistura. |
 | **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento e diminui o ducking (o reverb não some enquanto você canta); aumenta o Delay se ele estiver ligado. |
-| **Brilho** | mais escuro | mais ar e brilho | Agudos a partir de 4,5 kHz (±8 dB) e um pouco do Ar do Tom. Para a direita o de-esser trabalha mais, para o "s" não estourar. |
-| **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. Se o preset usa o vocal rider, sobe a intensidade do rider e mexe pouco no compressor, para a voz não bombear. |
+| **Brilho** | mais escuro | mais ar e brilho | Agudos a partir de 4,5 kHz (±8 dB) e um pouco do Brilho do Timbre. Para a direita o de-esser trabalha mais, para o "s" não estourar. |
+| **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. Se o preset usa o Nivelador, sobe a intensidade dele e mexe pouco no compressor, para a voz não bombear. |
 
 **Zerar macros** volta os cinco para o zero. Trocar de preset também zera. As macros ficam salvas no projeto e no preset do usuário, e cada modo (Voz e Violão/Guitarra) guarda as suas. Dá para automatizar na DAW (aparecem como "Macro: …").
+
+Cada botão diz em quais blocos mexe ("mexe em: ..."). Na aba Mix, um **arco verde** nos botões afetados mostra o valor que realmente está tocando com a macro.
 
 ## Os blocos da aba Mix
 
 O som passa pelos blocos nesta ordem:
 
 ```
-Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias → EQ corretivo → De-breath → Vocal rider → Compressor → De-esser
-        → Amp → Tom → EQ visual → Textura → Punch → Modulação → Doubler → Delay + Reverb → Saída
+Entrada → Limpeza → Ruído e gate → Microfone/Violão → Afinação + Harmonias → EQ corretivo → Respiração → Nivelador → Compressor → De-esser
+        → Amp → Timbre → EQ visual → Rouquidão → Punch → Modulação → Dobra → Delay + Reverb → Saída
 ```
+
+A tela segue essa ordem em 5 colunas: **1 · Limpar** (Entrada, Limpeza, Ruído e gate, EQ corretivo), **2 · Controlar** (Nivelador, Compressor, De-esser), **3 · Timbre** (Amp, Timbre, Rouquidão, Punch), **4 · Espaço** (Dobra, Modulação, Delay, Reverb) e **5 · Saída** (Saída e medidores de entrada, saída, compressor e limitador).
+
+Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, frequências do EQ, tamanho do reverb etc.) ficam no **Editar** do bloco. A Modulação fica recolhida na voz enquanto estiver desligada: clique no título para abrir.
 
 | Bloco | Para que serve |
 |---|---|
 | **Entrada e microfone** | Ganho, nível automático (iguala o volume de gravações diferentes) e correção do seu microfone ou violão. |
-| **Limpeza** | Corte de graves (ronco, vento), anti-pop ("p" e "b" estourados) e anti-zumbido de 60 Hz. |
-| **Ruído e chiado** | Redução de ruído que aprende o chiado de fundo sozinha, e gate para as pausas. |
+| **Limpeza** | Corta graves (ronco, vento), anti-pop ("p" e "b" estourados) e anti-zumbido de 60 Hz. |
+| **Ruído e gate** | Redutor de ruído que aprende o chiado de fundo sozinha, e gate para as pausas. |
 | **EQ corretivo** | Tira o som abafado (~250 Hz) e o nasal (~1 kHz). |
-| **Rider e respiração** | *Vocal rider*: sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *De-breath*: acha as respirações entre as frases e abaixa (ou realça, com Resp. dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão/Guitarra sobra só o rider (*Nivelador*). |
+| **Nivelador e respiração** | *Nivelador* (vocal rider): sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *Abaixar respiração* (de-breath): acha as respirações entre as frases e abaixa (ou realça, com Respiração dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão/Guitarra sobra só o *Nivelador*. |
 | **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador. O medidor GR mostra quanto está reduzindo. |
 | **De-esser** | Abaixa só os "S" estridentes (sibilância). "Ouvir 's'" ajuda a achar a frequência certa. |
-| **Tom** | Calor (corpo), Presença (voz à frente) e Ar (brilho). |
-| **Textura / rouquidão** | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
-| **Amp / guitarra** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
+| **Timbre** | Calor (corpo), Presença (voz à frente) e Brilho (ar nos agudos). |
+| **Rouquidão** (Saturação no violão) | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
+| **Amp** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
-| **Punch e doubler** | Punch = compressão paralela (mais firmeza). Doubler = voz dobrada e mais larga. |
+| **Punch** | Compressão paralela: mais firmeza sem perder a naturalidade. |
+| **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no Editar. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
-| **Saída** | Volume final, mistura geral, largura estéreo e limitador. |
+| **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e limitador. |
 
 ### Edição manual (gráficos)
 
-Todos os blocos da página Mix, menos o EQ corretivo e o Tom (esses dois se editam arrastando os pontos na [aba EQ](#aba-eq)), têm o botão **Editar** no cabeçalho, que abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
+Todos os blocos da página Mix têm o botão **Editar** no cabeçalho. No EQ corretivo e no Timbre ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
 - **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
 - **Limpeza**: o filtro de graves (arraste o corte), a faixa vigiada pelo anti-pop (frequência e sensibilidade) e os entalhes do anti-zumbido.
 - **Compressor**: curva de entrada x saída (arraste o limiar, a razão na ponta direita e o joelho na base) e o desenho do ataque e do relaxamento. O ponto verde é o seu som ao vivo. A curva mostra o que o estilo realmente usa: no Bus a razão para em 4:1, no Óptico o joelho é de pelo menos 10 dB, no Limitador razão e ataque são fixos. A linha tracejada é o que os botões pedem.
-- **Ruído e chiado** (gate): curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
+- **Ruído e gate**: curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
 - **De-esser**: arraste o ponto principal para escolher a frequência (horizontal) e o limiar (vertical); o segundo ponto define a redução máxima. A curva verde mostra quanto ele está abaixando agora.
 - **Delay**: cada barra é uma repetição. Arraste a primeira para mudar o tempo (com "Sincronizar" ligado ela pula entre as divisões da música) e a mistura; a segunda define quanto cada repetição cai. Embaixo ficam os cortes de grave e de agudo das repetições (Fita e Analógico limitam o agudo).
 - **Reverb**: a cauda no tempo. O primeiro ponto muda o pré-atraso e a mistura; o do meio da queda muda o decaimento. Embaixo, os cortes de grave e de agudo da cauda.
 - **Modulação**: a onda do LFO. Arraste o pico para mudar a velocidade (horizontal) e a profundidade (vertical); a barra à direita é a mistura. A linha verde é o lado direito.
-- **Amp / guitarra**: à esquerda a curva de saturação do tipo escolhido (arraste para cima = mais drive); à direita o timbre com tom, médios e gabinete (arraste os pontos em 5 kHz e 750 Hz).
-- **Textura**: a faixa onde ela age (arraste o pico para frequência e mistura, o ponto lateral para a largura) e a curva de saturação (rouquidão).
-- **Punch e doubler**: a curva da compressão paralela (pressão = limiar, ponto de baixo = mistura) e onde as vozes dobradas ficam no estéreo (abertura x atraso), com a barra da dobra.
-- **Saída**: volume e teto do limitador na curva de entrada x saída, abertura estéreo (de mono até mais largo) e mix geral.
+- **Amp** (só no Violão/Guitarra): à esquerda a curva de saturação do tipo escolhido (arraste para cima = mais drive); à direita o timbre com agudos, médios e gabinete (arraste os pontos em 5 kHz e 750 Hz).
+- **Rouquidão**: a faixa onde ela age (arraste o pico para frequência e mistura, o ponto lateral para a largura) e a curva de saturação (rouquidão).
+- **Punch** e **Dobra** (mesma tela): a curva da compressão paralela (pressão = limiar, ponto de baixo = mistura) e onde as vozes dobradas ficam no estéreo (estéreo x atraso), com a barra da dobra.
+- **Saída**: volume e teto do limitador na curva de entrada x saída, abertura estéreo (de mono até mais largo) e Processado.
+- **Nivelador e respiração**: quanto o nivelador sobe as frases baixas e desce as altas (o ponto muda a intensidade e o alcance de uma vez), a velocidade, e o volume e a sensibilidade do Abaixar respiração.
 
 ## Aba EQ
 
@@ -125,7 +137,7 @@ Todos os blocos da página Mix, menos o EQ corretivo e o Tom (esses dois se edit
 Um equalizador que você ajusta **arrastando os pontos** sobre o espectro do som ao vivo, como nos EQs de estúdio.
 
 - **Pontos redondos (1 a 6):** as bandas livres do EQ visual. Cada uma pode ser **Sino**, **Prateleira grave/aguda**, **Corta graves/agudos** ou **Notch**. Com ganho 0 elas não mudam nada no som.
-- **Pontos quadrados:** os EQs que os blocos da aba Mix já usam (**HP** = corte de graves, **A** = Abafado, **N** = Nasal, **C** = Calor, **P** = Presença, **Ar**). Arrastar aqui é o mesmo que girar os botões de lá, e o contrário também.
+- **Pontos quadrados:** os EQs que os blocos da aba Mix já usam (**HP** = corte de graves, **A** = Abafado, **N** = Nasal, **C** = Calor, **P** = Presença, **B** = Brilho). Arrastar aqui é o mesmo que girar os botões de lá, e o contrário também.
 - **Linha amarela:** a soma de todos esses EQs, ou seja, o que o seu som recebe. Ao passar o mouse num ponto, a área colorida mostra só aquela banda.
 - **Espectro:** laranja é o som **depois** do EQ visual; a linha clara é o som **antes** dele. Escolha em **Analisador** (Desligado, Depois do EQ, Antes e depois). Ele só trabalha com a aba aberta.
 
@@ -137,7 +149,7 @@ Como mexer:
 - **Botão direito** no ponto: tipo da banda, ligar/desligar, zerar.
 - Os botões embaixo do gráfico mostram os mesmos valores. **Zerar bandas** volta as 6 bandas livres ao começo, sem mexer nos blocos da aba Mix.
 
-O EQ visual fica depois do EQ de tom e antes da Textura na cadeia. As mudanças são suavizadas, então dá para arrastar com o som tocando sem estalos.
+O EQ visual fica depois do Timbre e antes da Rouquidão na cadeia. As mudanças são suavizadas, então dá para arrastar com o som tocando sem estalos.
 
 ## Aba Afinação
 
@@ -184,7 +196,7 @@ Para deixar a sua faixa com a sonoridade de outra gravação (uma voz ou violão
 1. Clique em **Carregar referência…** e escolha o arquivo (WAV, AIFF, MP3, M4A, FLAC). O Milion analisa até 3 minutos: equilíbrio tonal, dinâmica, ambiente, largura e sibilância.
 2. Clique em **Igualar minha faixa** e dê play num trecho com som. Ele ouve 20 s da sua faixa **já processada** pela cadeia.
 3. Ele cria o **EQ de referência** (27 faixas) e ajusta compressor, reverb, largura e de-esser. O gráfico mostra a referência (laranja), a sua faixa (verde tracejado) e o EQ aplicado.
-4. Use **Intensidade** para dosar e **Desfazer** (no topo) para voltar.
+4. Use **Intensidade** para dosar e **Desfazer ajuste** (no topo) para voltar.
 
 Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com violão) e, de preferência, só a voz/violão isolados. A referência aproxima brilho, corpo, compressão e espaço; o timbre e o jeito de cantar continuam sendo os seus.
 
@@ -193,7 +205,7 @@ Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com 
 - **Voz:** Rouco Presente (série pensada para voz rouca com presença), MPB, Intimista, R&B, Soul (incluindo *Soul Carioca, estilo Os Garotin*), Bossa Nova, Samba e Pagode, Sertanejo, Gospel, Pop, Rock, Rap e Trap, Lo-fi, Efeitos (Shimmer, Eco de Fita, Delay Reverso, Voz Anos 80), Harmonias (Coro em 3ª e 5ª, Gospel em Bloco, Oitava Abaixo), Fala e Microfones.
 - **Violão/Guitarra:** Aço, Nylon, Estilos e **Som de guitarra** (Acústico de Palco, Violão Elétrico, Limpa Jazz/Soul, Funk, Indie com Chorus, Dream Pop, Crunch Blues, Rock Clássico, Distorção Pesada, Fuzz, Funk com Phaser, Surf com Mola, Flanger Jato, Solo com Delay).
 
-Os presets de voz já ligam o **vocal rider** e o **de-breath** na medida do estilo: quase nada na bossa e no samba de roda, mais forte no pop, sertanejo, R&B e fala. Alguns também usam bandas do **EQ visual** (Lo-fi, Soul Carioca, Rap Seco, Vocal de Fundo, Aço Dedilhado, Violão Lo-fi). As **harmonias** só vêm ligadas nos presets da categoria Harmonias.
+Os presets de voz já ligam o **Nivelador** e o **Abaixar respiração** na medida do estilo: quase nada na bossa e no samba de roda, mais forte no pop, sertanejo, R&B e fala. Alguns também usam bandas do **EQ visual** (Lo-fi, Soul Carioca, Rap Seco, Vocal de Fundo, Aço Dedilhado, Violão Lo-fi). As **harmonias** só vêm ligadas nos presets da categoria Harmonias.
 
 Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do caráter do preset.
 
@@ -217,4 +229,4 @@ Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do 
 
 **O vocal rider deixou a voz baixa demais ou "bombando".** Diminua a Intensidade ou o Alcance, ou aumente a Velocidade (valores maiores seguem frases inteiras em vez de cada sílaba). Ele trabalha em volta do nível médio do seu canto, então o compressor depois dele precisa de menos redução.
 
-**O de-breath está cortando pedaços de palavras.** Abaixe a Resp. sens. e use "Ouvir respiração" para conferir o que ele pega. Sílabas sopradas e muito baixinhas podem parecer respiração.
+**O de-breath está cortando pedaços de palavras.** Abaixe a Sensibilidade (bloco Nivelador e respiração) e use "Ouvir respiração" para conferir o que ele pega. Sílabas sopradas e muito baixinhas podem parecer respiração.

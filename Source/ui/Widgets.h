@@ -1,4 +1,7 @@
 #pragma once
+#include <optional>
+#include <set>
+#include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../Text.h"
@@ -198,6 +201,7 @@ public:
         slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
         slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
         slider.setColour (juce::Slider::textBoxTextColourId, colours::amber);
+        slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         addAndMakeVisible (slider);
         name.setText (label, juce::dontSendNotification);
         name.setJustificationType (juce::Justification::centred);
@@ -216,9 +220,35 @@ public:
         name.setBounds (r.removeFromTop (14));
         slider.setBounds (r);
     }
+    // Valor que realmente toca quando uma macro da aba Simples age por cima do botão.
+    // Aparece como um arco fino, do valor do botão até o valor efetivo.
+    void setGhost (std::optional<double> v)
+    {
+        if (v.has_value() && std::abs (*v - slider.getValue()) < 1.0e-3 * (slider.getMaximum() - slider.getMinimum())) v.reset();
+        if (v == ghost) return;
+        ghost = v;
+        repaint();
+    }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (! ghost.has_value()) return;
+        const auto rp = slider.getRotaryParameters();
+        auto b = slider.getBounds().toFloat();
+        b.removeFromBottom ((float) slider.getTextBoxHeight());
+        b = b.reduced (4);
+        const float r = std::min (b.getWidth(), b.getHeight()) * 0.5f + 1.f;
+        const auto c = b.getCentre();
+        auto angleOf = [&] (double v) { return rp.startAngleRadians + (float) slider.valueToProportionOfLength (v) * (rp.endAngleRadians - rp.startAngleRadians); };
+        const float a = angleOf (slider.getValue()), e = angleOf (juce::jlimit (slider.getMinimum(), slider.getMaximum(), *ghost));
+        juce::Path arc;
+        arc.addCentredArc (c.x, c.y, r, r, 0, std::min (a, e), std::max (a, e), true);
+        g.setColour (colours::ok);
+        g.strokePath (arc, juce::PathStrokeType (2.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
     juce::Slider slider;
 
 private:
+    std::optional<double> ghost;
     juce::Label name;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
 };
@@ -232,8 +262,53 @@ public:
         setTooltip (help::param (pid));
         att = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, pid, *this);
     }
+    // Modos de escuta ("Ouvir 's'", "Ouvir respiração") silenciam o resto da mixagem: ligados, ficam destacados.
+    void setListenStyle (bool b)
+    {
+        listen = b;
+        normalText = findColour (juce::ToggleButton::textColourId);
+        onStateChange = [this]
+        {
+            const auto c = listen && getToggleState() ? colours::amber : normalText;
+            if (findColour (juce::ToggleButton::textColourId) != c) setColour (juce::ToggleButton::textColourId, c);
+        };
+        onStateChange();
+    }
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const bool alert = listen && getToggleState();
+        juce::ToggleButton::paintButton (g, highlighted, down);
+        if (alert)
+        {
+            g.setColour (colours::amber.withAlpha (0.8f));
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.f, 1.2f);
+        }
+    }
 private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
+    bool listen = false;
+    juce::Colour normalText;
+};
+
+// Aba do cabeçalho: texto com sublinhado na aba aberta (não parece um botão de ação).
+class TabButton : public juce::TextButton
+{
+public:
+    using juce::TextButton::TextButton;
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        auto r = getLocalBounds().toFloat();
+        const bool on = getToggleState();
+        if (highlighted || down) { g.setColour (colours::text.withAlpha (0.06f)); g.fillRoundedRectangle (r.reduced (1), 4); }
+        g.setColour (on ? colours::text : (highlighted ? colours::text.withAlpha (0.85f) : colours::dim));
+        g.setFont (juce::FontOptions (14.f, on ? juce::Font::bold : juce::Font::plain));
+        g.drawText (getButtonText(), r, juce::Justification::centred);
+        if (on)
+        {
+            g.setColour (colours::ember);
+            g.fillRoundedRectangle (r.removeFromBottom (3).reduced (8, 0), 1.5f);
+        }
+    }
 };
 
 class ParamCombo : public juce::ComboBox
@@ -266,7 +341,7 @@ public:
         auto r = getLocalBounds().toFloat();
         g.setColour (colours::dim);
         g.setFont (juce::FontOptions (10.5f));
-        auto lab = r.removeFromLeft (label.isEmpty() ? 0.f : 26.f);
+        auto lab = r.removeFromLeft (label.isEmpty() ? 0.f : label.length() > 3 ? 36.f : 26.f);
         g.drawText (label, lab, juce::Justification::centredLeft);
         g.setColour (colours::track);
         g.fillRoundedRectangle (r, 3);
@@ -302,6 +377,7 @@ public:
             power->setTooltip ("Liga ou desliga este bloco."_u);
             powerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, powerParam, *power);
             addAndMakeVisible (*power);
+            power->onStateChange = [this] { repaint(); };
         }
     }
 
@@ -329,6 +405,16 @@ public:
         return *this;
     }
     ModulePanel& meter (Meter* m) { headerMeter = m; addAndMakeVisible (*m); return *this; }
+    // Botão "Editar" no cabeçalho: abre o gráfico de edição manual do módulo.
+    ModulePanel& editable (std::function<void()> onEdit)
+    {
+        edit = std::make_unique<juce::TextButton> ("Editar");
+        edit->setTooltip ("Abre o gráfico para ajustar este bloco à mão, arrastando os pontos da curva."_u);
+        edit->onClick = std::move (onEdit);
+        addAndMakeVisible (*edit);
+        return *this;
+    }
+    juce::Button* getEditButton() const { return edit.get(); }
 
     // Muda o título (e a explicação do ⓘ, que é procurada pelo título).
     void setTitle (const juce::String& t)
@@ -339,14 +425,94 @@ public:
         resized();
         repaint();
     }
+    // Apaga um controle que, no momento, não tem efeito (por exemplo, o limiar do gate com o gate desligado).
+    void setControlEnabled (const juce::String& pid, bool enabled)
+    {
+        if (auto it = byId.find (pid); it != byId.end() && it->second->isEnabled() != enabled)
+        {
+            it->second->setEnabled (enabled);
+            it->second->setAlpha (enabled ? 1.f : 0.35f);
+        }
+    }
+    // Destaca um alternador de escuta quando ligado.
+    void setListenToggle (const juce::String& pid)
+    {
+        if (auto it = byId.find (pid); it != byId.end())
+            if (auto* t = dynamic_cast<ParamToggle*> (it->second)) t->setListenStyle (true);
+    }
+    // Mostra no botão o valor efetivo (macros). Vazio = sem macro agindo.
+    void setGhost (const juce::String& pid, std::optional<double> v)
+    {
+        if (auto it = byId.find (pid); it != byId.end())
+            if (auto* k = dynamic_cast<Knob*> (it->second)) k->setGhost (v);
+    }
+    // Bolinha colorida antes do título (bandas do EQ visual: mesma cor do ponto no gráfico).
+    void setAccent (juce::Colour c) { accent = c; repaint(); }
+    bool isPoweredOff() const { return power != nullptr && ! power->getToggleState(); }
+
+    // Bloco desligado: os controles ficam acinzentados (continuam editáveis).
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (! isPoweredOff() || collapsed) return;
+        auto r = getLocalBounds().toFloat().reduced (4);
+        r.removeFromTop (28);
+        g.setColour (colours::panel.withAlpha (0.6f));
+        g.fillRoundedRectangle (r, 6);
+    }
+
     // Esconde/mostra um controle; o painel se reorganiza.
     void setControlVisible (const juce::String& pid, bool visible)
     {
-        if (auto it = byId.find (pid); it != byId.end() && it->second->isVisible() != visible)
+        if (byId.count (pid) == 0) return;
+        wanted[pid] = visible;
+        applyVisibility();
+    }
+    // Controles secundários: ficam só na tela "Editar"; no painel aparecem os principais.
+    void setSecondary (std::initializer_list<const char*> pids)
+    {
+        for (auto* pid : pids) secondary.insert (juce::String (pid));
+        applyVisibility();
+    }
+    // Recolhido: só o cabeçalho. Um clique no título abre ou fecha (quando o bloco permite).
+    void setCollapsed (bool c)
+    {
+        if (c == collapsed) return;
+        collapsed = c;
+        applyVisibility();
+        if (onCollapseChanged) onCollapseChanged();
+    }
+    bool isCollapsed() const { return collapsed; }
+    void setCollapsible (bool b) { collapsible = b; setMouseCursor (b ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); }
+    std::function<void()> onCollapseChanged;
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (collapsible && e.y < 30 && ! e.mouseWasDraggedSinceMouseDown()) { userToggled = true; setCollapsed (! collapsed); }
+    }
+    bool wasToggledByUser() const { return userToggled; }
+
+    // Altura que o painel precisa para mostrar o que está visível nesta largura.
+    int preferredHeight (int width) const
+    {
+        if (collapsed) return 36;
+        int h = 8 + 18 + 4 + 8;
+        int nSmall = 0; bool pending = false;
+        for (size_t i = 0; i < smalls.size(); ++i)
         {
-            it->second->setVisible (visible);
-            resized();
+            if (! smalls[i]->isVisible()) continue;
+            if (smallFull[i]) { if (pending) { ++nSmall; pending = false; } ++nSmall; }
+            else if (pending) { ++nSmall; pending = false; }
+            else pending = true;
         }
+        if (pending) ++nSmall;
+        if (nSmall > 0) h += nSmall * 24 + 4;
+        int n = 0;
+        for (auto& k : knobs) if (k->isVisible()) ++n;
+        if (n > 0)
+        {
+            const int perRow = juce::jlimit (1, 4, std::min (n, (width - 20) / 56));
+            h += ((n + perRow - 1) / perRow) * 84;
+        }
+        return h;
     }
 
     void paint (juce::Graphics& g) override
@@ -358,8 +524,16 @@ public:
         g.drawRoundedRectangle (r, 8, 1);
         g.setColour (colours::text);
         g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
-        g.drawText (upperPt (title), r.reduced (12, 6).removeFromTop (16).withTrimmedLeft (power ? 22.f : 0.f),
-                    juce::Justification::centredLeft);
+        auto tr = r.reduced (12, 6).removeFromTop (16).withTrimmedLeft (power ? 22.f : 0.f);
+        if (! accent.isTransparent())
+        {
+            g.setColour (accent);
+            g.fillEllipse (tr.removeFromLeft (10).withSizeKeepingCentre (9, 9));
+            tr.removeFromLeft (6);
+            g.setColour (colours::text);
+        }
+        g.drawText (upperPt (title) + (collapsible ? (collapsed ? juce::String ("  ▸"_u) : juce::String ("  ▾"_u)) : juce::String()),
+                    tr, juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -368,11 +542,12 @@ public:
         auto head = r.removeFromTop (18);
         if (power) power->setBounds (head.removeFromLeft (18));
         if (info) { info->setBounds (head.removeFromRight (18)); head.removeFromRight (8); }
+        if (edit) { edit->setBounds (head.removeFromRight (48).withSizeKeepingCentre (48, 18)); head.removeFromRight (6); }
         if (headerMeter)
         {
             // O medidor fica à direita do título, sem passar por cima dele (títulos longos ficam com um medidor menor).
             const float titleW = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)), upperPt (title));
-            const int free = head.getWidth() - (power ? 22 : 0) - (int) std::ceil (titleW) - 10;
+            const int free = head.getWidth() - (power ? 22 : 0) - (accent.isTransparent() ? 0 : 16) - (int) std::ceil (titleW) - 10;
             const int mw = std::min (head.getWidth() / 2, free);
             headerMeter->setVisible (mw >= 24);
             if (mw >= 24) headerMeter->setBounds (head.removeFromRight (mw).reduced (0, 3));
@@ -401,7 +576,7 @@ public:
         for (auto& k : knobs) if (k->isVisible()) shown.push_back (k.get());
         const int n = (int) shown.size();
         if (n == 0) return;
-        const int perRow = std::min (4, n);
+        const int perRow = juce::jlimit (1, 4, std::min (n, r.getWidth() / 56));
         const int rows = (n + perRow - 1) / perRow;
         const int kh = std::min (84, r.getHeight() / rows), kw = r.getWidth() / perRow;
         for (int i = 0; i < n; ++i)
@@ -409,15 +584,34 @@ public:
     }
 
 private:
+    void applyVisibility()
+    {
+        bool changed = false;
+        for (auto& [pid, comp] : byId)
+        {
+            const auto w = wanted.find (pid);
+            const bool v = ! collapsed && (w == wanted.end() || w->second) && secondary.count (pid) == 0;
+            if (comp->isVisible() != v) { comp->setVisible (v); changed = true; }
+        }
+        if (headerMeter) headerMeter->setAlpha (collapsed ? 0.f : 1.f);
+        if (changed) resized();
+        repaint();
+    }
+
     juce::AudioProcessorValueTreeState& state;
     juce::String title;
+    std::map<juce::String, bool> wanted;
+    std::set<juce::String> secondary;
+    bool collapsed = false, collapsible = false, userToggled = false;
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<InfoButton> info;
+    std::unique_ptr<juce::TextButton> edit;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt;
     std::vector<std::unique_ptr<Knob>> knobs;
     std::vector<std::unique_ptr<juce::Component>> smalls;
     std::vector<bool> smallFull;
     std::map<juce::String, juce::Component*> byId;
     Meter* headerMeter = nullptr;
+    juce::Colour accent { juce::Colours::transparentBlack };
 };
 } // namespace milion::ui

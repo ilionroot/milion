@@ -96,8 +96,9 @@ void MilionProcessor::updateModules()
     const float hf = p (id::hpfFreq);
     hpf1.active = on (id::hpfOn);
     hpf2.active = on (id::hpfOn) && choice (id::hpfSlope) == 1;
-    hpf1.set (BiquadCoeffs::highPass (sr, hf, hpf2.active ? 0.541 : 0.707));
-    hpf2.set (BiquadCoeffs::highPass (sr, hf, 1.307));
+    const auto hpStages = highPassStages (sr, hf, true);
+    hpf1.set (hpf2.active ? hpStages[0] : highPassStages (sr, hf, false)[0]);
+    hpf2.set (hpStages[1]);
     antiPop.set (p (id::popFreq), p (id::popAmount) / 100.f);
     hum.set (choice (id::humFreq) == 0 ? 60.f : 50.f);
     denoiser.set (on (id::dnOn), p (id::dnReduction), p (id::dnSensitivity) / 100.f, p (id::dnHiss) / 100.f);
@@ -156,21 +157,17 @@ void MilionProcessor::updateModules()
 
     // Compressores
     Compressor::Settings cs;
-    const auto mc = macros.comp (on (id::compOn), p (id::compThresh), p (id::compRatio));
+    const auto mc = macros.comp (on (id::compOn), p (id::compThresh), p (id::compRatio), on (id::riderOn));
     compActive = mc.on;
     cs.threshDb = mc.threshDb; cs.ratio = mc.ratio; cs.attackMs = p (id::compAttack);
     cs.releaseMs = p (id::compRelease); cs.kneeDb = p (id::compKnee); cs.makeupDb = p (id::compMakeup);
     cs.autoRelease = on (id::compAutoRelease); cs.autoMakeup = on (id::compAutoMakeup); cs.style = choice (id::compStyle);
     comp.set (cs);
 
-    Compressor::Settings pc;
-    const float drive = p (id::punchDrive) / 100.f;
-    pc.threshDb = -18.f - 24.f * drive; pc.ratio = 8.f; pc.attackMs = 1.f; pc.releaseMs = 60.f; pc.kneeDb = 3.f;
-    pc.autoMakeup = true; pc.makeupDb = 6.f * drive; pc.autoRelease = false; pc.style = Compressor::Clean;
-    punchComp.set (pc);
+    punchComp.set (punchSettings (p (id::punchDrive) / 100.f));
 
     deBreath.set (p (id::breathSens) / 100.f, p (id::breathGain), on (id::breathListen));
-    rider.set (p (id::riderAmount) / 100.f, p (id::riderRange), p (id::riderSpeed));
+    rider.set (macros.riderAmount01 (p (id::riderAmount) / 100.f), p (id::riderRange), p (id::riderSpeed));
     deEsser.set (p (id::dsFreq), macros.dsThreshDb (p (id::dsThresh)), p (id::dsRange), on (id::dsListen));
     const auto mg = macros.grit (on (id::gritOn), p (id::gritDrive) / 100.f, p (id::gritBlend) / 100.f);
     gritActive = mg.on;
@@ -189,8 +186,7 @@ void MilionProcessor::updateModules()
     doubler.set (on (id::dblOn) ? p (id::dblAmount) / 100.f : 0.f, p (id::dblWidth) / 100.f, p (id::dblDetune), p (id::dblDelay));
 
     // Delay
-    const double bpm = std::clamp (hostBpm.load(), 30.0, 300.0);
-    const float dlyMs = on (id::dlySync) ? (float) (60000.0 / bpm * delayDivisionBeats (choice (id::dlyDiv))) : p (id::dlyTime);
+    const float dlyMs = effectiveDelayMs (on (id::dlySync), choice (id::dlyDiv), hostBpm.load(), p (id::dlyTime));
     delay.set (dlyMs, p (id::dlyFeedback) / 100.f, on (id::dlyPingPong), p (id::dlyHP), p (id::dlyLP), choice (id::dlyMode));
 
     FdnReverb::Settings rs;
@@ -346,6 +342,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         meters.noiseFloorDb.store (gate.getNoiseFloorDb());
         meters.gateThreshDb.store (gate.getThresholdDb());
         meters.gateOpen.store (gate.isOpen());
+        meters.gateLevelDb.store (gate.getLevelDb());
 
         micEq.process (w, 2, n);
         if (guitar) gtrEq.process (w, 2, n);
@@ -398,6 +395,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
         if (compActive) comp.process (w, 2, n);
         meters.compGr.store (compActive ? comp.getGainReductionDb() : 0.f);
+        meters.compInDb.store (compActive ? comp.getDetectorDb() : -100.f);
         if (on (id::dsOn)) deEsser.process (w, 2, n);
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
         // Amp de guitarra só no modo Violão/Guitarra: na voz ele fica escondido e não age.

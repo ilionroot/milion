@@ -3,6 +3,7 @@
 #include "ui/Widgets.h"
 #include "ui/PitchEditor.h"
 #include "ui/MatchGraph.h"
+#include "ui/ModuleGraphs.h"
 #include "ui/EqGraph.h"
 #include "ui/HarmonyView.h"
 #include "ui/OneKnobPage.h"
@@ -24,6 +25,13 @@ private:
     void setSource (int s);
     void showPage (int page);
     void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
+    void updateDependentControls(); // apaga controles sem efeito no momento
+public:
+    // Abre a edição manual (gráfico) de um módulo da página Mix. Público para os testes.
+    enum class Manual { Input, Cleanup, Compressor, Gate, DeEsser, Delay, Reverb, Modulation, Amp, Texture, PunchDoubler, Output, Rider };
+    void openManual (Manual which);
+    milion::ui::ManualEditor& getManualEditor() { return manual; }
+private:
     int shownMode = -1;
 
     MilionProcessor& proc;
@@ -31,9 +39,15 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
 
     // Cabeçalho
-    juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
-    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
-    juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
+    juce::TextButton presetButton, prevButton { "◀"_u }, nextButton { "▶"_u }, saveButton { "Salvar" };
+    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer ajuste" };
+    milion::ui::TabButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
+    int tabSepX[2] { -1, -1 }; // separadores entre os grupos de abas (desenhados no paint)
+    juce::Label statusInfo;    // números fixos à direita da barra de baixo
+    juce::String lastSummary;  // para a mensagem sumir sozinha depois de um tempo
+    juce::uint32 summaryTime = 0;
+    void updateMacroGhosts();
+    void updateEqBandTitles();
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
     juce::TextButton lowLatencyButton { "Baixa latência"_u };
@@ -44,6 +58,10 @@ private:
     // Página Mix
     juce::Component mixPage;
     std::vector<std::unique_ptr<milion::ui::ModulePanel>> panels;
+    juce::Label mixColumnLabels[5], metersTitle;
+    milion::ui::Meter mixIn { "IN", false }, mixOut { "OUT", false }, mixComp { "COMP", true, 18.f }, mixLim { "LIM", true, 12.f };
+    void layoutMix();
+    milion::ui::ManualEditor manual;
     milion::ui::Meter compMeter { "GR", true, 18.f }, dsMeter { "GR", true, 12.f }, popMeter { "POP", true, 18.f },
                      limMeter { "GR", true, 12.f }, breathMeter { "RESP", true, 24.f };
 

@@ -4,9 +4,16 @@
 
 namespace milion::ui
 {
+// Cor de cada banda livre do EQ visual (ponto no gráfico e bolinha no painel da banda).
+inline juce::Colour eqBandColour (int band)
+{
+    static const juce::uint32 palette[] = { 0xffff6a2b, 0xffffb347, 0xff7bd88f, 0xff5cc8ff, 0xffb48cff, 0xffff7eb6 };
+    return juce::Colour (palette[(size_t) juce::jlimit (0, 5, band)]);
+}
+
 // Gráfico do EQ: curva total arrastável e espectro ao vivo no fundo.
 // Mostra as bandas livres do EQ visual (1 a 6) e também os EQs dos blocos da aba Mix
-// (corte de graves, Abafado, Nasal, Calor, Presença e Ar), que podem ser arrastados aqui.
+// (corte de graves, Abafado, Nasal, Calor, Presença e Brilho), que podem ser arrastados aqui.
 class EqGraph : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
@@ -32,9 +39,8 @@ public:
         builtIn ("Nasal", "N", eqcOn, nasalFreq, nasalGain, nasalQ, Eq::Bell);
         builtIn ("Calor", "C", toneOn, warmthFreq, warmthGain, nullptr, Eq::LowShelf);
         builtIn ("Presença"_u, "P", toneOn, presFreq, presGain, presQ, Eq::Bell);
-        builtIn ("Ar", "Ar", toneOn, airFreq, airGain, nullptr, Eq::HighShelf);
+        builtIn ("Brilho", "B", toneOn, airFreq, airGain, nullptr, Eq::HighShelf);
         firstFree = (int) nodes.size();
-        static const juce::uint32 palette[] = { 0xffff6a2b, 0xffffb347, 0xff7bd88f, 0xff5cc8ff, 0xffb48cff, 0xffff7eb6 };
         for (int b = 0; b < kVeqBands; ++b)
         {
             Node n;
@@ -44,7 +50,7 @@ public:
             n.powerPid = veqId (b, VeqField::On);
             n.freqPid = veqId (b, VeqField::Freq); n.gainPid = veqId (b, VeqField::Gain); n.qPid = veqId (b, VeqField::Q);
             n.typePid = veqId (b, VeqField::Type);
-            n.colour = juce::Colour (palette[b]);
+            n.colour = eqBandColour (b);
             nodes.push_back (n);
         }
         specAfter.assign (kSpecPoints, -120.f); specBefore.assign (kSpecPoints, -120.f);

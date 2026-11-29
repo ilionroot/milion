@@ -24,25 +24,47 @@ public:
     float getGainReductionDb() const { return grDb; }
     float getMakeupDb() const { return currentMakeup; }
 
-    void process (float* const* data, int numCh, int n)
+    // Controles que o estilo realmente usa: cada estilo ajusta ataque, razão, joelho e relaxamento
+    // a partir do que o usuário escolheu. A interface usa isto para desenhar a curva verdadeira.
+    static Settings effective (const Settings& user)
     {
-        // Cada estilo ajusta detector, ataque, curva e cor a partir dos controles do usuário.
-        const Settings user = st;
-        Settings& e = st;
-        switch (st.style)
+        Settings e = user;
+        switch (user.style)
         {
+            case Opto:  e.attackMs = user.attackMs * 1.5f; e.kneeDb = std::max (user.kneeDb, 10.0f); e.autoRelease = true; break;
             case Fet:   e.attackMs = std::max (0.05f, user.attackMs * 0.3f); e.kneeDb = std::min (user.kneeDb, 3.0f); break;
             case Bus:   e.attackMs = std::max (10.0f, user.attackMs); e.ratio = std::min (user.ratio, 4.0f);
                         e.kneeDb = std::max (user.kneeDb, 8.0f); e.autoRelease = true; break;
             case Limit: e.attackMs = 0.1f; e.ratio = 100.0f; e.kneeDb = 1.0f; e.autoRelease = true; break;
             default: break;
         }
+        return e;
+    }
+
+    // Redução estática (dB, positiva) para um nível de entrada, com joelho suave.
+    static float reductionDb (const Settings& e, float inDb)
+    {
+        const float over = inDb - e.threshDb;
+        const float slope = 1.0f - 1.0f / std::max (1.0f, e.ratio);
+        const float knee = e.kneeDb;
+        if (knee > 0 && std::abs (over) <= knee * 0.5f)
+            return slope * (over + knee * 0.5f) * (over + knee * 0.5f) / (2.0f * knee);
+        return over > 0 ? slope * over : 0.0f;
+    }
+
+    // Nível que o detector viu no último bloco (dB), para o ponto ao vivo do gráfico.
+    float getDetectorDb() const { return detectorDb; }
+
+    void process (float* const* data, int numCh, int n)
+    {
+        const Settings user = st;
+        st = effective (user);
         const bool peakDetector = st.style == Clean || st.style == Fet || st.style == Limit;
-        const float att = onePoleCoef (sr, st.attackMs * (st.style == Opto ? 1.5f : 1.0f));
+        const float att = onePoleCoef (sr, st.attackMs);
         const float rmsCoef = onePoleCoef (sr, peakDetector ? 2.0 : st.style == Bus ? 30.0 : 12.0);
         const float avgCoef = onePoleCoef (sr, 1500.0);
         const float susCoef = onePoleCoef (sr, 400.0);
-        const float knee = st.style == Opto ? std::max (st.kneeDb, 10.0f) : st.kneeDb;
+        float blockDb = -100.0f;
 
         for (int i = 0; i < n; ++i)
         {
@@ -52,10 +74,11 @@ public:
 
             rms = in * in + rmsCoef * (rms - in * in);
             const float levelDb = peakDetector ? gainToDb (in) : gainToDb (std::sqrt (rms) * 1.414f);
-            const float target = computeGain (levelDb, knee); // redução positiva em dB
+            const float target = reductionDb (st, levelDb); // redução positiva em dB
+            blockDb = std::max (blockDb, levelDb);
 
             float relMs = st.releaseMs;
-            if (st.autoRelease || st.style == Opto)
+            if (st.autoRelease)
                 relMs *= 1.0f + 3.0f * sustain; // reduções longas relaxam devagar, transientes rápido
             const float rel = onePoleCoef (sr, relMs);
 
@@ -77,22 +100,14 @@ public:
             }
             lastOut = outPeak;
         }
+        detectorDb = blockDb;
         st = user; // devolve os controles do usuário
     }
 
 private:
-    float computeGain (float x, float knee) const
-    {
-        const float over = x - st.threshDb;
-        const float slope = 1.0f - 1.0f / std::max (1.0f, st.ratio);
-        if (knee > 0 && std::abs (over) <= knee * 0.5f)
-            return slope * (over + knee * 0.5f) * (over + knee * 0.5f) / (2.0f * knee);
-        return over > 0 ? slope * over : 0.0f;
-    }
-
     double sr = 44100;
     Settings st;
-    float grDb = 0, sustain = 0, avgGr = 0, rms = 0, lastOut = 0, currentMakeup = 0;
+    float detectorDb = -100, grDb = 0, sustain = 0, avgGr = 0, rms = 0, lastOut = 0, currentMakeup = 0;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -165,6 +180,18 @@ public:
 
     float getNoiseFloorDb() const { return noiseFloorDb; }
     float getThresholdDb() const { return effThresh; }
+    float getLevelDb() const { return levelDb; }
+
+    // Limiar que o gate usa: no modo adaptativo nunca fica abaixo do piso de ruído + 8 dB.
+    static float effectiveThresholdDb (float userThreshDb, float noiseFloor, bool adaptive)
+    {
+        return adaptive ? std::max (userThreshDb, noiseFloor + 8.0f) : userThreshDb;
+    }
+    // Curva estática: acima do limiar passa igual, abaixo cai "range" dB.
+    static float outputDb (float inDb, float threshDb, float rangeDb)
+    {
+        return inDb >= threshDb ? inDb : inDb - rangeDb;
+    }
     bool isOpen() const { return open; }
 
     // Atualiza só o detector (para o piso de ruído) sem aplicar ganho.
@@ -178,12 +205,14 @@ private:
         const int holdLen = (int) (0.06 * sr);
         const int win = std::max (1, (int) (0.05 * sr));
         const float risePerWin = 2.0f * 0.05f; // piso sobe 2 dB/s se não houver silêncio
+        float blockDb = -100.0f;
 
         for (int i = 0; i < n; ++i)
         {
             float x = 0;
             for (int c = 0; c < numCh; ++c) x = std::max (x, std::abs (data[c][i]));
             const float lvl = gainToDb (env.process (x));
+            blockDb = std::max (blockDb, lvl);
 
             rmsAcc += x * x;
             if (++rmsN >= win)
@@ -194,7 +223,7 @@ private:
                 rmsAcc = 0; rmsN = 0;
             }
 
-            effThresh = autoMode ? std::max (userThresh, noiseFloorDb + 8.0f) : userThresh;
+            effThresh = effectiveThresholdDb (userThresh, noiseFloorDb, autoMode);
             if (lvl > effThresh) { open = true; holdCount = holdLen; }
             else if (lvl < effThresh - 4.0f) { if (holdCount > 0) --holdCount; else open = false; }
 
@@ -205,11 +234,12 @@ private:
                 for (int c = 0; c < numCh; ++c) data[c][i] *= gain;
             }
         }
+        levelDb = blockDb;
     }
 
     double sr = 44100;
     EnvelopeFollower env;
-    float userThresh = -60, range = 12, gain = 1, noiseFloorDb = -70, effThresh = -60, rmsAcc = 0;
+    float userThresh = -60, range = 12, gain = 1, levelDb = -100, noiseFloorDb = -70, effThresh = -60, rmsAcc = 0;
     int holdCount = 0, rmsN = 0;
     bool autoMode = true, open = false;
 };

@@ -3,8 +3,11 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
+#include "../Source/PluginEditor.h"
 #include "../Source/ui/PitchEditor.h"
 #include "../Source/ui/EqGraph.h"
+#include "../Source/ui/Help.h"
+#include "../Source/PluginEditor.h"
 
 namespace
 {
@@ -621,6 +624,204 @@ public:
     }
 };
 
+// Edição manual: os gráficos mostram a curva que o processamento realmente usa e mexem nos parâmetros certos.
+class ManualEditTests : public juce::UnitTest
+{
+public:
+    ManualEditTests() : juce::UnitTest ("Edição manual (gráficos)"_u, "Milion") {}
+
+    static float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+
+    void runTest() override
+    {
+        using milion::dsp::Compressor;
+        beginTest ("O estilo do compressor muda a curva desenhada"_u);
+        {
+            Compressor::Settings s; s.ratio = 8.f; s.kneeDb = 2.f; s.attackMs = 20.f;
+            s.style = Compressor::Clean;
+            expectEquals (Compressor::effective (s).ratio, 8.f);
+            s.style = Compressor::Bus;
+            expectEquals (Compressor::effective (s).ratio, 4.f);
+            expectEquals (Compressor::effective (s).kneeDb, 8.f);
+            s.style = Compressor::Opto;
+            expectEquals (Compressor::effective (s).kneeDb, 10.f);
+            expectWithinAbsoluteError (Compressor::effective (s).attackMs, 30.f, 0.001f);
+            s.style = Compressor::Limit;
+            expectEquals (Compressor::effective (s).ratio, 100.f);
+            Compressor::Settings c; c.threshDb = -30.f; c.ratio = 4.f; c.kneeDb = 0.f;
+            expectWithinAbsoluteError (Compressor::reductionDb (c, -18.f), 9.f, 0.001f);
+            expectEquals (Compressor::reductionDb (c, -40.f), 0.f);
+        }
+
+        beginTest ("A curva do gráfico bate com a redução real do compressor"_u);
+        for (int style : { (int) Compressor::Clean, (int) Compressor::Limit })
+        {
+            Compressor comp;
+            comp.prepare (kSr);
+            Compressor::Settings s;
+            s.threshDb = -30.f; s.ratio = 4.f; s.kneeDb = 0.f; s.attackMs = 1.f; s.releaseMs = 50.f;
+            s.autoMakeup = false; s.makeupDb = 0.f; s.autoRelease = false; s.style = style;
+            comp.set (s);
+            juce::AudioBuffer<float> b (2, kBlock);
+            for (int k = 0; k < (int) kSr / kBlock; ++k)
+            {
+                for (int c = 0; c < 2; ++c) juce::FloatVectorOperations::fill (b.getWritePointer (c), 0.5f, kBlock);
+                comp.process (b.getArrayOfWritePointers(), 2, kBlock);
+            }
+            const float expected = Compressor::reductionDb (Compressor::effective (s), comp.getDetectorDb());
+            logMessage ("estilo " + juce::String (style) + ": real " + juce::String (comp.getGainReductionDb(), 2) + " dB, curva "
+                        + juce::String (expected, 2) + " dB");
+            expectWithinAbsoluteError (comp.getGainReductionDb(), expected, 0.25f);
+        }
+
+        beginTest ("Gate adaptativo nunca fica abaixo do piso + 8 dB"_u);
+        {
+            using milion::dsp::AdaptiveGate;
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -75.f, true), -60.f);
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -50.f, true), -42.f);
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -50.f, false), -60.f);
+            expectEquals (AdaptiveGate::outputDb (-30.f, -60.f, 12.f), -30.f);
+            expectEquals (AdaptiveGate::outputDb (-70.f, -60.f, 12.f), -82.f);
+        }
+
+        beginTest ("Arrastar os pontos do compressor mexe nos parâmetros"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Compressor);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr && g->getWidth() > 200, "a tela de edição manual não abriu"_u);
+            auto find = [&] (const juce::String& label)
+            {
+                for (int i = 0; i < g->numHandles(); ++i) if (g->handle (i).label == label) return i;
+                return -1;
+            };
+            setParam (p, "compStyle", 0);
+            const int th = find ("Limiar"), ra = find ("Razão"_u), at = find ("Ataque");
+            expect (th >= 0 && ra >= 0 && at >= 0);
+
+            g->simulateDrag (th, { 0.f, g->handle (th).position().y }); // tudo para a esquerda
+            expectEquals (val (p, "compThresh"), -60.f);
+            setParam (p, "compThresh", -24.f);
+            g->simulateDrag (ra, { g->handle (ra).position().x, 0.f });  // saída em 0 dB = sem compressão
+            expectWithinAbsoluteError (val (p, "compRatio"), 1.f, 0.01f);
+
+            // No Óptico o ataque usado é 1,5x o do botão: soltar no mesmo lugar não pode mudar o botão.
+            setParam (p, "compStyle", 1);
+            setParam (p, "compAttack", 20.f);
+            g->simulateDrag (at, g->handle (at).position());
+            expectWithinAbsoluteError (val (p, "compAttack"), 20.f, 0.5f);
+            setParam (p, "compStyle", 5);
+            expect (! g->handle (at).enabled(), "no Limitador o ataque é fixo"_u);
+        }
+
+        beginTest ("Soltar um ponto onde ele está não muda nada (todos os gráficos)"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            setParam (p, "dlySync", 0); // tempo livre; o sincronizado tem teste próprio
+            using M = MilionEditor::Manual;
+            setParam (p, "micProfile", 1); // um microfone com curva, para o ponto de correção existir
+            for (int src : { 0, 1 })
+            for (auto which : { M::Input, M::Cleanup, M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb, M::Modulation, M::Amp, M::Texture,
+                                M::PunchDoubler, M::Output, M::Rider })
+            {
+                setParam (p, "source", (float) src);
+                ed.openManual (which);
+                auto* g = ed.getManualEditor().getGraph();
+                expect (g != nullptr);
+                for (int i = 0; i < g->numHandles(); ++i)
+                {
+                    auto& h = g->handle (i);
+                    if (! h.enabled()) continue;
+                    std::vector<float> before;
+                    for (auto* l : h.links) before.push_back (l->range().convertTo0to1 (l->get()));
+                    g->simulateDrag (i, h.position());
+                    for (size_t k = 0; k < h.links.size(); ++k)
+                        expectWithinAbsoluteError (h.links[k]->range().convertTo0to1 (h.links[k]->get()), before[k], 0.01f,
+                                                   h.label + " / " + h.links[k]->name());
+                }
+            }
+        }
+
+        beginTest ("Curvas do amp e da textura usadas pelos gráficos"_u);
+        {
+            using milion::dsp::AmpSim;
+            expectEquals (AmpSim::driveGainDb (AmpSim::Crunch, 0.f), 8.f);
+            expectEquals (AmpSim::driveGainDb (AmpSim::Fuzz, 1.f), 62.f);
+            AmpSim::Settings bright, dark;
+            bright.tone01 = 1.f; dark.tone01 = 0.f;
+            expectGreaterThan ((float) AmpSim::design (48000.0, bright).magnitudeDb (48000.0, 4000.0),
+                               (float) AmpSim::design (48000.0, dark).magnitudeDb (48000.0, 4000.0) + 6.f);
+            // Pequeno sinal passa quase igual; sinal forte é achatado.
+            using milion::dsp::Grit;
+            expectWithinAbsoluteError (Grit::transfer (0.001f, 0.5f, 0.f), 0.001f, 0.0001f);
+            expectLessThan (Grit::transfer (0.3f, 1.f, 0.f), 0.1f);
+        }
+
+        beginTest ("Saída e punch: os gráficos seguem o processamento"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Output);
+            auto* g = ed.getManualEditor().getGraph();
+            // Arrastar "Saída" 6 dB para cima = +6 dB no ganho.
+            setParam (p, "outGain", 0.f);
+            const auto h = g->handle (0).position();
+            setParam (p, "outGain", 6.f);
+            const auto h6 = g->handle (0).position();
+            setParam (p, "outGain", 0.f);
+            g->simulateDrag (0, h6);
+            expectWithinAbsoluteError (val (p, "outGain"), 6.f, 0.15f);
+            expect (h6.y < h.y);
+            // Punch: a pressão muda o limiar do compressor paralelo.
+            expectEquals (MilionProcessor::punchSettings (0.f).threshDb, -18.f);
+            expectEquals (MilionProcessor::punchSettings (1.f).threshDb, -42.f);
+        }
+
+        beginTest ("Delay: tempo sincronizado e filtro do tipo Fita"_u);
+        {
+            expectEquals (milion::effectiveDelayMs (true, 2, 120.0, 999.f), 500.f);  // 1/4 a 120 BPM
+            expectEquals (milion::effectiveDelayMs (false, 2, 120.0, 333.f), 333.f);
+            expectEquals (milion::nearestDelayDivision (250.f, 120.0), 5);            // 1/8
+            using milion::dsp::StereoDelay;
+            expectEquals (StereoDelay::effectiveLowPassHz (9000.f, StereoDelay::Tape), 5500.f);
+            expectEquals (StereoDelay::effectiveLowPassHz (9000.f, StereoDelay::Digital), 9000.f);
+
+            MilionProcessor p;
+            MilionEditor ed (p);
+            setParam (p, "dlySync", 1);
+            p.hostBpm.store (120.0);
+            ed.openManual (MilionEditor::Manual::Delay);
+            auto* g = ed.getManualEditor().getGraph();
+            auto* dg = dynamic_cast<milion::ui::DelayGraph*> (g);
+            expect (dg != nullptr);
+            // Arrastar para ~250 ms escolhe 1/8 sem mexer no tempo livre.
+            const float before = val (p, "dlyTime");
+            setParam (p, "dlyDiv", 5);
+            const auto at250 = g->handle (0).position();
+            setParam (p, "dlyDiv", 0);
+            g->simulateDrag (0, at250);
+            expectEquals ((int) val (p, "dlyDiv"), 5);
+            expectEquals (val (p, "dlyTime"), before);
+        }
+
+        beginTest ("Arrastar os pontos do gate mexe nos parâmetros"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Gate);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr && g->numHandles() == 2);
+            setParam (p, "gateRange", 20.f);
+            g->simulateDrag (1, g->handle (1).position());
+            expectWithinAbsoluteError (val (p, "gateRange"), 20.f, 0.5f);
+            g->simulateDrag (0, { (float) g->getWidth(), g->handle (0).position().y });
+            expectEquals (val (p, "gateThresh"), -20.f);
+        }
+    }
+};
+
 class PlatformTests : public juce::UnitTest
 {
 public:
@@ -1073,6 +1274,33 @@ public:
             expectGreaterThan (r, -22.f);
         }
 
+        beginTest ("Controle num preset com rider deixa a voz mais constante, sem bombear"_u);
+        {
+            auto sig = voiceLike (3.0);
+            const int g0 = (int) (1.5 * kSr);
+            const auto& list = milion::factoryPresets();
+            int idx = -1;
+            for (int k = 0; k < (int) list.size(); ++k) if (list[(size_t) k].name == "Sertanejo Atual") { idx = k; break; }
+            expect (idx >= 0);
+            auto spread = [&] (float ctl)
+            {
+                MilionProcessor p; p.setCurrentProgram (juce::jmax (0, idx));
+                expect (p.apvts.getRawParameterValue ("riderOn")->load() > 0.5f);
+                setParam (p, "macroControl", ctl);
+                return levelSpreadDb (render (p, sig), g0);
+            };
+            float prev = spread (0);
+            const float s0 = prev;
+            for (float c : { 25.f, 50.f, 75.f, 100.f })
+            {
+                const float s = spread (c);
+                logMessage ("Controle " + juce::String (c) + ": " + juce::String (s, 2) + " dB");
+                expectLessOrEqual (s, prev + 0.1f, "subir o Controle não deve deixar o nível mais irregular");
+                prev = s;
+            }
+            expectLessThan (prev, s0, "Controle no máximo deve nivelar mais que no zero");
+        }
+
         beginTest ("Trocar de preset zera as macros e salvar guarda elas"_u);
         {
             MilionProcessor p;
@@ -1197,6 +1425,210 @@ public:
     }
 };
 
+// =================================================================================================
+class InterfaceTests : public juce::UnitTest
+{
+public:
+    InterfaceTests() : juce::UnitTest ("Interface", "Milion") {}
+    void runTest() override
+    {
+        beginTest ("Todo bloco da aba Mix tem explicação (ⓘ), com os nomes novos"_u);
+        for (auto t : { "Entrada e microfone", "Entrada e captação", "Limpeza", "Ruído e gate", "EQ corretivo", "Compressor",
+                        "De-esser", "Ruído de cordas", "Timbre", "Rouquidão", "Saturação", "Amp", "Modulação", "Punch e dobra",
+                        "Punch", "Dobra", "Delay", "Reverb", "Saída", "Nivelador e respiração", "Nivelador" })
+            expect (milion::help::module (juce::String::fromUTF8 (t)).isNotEmpty(), juce::String ("sem ajuda: ") + juce::String::fromUTF8 (t));
+
+        beginTest ("O \"mexe em\" da aba Simples bate com o que cada macro faz"_u);
+        {
+            using milion::dsp::Macros;
+            const auto pres = Macros::fromPercent (100, 0, 0, 0, 0), bright = Macros::fromPercent (0, 0, 0, 100, 0);
+            const auto space = Macros::fromPercent (0, 0, 100, 0, 0), rasp = Macros::fromPercent (0, 100, 0, 0, 0);
+            const auto ctrl = Macros::fromPercent (0, 0, 0, 0, 100), zero = Macros::fromPercent (0, 0, 0, 0, 0);
+            expect (pres.presGainDb (2.f) > 2.f && pres.mudGainDb (-3.f) < -3.f, "Presença: Timbre e EQ corretivo");
+            expect (pres.airGainDb (2.f) == 2.f && pres.dsThreshDb (-12.f) == -12.f, "Presença não mexe no Brilho");
+            expect (bright.airGainDb (2.f) > 2.f && bright.dsThreshDb (-12.f) < -12.f, "Brilho: Timbre e De-esser");
+            expect (space.reverb (false, 0.f, 1.f).on && space.delayMix01 (0.2f) > 0.2f, "Espaço: Reverb e Delay");
+            expect (rasp.grit (false, 0.3f, 0.f).on, "Rouquidão: Textura");
+            expect (ctrl.comp (false, -20.f, 2.f).on, "Controle: Compressor");
+            expect (zero.presGainDb (2.f) == 2.f && ! zero.comp (false, -20.f, 2.f).on, "macros no zero não mudam nada");
+        }
+
+        beginTest ("A janela abre nos dois modos"_u);
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            MilionProcessor p;
+            for (int mode : { 0, 1, 0 })
+            {
+                p.switchSource (mode);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                expect (ed != nullptr);
+                ed->setSize (1340, 760);
+                ed->setSize (1420, 820);
+            }
+        }
+
+        beginTest ("Bloco compacto: na Mix só os principais, recolhido mostra só o título"_u);
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            MilionProcessor p;
+            milion::ui::ModulePanel full (p.apvts, "Reverb", milion::id::rvbOn), compact (p.apvts, "Reverb", milion::id::rvbOn);
+            for (auto* m : { &full, &compact })
+                m->knob (milion::id::rvbMix, "Mistura").knob (milion::id::rvbDecay, "Decaimento")
+                  .knob (milion::id::rvbSize, "Tamanho").knob (milion::id::rvbDamp, "Corta agudos")
+                  .knob (milion::id::rvbLowCut, "Corta graves").knob (milion::id::rvbMod, "Modulação"_u);
+            compact.setSecondary ({ milion::id::rvbSize, milion::id::rvbDamp, milion::id::rvbLowCut, milion::id::rvbMod });
+            auto visibleKids = [] (juce::Component& c) { int n = 0; for (auto* k : c.getChildren()) n += k->isVisible() ? 1 : 0; return n; };
+            expect (visibleKids (compact) == visibleKids (full) - 4, "secundários somem só no bloco compacto");
+            expect (compact.preferredHeight (260) < full.preferredHeight (260), "bloco compacto pede menos altura");
+            compact.setControlVisible (milion::id::rvbSize, true);
+            expect (visibleKids (compact) == visibleKids (full) - 4, "secundário continua escondido mesmo pedindo para mostrar");
+            const int before = visibleKids (compact);
+            compact.setCollapsed (true);
+            expect (compact.preferredHeight (260) <= 36 && visibleKids (compact) < before, "recolhido fica só com o cabeçalho");
+            compact.setCollapsed (false);
+            expect (visibleKids (compact) == before, "ao abrir volta igual");
+        }
+
+        beginTest ("Mix em colunas: blocos dentro da página e sem sobreposição, nos dois modos"_u);
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            MilionProcessor p;
+            for (int mode : { 0, 1 })
+            {
+                p.switchSource (mode);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                ed->setSize (1340, 760);
+                // A página Mix é a que tem mais blocos como filhos diretos.
+                juce::Component* mix = nullptr; int most = 0;
+                std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                {
+                    int n = 0;
+                    for (auto* k : c.getChildren()) n += dynamic_cast<milion::ui::ModulePanel*> (k) != nullptr ? 1 : 0;
+                    if (n > most) { most = n; mix = &c; }
+                    for (auto* k : c.getChildren()) walk (*k);
+                };
+                walk (*ed);
+                expect (mix != nullptr && most == 16, "16 blocos na Mix (Punch e Dobra separados), achou " + juce::String (most));
+                if (mix == nullptr) continue;
+                std::vector<juce::Rectangle<int>> boxes;
+                for (auto* k : mix->getChildren())
+                    if (dynamic_cast<milion::ui::ModulePanel*> (k) != nullptr && k->isVisible())
+                        boxes.push_back (k->getBounds());
+                expect ((int) boxes.size() == (mode == 1 ? 16 : 15), "o Amp só aparece no modo Violão/Guitarra"_u);
+                for (size_t i = 0; i < boxes.size(); ++i)
+                {
+                    expect (mix->getLocalBounds().contains (boxes[i]) && boxes[i].getHeight() >= 36, "bloco fora da página ou achatado: " + boxes[i].toString());
+                    for (size_t j = i + 1; j < boxes.size(); ++j)
+                        expect (! boxes[i].intersects (boxes[j]), "blocos sobrepostos: " + boxes[i].toString() + " e " + boxes[j].toString());
+                }
+            }
+        }
+    }
+};
+
+// =================================================================================================
+class PresetFeatureTests : public juce::UnitTest
+{
+public:
+    PresetFeatureTests() : juce::UnitTest ("Presets com os recursos novos", "Milion") {}
+
+    static const milion::Preset* find (const juce::String& name)
+    {
+        for (auto& pr : milion::factoryPresets()) if (pr.name == name) return &pr;
+        return nullptr;
+    }
+    static bool has (const milion::Preset& pr, const juce::String& pid, float* value = nullptr)
+    {
+        for (auto& [k, v] : pr.values) if (pid == k) { if (value != nullptr) *value = v; return true; }
+        return false;
+    }
+    static bool isOn (const milion::Preset& pr, const char* pid) { float v = 0; return has (pr, pid, &v) && v > 0.5f; }
+
+    void runTest() override
+    {
+        const auto& list = milion::factoryPresets();
+
+        beginTest ("Rider, de-breath e EQ visual aparecem nos presets"_u);
+        {
+            int rider = 0, breathCount = 0, eq = 0;
+            for (auto& pr : list)
+            {
+                rider += isOn (pr, "riderOn") ? 1 : 0;
+                breathCount += isOn (pr, "breathOn") ? 1 : 0;
+                for (int b = 0; b < milion::kVeqBands; ++b)
+                    if (has (pr, milion::veqId (b, milion::VeqField::Type))) { ++eq; break; }
+            }
+            logMessage (juce::String (rider) + " com rider, " + juce::String (breathCount) + " com de-breath, "
+                        + juce::String (eq) + " com banda livre do EQ");
+            expectGreaterThan (rider, 40);
+            expectGreaterThan (breathCount, 30);
+            expectGreaterOrEqual (eq, 7);
+        }
+
+        beginTest ("Cada recurso novo só onde faz sentido"_u);
+        for (auto& pr : list)
+        {
+            float src = 0; has (pr, "source", &src);
+            const bool guitar = src > 0.5f;
+            // Harmonias dependem do tom da música: só nos presets próprios.
+            if (isOn (pr, "harmOn")) expect (pr.category == "Harmonias", pr.name + ": harmonias fora da categoria Harmonias");
+            // O de-breath não age no modo Violão; ligá-lo lá só confundiria.
+            if (guitar) expect (! isOn (pr, "breathOn"), pr.name + ": de-breath num preset de violão"_u);
+            // As macros do modo um botão começam no zero: o preset é o som de partida.
+            for (auto m : { "macroPresence", "macroRasp", "macroSpace", "macroBright", "macroControl" })
+                expect (! has (pr, m), pr.name + ": preset não deve mexer nas macros");
+            // De-breath abaixa, nunca realça, nos presets de fábrica.
+            float g = 0;
+            if (isOn (pr, "breathOn") && has (pr, "breathGain", &g)) expectLessThan (g, 0.f, pr.name);
+        }
+
+        beginTest ("O caráter de cada estilo continua"_u);
+        {
+            float bossa = 0, sertanejo = 0, rapSpeed = 0, gtrSpeed = 0;
+            auto* b = find ("Bossa Sussurrada"); auto* s = find ("Sertanejo Atual");
+            auto* r = find ("Rap Seco na Cara"); auto* g = find ("Aço - Dedilhado"_u);
+            expect (b && s && r && g);
+            if (! (b && s && r && g)) return;
+            has (*b, "riderAmount", &bossa); has (*s, "riderAmount", &sertanejo);
+            has (*r, "riderSpeed", &rapSpeed); has (*g, "riderSpeed", &gtrSpeed);
+            expectLessThan (bossa, sertanejo, "bossa deve nivelar menos que o sertanejo");
+            expectLessThan (rapSpeed, gtrSpeed, "o rap segue cada sílaba; o violão, a frase"_u);
+            expect (! isOn (*b, "breathOn"), "a bossa mantém as respirações naturais"_u);
+            for (auto name : { "Rouquidão Suave"_u, "Soul Vintage"_u, "Aço - Batida"_u })
+                if (auto* pr = find (name)) expect (! isOn (*pr, "riderOn"), name + ": a dinâmica faz parte do som");
+        }
+
+        beginTest ("Trocar de preset não mexe na baixa latência"_u);
+        {
+            MilionProcessor p;
+            p.setLowLatency (true);
+            for (int i = 0; i < p.getNumPrograms(); ++i) p.setCurrentProgram (i);
+            expect (p.isLowLatency(), "a baixa latência é escolha de quem grava, não do preset"_u);
+            p.setLowLatency (false);
+            p.setCurrentProgram (0);
+            expect (! p.isLowLatency(), "preset não deve ligar a baixa latência"_u);
+        }
+
+        beginTest ("Bandas do EQ visual chegam ao processador"_u);
+        {
+            const auto& all = milion::factoryPresets();
+            for (int i = 0; i < (int) all.size(); ++i)
+            {
+                if (all[(size_t) i].name != "Lo-fi Quarto") continue;
+                MilionProcessor p; p.setCurrentProgram (i);
+                const auto band = [&] (milion::VeqField f) { return p.apvts.getRawParameterValue (milion::veqId (5, f))->load(); };
+                expectEquals ((int) band (milion::VeqField::Type), (int) milion::VeqHighCut);
+                expect (band (milion::VeqField::On) > 0.5f);
+                expectWithinAbsoluteError (band (milion::VeqField::Freq), 6500.f, 5.f);
+                // Trocar para outro preset devolve a banda ao padrão.
+                p.setCurrentProgram (0);
+                expectEquals ((int) band (milion::VeqField::Type), milion::veqDefaults()[5].type);
+            }
+        }
+    }
+};
+
+static InterfaceTests interfaceTests;
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
@@ -1204,12 +1636,14 @@ static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static ManualEditTests manualEditTests;
 static PlatformTests platformTests;
 static PianoRollTests pianoRollTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
 static RiderBreathTests riderBreathTests;
+static PresetFeatureTests presetFeatureTests;
 
 int main()
 {
