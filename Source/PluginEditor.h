@@ -32,6 +32,13 @@ public:
     enum class Manual { Input, Cleanup, Compressor, Gate, DeEsser, Delay, Reverb, Modulation, Amp, Texture, PunchDoubler, Output, Rider };
     void openManual (Manual which);
     milion::ui::ManualEditor& getManualEditor() { return manual; }
+    juce::TextButton& getKeyButton() { return keyButton; }
+    void timerCallbackForTests() { timerCallback(); }
+    juce::PopupMenu keyMenu() const; // tons prováveis da última análise
+    static constexpr int resetKeyItem = 1000;
+private:
+    void showKeyMenu();
+    juce::TextButton keyButton;
 private:
     int shownMode = -1;
 

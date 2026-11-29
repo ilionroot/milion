@@ -6,6 +6,16 @@ using namespace milion;
 using namespace milion::ui;
 
 // Controles de cada módulo editável: usados no painel da página Mix e de novo na tela de edição manual.
+// "Fá# menor", "Lá maior", "Ré dórica"...
+static juce::String keyLabel (int key, int scale)
+{
+    const auto names = noteNames();
+    const juce::String n = names[(key % 12 + 12) % 12];
+    if (scale == 1) return n + " maior";
+    if (scale == 2) return n + " menor";
+    return n + " " + scales()[(size_t) juce::jlimit (0, (int) scales().size() - 1, scale)].name.toLowerCase();
+}
+
 static void buildCompressorPanel (ModulePanel& m)
 {
     m.combo (id::compStyle).toggle (id::compAutoRelease, "Relaxamento auto")
@@ -260,6 +270,9 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     status.setColour (juce::Label::textColourId, colours::dim);
     status.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (status);
+    addChildComponent (keyButton);
+    keyButton.setTooltip ("Tons prováveis da última análise. Escolha um para a afinação e as harmonias."_u);
+    keyButton.onClick = [this] { showKeyMenu(); };
     statusInfo.setColour (juce::Label::textColourId, colours::dim);
     statusInfo.setFont (juce::FontOptions (12.5f));
     statusInfo.setJustificationType (juce::Justification::centredRight);
@@ -711,6 +724,7 @@ void MilionEditor::resized()
         bar.removeFromRight (6);
         protection.setBounds (bar.removeFromRight (190).reduced (0, 1));
         statusInfo.setBounds (bar.removeFromRight (480).withTrimmedRight (8));
+        keyButton.setBounds (bar.removeFromRight (150).reduced (0, 1)); bar.removeFromRight (8);
         status.setBounds (bar.withTrimmedRight (8));
     }
 
@@ -908,6 +922,13 @@ void MilionEditor::timerCallback()
         proc.applyAnalysis (res);
         analysisSummary = res.valid ? "Ajustado pela análise. "_u + res.summary : res.summary;
     }
+    keyButton.setVisible (! proc.keyCandidates.empty() && src == 0);
+    if (keyButton.isVisible())
+    {
+        const int k = (int) proc.apvts.getRawParameterValue (id::pitchKey)->load();
+        const int sc = (int) proc.apvts.getRawParameterValue (id::pitchScale)->load();
+        keyButton.setButtonText ("Tom: " + keyLabel (k, sc) + juce::String (" ▾"_u));
+    }
 
     // Afinação ao vivo
     const float det = proc.pitchDetectedMidi(), tgt = proc.pitchTargetMidi();
@@ -974,6 +995,56 @@ void MilionEditor::timerCallback()
     if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
         info << " (redução de ruído pausada)"_u;
     statusInfo.setText (info, juce::dontSendNotification);
+}
+
+juce::PopupMenu MilionEditor::keyMenu() const
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Tons prováveis (da última análise)"_u);
+    const int k = (int) proc.apvts.getRawParameterValue (id::pitchKey)->load();
+    const int sc = (int) proc.apvts.getRawParameterValue (id::pitchScale)->load();
+    int itemId = 1;
+    for (const auto& c : proc.keyCandidates)
+    {
+        // A relativa tem as mesmas notas: mostrar as duas ajuda quem pensa no outro nome.
+        const int relKey = c.scaleIndex == 1 ? (c.key + 9) % 12 : (c.key + 3) % 12;
+        const int relScale = c.scaleIndex == 1 ? 2 : 1;
+        const juce::String pct = juce::String (juce::roundToInt (c.coverage * 100)) + "% das notas";
+        menu.addItem (itemId++, keyLabel (c.key, c.scaleIndex) + "   (" + pct + ")", true, k == c.key && sc == c.scaleIndex);
+        menu.addItem (itemId++, "    ou " + keyLabel (relKey, relScale) + juce::String (", mesmas notas"), true, k == relKey && sc == relScale);
+    }
+    const int n = proc.assistant.keyHistoryCount();
+    if (n > 1)
+    {
+        menu.addSeparator();
+        menu.addItem (resetKeyItem, "Recomeçar a contagem do tom (soma "_u + juce::String (n) + juce::String (" análises)"_u));
+    }
+    return menu;
+}
+
+void MilionEditor::showKeyMenu()
+{
+    std::vector<std::pair<int, int>> choices;
+    for (const auto& c : proc.keyCandidates)
+    {
+        choices.push_back ({ c.key, c.scaleIndex });
+        choices.push_back (c.scaleIndex == 1 ? std::pair<int, int> { (c.key + 9) % 12, 2 } : std::pair<int, int> { (c.key + 3) % 12, 1 });
+    }
+    keyMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (keyButton),
+        [this, choices] (int r)
+        {
+            if (r == resetKeyItem)
+            {
+                proc.assistant.resetKeyHistory();
+                proc.keyCandidates.clear();
+                analysisSummary = "Contagem do tom zerada: a próxima análise começa do zero."_u;
+                return;
+            }
+            if (r < 1 || r > (int) choices.size()) return;
+            const auto [key, scale] = choices[(size_t) (r - 1)];
+            proc.chooseKey (key, scale);
+            analysisSummary = "Tom escolhido: "_u + keyLabel (key, scale) + ".";
+        });
 }
 
 // Presets do modo atual (Voz ou Violão).

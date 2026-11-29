@@ -255,7 +255,10 @@ Os seus microfones aparecem em **Meus microfones**, no mesmo menu, em qualquer p
 
 **O Analisar ficou em "Ouvindo 0%".** Ele só ouve enquanto há som chegando na faixa. Dê play num trecho com voz.
 
-**O Analisar disse "Tom incerto".** Ele ouve só a sua voz, sem os acordes. Se não tiver certeza, mantém o tom que você escolheu.
+**O Analisar disse "Tom incerto".** Quando não tem certeza, ele mantém o tom que você escolheu. Três jeitos de resolver:
+- Clique no botão **Tom** da barra de baixo e escolha entre os tons mais prováveis. Cada um aparece com a relativa (por exemplo, Fá# menor e Lá maior), que tem as mesmas notas e corrige igual.
+- Clique em **Analisar** de novo em outro trecho da música. As análises se somam (o resumo diz "somando N análises"). Para começar de novo, use **Recomeçar a contagem do tom** no botão Tom.
+- Analise também o violão ou a base no modo **Violão/Guitarra**: o tom dos acordes entra na mesma soma e ajuda a análise da voz.
 
 **Não ouço a prévia da afinação manual.** Grave a melodia de novo com esta versão e confira se o volume do computador está aberto; a prévia sai direto pela saída padrão do sistema.
 

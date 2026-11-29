@@ -48,6 +48,7 @@ Source/
     Effects.h             # textura (ADAA), doubler, modulação, delay, reverb FDN, EQs de perfil, anti-zumbido
     Amp.h                 # simulador de amp (oversampling 4x) e gabinete
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
+    KeyDetect.h           # detecção de tom: notas da voz ou cromagrama do violão, escala e candidatas
     Match.h               # Referência: retrato sonoro, curva de correspondência e EQ de 27 faixas
     VisualEq.h            # EQ visual: bandas livres com transições suaves (arrastar sem estalos)
     Spectrum.h            # analisador: ponto de escuta sem travas (áudio -> interface) e FFT em escala log

@@ -572,6 +572,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 void MilionProcessor::applyAnalysis (const AnalysisResult& r)
 {
     if (! r.valid) return;
+    keyCandidates = r.guitar ? std::vector<milion::dsp::KeyCandidate>() : r.keyCandidates;
     analysisUndo.clear();
     matchUndoPending = false;
     auto set = [this] (const char* pid, float v)
@@ -617,11 +618,26 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     set (id::gateThresh, juce::jlimit (-90.f, -20.f, r.noiseFloorDb + gainAfter + 10.f));
     set (id::gateOn, r.noiseFloorDb > -65.f ? 1.f : 0.f);
 
-    if (! r.guitar && r.key >= 0 && r.keyConfidence > 0.7f)
+    if (! r.guitar && r.key >= 0 && r.keyConfident)
     {
         set (id::pitchKey, (float) r.key);
         set (id::pitchScale, (float) r.scaleIndex);
     }
+}
+
+void MilionProcessor::chooseKey (int key, int scaleIndex)
+{
+    auto set = [this] (const char* pid, float v)
+    {
+        if (auto* prm = apvts.getParameter (pid))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+            prm->endChangeGesture();
+        }
+    };
+    set (milion::id::pitchKey, (float) juce::jlimit (0, 11, key));
+    set (milion::id::pitchScale, (float) scaleIndex);
 }
 
 void MilionProcessor::switchSource (int newSource)
@@ -630,6 +646,7 @@ void MilionProcessor::switchSource (int newSource)
     const int cur = choice (milion::id::source);
     if (cur == newSource) return;
     analysisUndo.clear(); matchUndoPending = false;
+    keyCandidates.clear();
 
     modeSnapshot[(size_t) cur] = apvts.copyState();
     modePresetName[(size_t) cur] = currentPresetName;

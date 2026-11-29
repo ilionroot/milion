@@ -1,5 +1,6 @@
 #pragma once
 #include "Pitch.h"
+#include "KeyDetect.h"
 #include <juce_dsp/juce_dsp.h>
 #include <numeric>
 #include "../Text.h"
@@ -16,7 +17,10 @@ struct AnalysisResult
     float sibilanceHz = 6500, dsThreshDb = -12;
     float presDeltaDb = 0, airDeltaDb = 0, warmthDeltaDb = 0;
     int key = -1, scaleIndex = -1; float keyConfidence = 0;
+    bool keyConfident = false;              // só então o Analisar troca o tom da afinação
+    std::vector<KeyCandidate> keyCandidates; // até 3 tons prováveis, o melhor primeiro
     bool noiseMeasured = true; // false quando o trecho não tinha pausas (piso estimado)
+    PitchClassStats keyStats; int keyAnalyses = 0; // notas somadas desta e das análises anteriores
     juce::String summary;
 };
 
@@ -71,9 +75,20 @@ public:
         return true;
     }
 
-    void run() override { result = analyse (buffer, sr, guitar); resultReady.store (true); }
+    void run() override
+    {
+        if (resetKey.exchange (false)) { keyHistory = {}; keyCount.store (0); }
+        result = analyse (buffer, sr, guitar, &keyHistory, keyCount.load());
+        if (result.keyAnalyses > keyCount.load()) { keyHistory = result.keyStats; keyCount.store (result.keyAnalyses); }
+        resultReady.store (true);
+    }
 
-    static AnalysisResult analyse (const std::vector<float>& x, double sr, bool guitarMode)
+    // O tom soma as notas de todas as análises (voz e violão da mesma música) até recomeçar.
+    int keyHistoryCount() const { return keyCount.load(); }
+    void resetKeyHistory() { resetKey.store (true); keyCount.store (0); }
+
+    static AnalysisResult analyse (const std::vector<float>& x, double sr, bool guitarMode,
+                                   const PitchClassStats* keyHistoryIn = nullptr, int keyHistoryAnalyses = 0)
     {
         AnalysisResult res; res.guitar = guitarMode;
         const int frame = 2048, hopF = 1024;
@@ -198,11 +213,11 @@ public:
         const double sibRel = bandDb (sib, res.sibilanceHz / 1.26, res.sibilanceHz * 1.26) - bandDb (sib, 60, 16000);
         res.dsThreshDb = (float) std::clamp (sibRel - 6.0, -30.0, 0.0);
 
-        // ---- Altura: nota mais grave e tom (histograma de classes de altura x perfis de Krumhansl).
+        // ---- Altura: nota mais grave e tom (ver KeyDetect.h).
         YinDetector yin; yin.prepare (sr);
         const int dec = yin.decimation(), w = yin.decimatedWindow();
-        std::vector<float> d ((size_t) w), midis;
-        std::array<double, 12> hist {};
+        std::vector<float> d ((size_t) w), midis, frameMidis;
+        std::vector<int> pitchFrames;
         juce::ignoreUnused (dec);
         for (int f : active)
         {
@@ -219,8 +234,8 @@ public:
             {
                 const float m = hzToMidi (r.hz);
                 midis.push_back (m);
-                const int pc = ((int) std::lround (m) % 12 + 12) % 12;
-                hist[(size_t) pc] += std::pow (10.0, rmsDb[(size_t) f] / 20.0);
+                pitchFrames.push_back (f);
+                frameMidis.push_back (m);
             }
         }
         if (midis.size() > 10)
@@ -231,38 +246,39 @@ public:
         if (guitarMode) res.hpfHz = 60.0f;
         else res.hpfHz = std::clamp (res.lowestHz * 0.75f, 60.0f, 140.0f);
 
-        static const double maj[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
-        static const double mnr[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
-        auto corr = [&] (const double* prof, int key)
         {
-            double mx = 0, my = 0;
-            for (int i = 0; i < 12; ++i) { mx += hist[(size_t) i]; my += prof[i]; }
-            mx /= 12; my /= 12;
-            double num = 0, dx = 0, dy = 0;
-            for (int i = 0; i < 12; ++i)
+            // Voz: notas da melodia. Violão: cromagrama dos acordes.
+            const auto now = guitarMode ? KeyDetector::collectChroma (specs, binHz, hopF / sr)
+                                        : KeyDetector::collect (pitchFrames, frameMidis, hopF / sr);
+            res.keyStats = now;
+            res.keyAnalyses = keyHistoryAnalyses + (now.total() >= 0.5 ? 1 : 0);
+            if (keyHistoryIn != nullptr && keyHistoryAnalyses > 0) res.keyStats += *keyHistoryIn;
+            const auto ke = KeyDetector::estimate (res.keyStats);
+            if (ke.valid)
             {
-                const double a = hist[(size_t) ((i + key) % 12)] - mx, b = prof[i] - my;
-                num += a * b; dx += a * a; dy += b * b;
+                res.key = ke.key; res.scaleIndex = ke.scaleIndex;
+                res.keyConfidence = ke.confidence; res.keyConfident = ke.confident;
+                res.keyCandidates = ke.candidates;
             }
-            return num / std::sqrt (std::max (1e-12, dx * dy));
-        };
-        double best = -2;
-        if (std::accumulate (hist.begin(), hist.end(), 0.0) > 0)
-            for (int k = 0; k < 12; ++k)
-            {
-                const double a = corr (maj, k), b = corr (mnr, k);
-                if (a > best) { best = a; res.key = k; res.scaleIndex = 1; }
-                if (b > best) { best = b; res.key = k; res.scaleIndex = 2; }
-            }
-        res.keyConfidence = (float) best;
+        }
 
         // ---- Resumo legível.
         static const juce::String nn[12] = { "Dó"_u, "Dó#"_u, "Ré"_u, "Ré#"_u, "Mi", "Fá"_u, "Fá#"_u, "Sol", "Sol#", "Lá"_u, "Lá#"_u, "Si" };
         juce::String s;
-        if (! guitarMode && res.key >= 0 && res.keyConfidence > 0.7f)
-            s << "Tom: " << nn[res.key] << (res.scaleIndex == 1 ? " maior" : " menor") << "  |  ";
-        else if (! guitarMode && res.key >= 0)
-            s << "Tom incerto (parece " << nn[res.key] << (res.scaleIndex == 1 ? " maior" : " menor") << "; mantive o seu)  |  ";
+        auto keyName = [&] (int k, int sc) { return nn[k] + (sc == 1 ? " maior" : " menor"); };
+        const juce::String summed = res.keyAnalyses > 1 ? ", somando " + juce::String (res.keyAnalyses) + juce::String (" análises"_u) : juce::String();
+        if (guitarMode && res.key >= 0)
+            s << (res.keyConfident ? "Tom do violão: "_u : "Tom do violão incerto: "_u) << keyName (res.key, res.scaleIndex)
+              << " (vale para a voz" << summed << ")  |  "_u;
+        else if (res.key >= 0 && res.keyConfident)
+            s << "Tom: " << keyName (res.key, res.scaleIndex) << (summed.isEmpty() ? juce::String() : " (" + summed.substring (2) + ")") << "  |  ";
+        else if (res.key >= 0)
+        {
+            s << "Tom incerto (parece " << keyName (res.key, res.scaleIndex);
+            if (res.keyCandidates.size() > 1)
+                s << " ou " << keyName (res.keyCandidates[1].key, res.keyCandidates[1].scaleIndex);
+            s << "; mantive o seu, escolha em Tom)  |  "_u;
+        }
         if (! guitarMode && midis.size() > 10)
         {
             const int ln = (int) std::lround (hzToMidi (res.lowestHz));
@@ -285,5 +301,8 @@ private:
     std::atomic<int> writePos { 0 };
     std::atomic<bool> capturing { false }, resultReady { false }, bufferFull { false };
     AnalysisResult result;
+    PitchClassStats keyHistory;         // só a thread de análise mexe
+    std::atomic<int> keyCount { 0 };
+    std::atomic<bool> resetKey { false };
 };
 } // namespace milion::dsp

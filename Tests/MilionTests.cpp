@@ -1957,6 +1957,216 @@ public:
     }
 };
 
+
+// =================================================================================================
+// Quadros sintéticos de altura (MIDI) como o YIN entregaria: nota com vibrato, glissando de entrada
+// e pausas entre frases. notes: {midi, segundos}; midi < 0 = pausa.
+struct SynthPitch { std::vector<int> frames; std::vector<float> midis; };
+static SynthPitch synthPitch (const std::vector<std::pair<float, double>>& notes, float detuneCents, double frameSec)
+{
+    SynthPitch sp; int f = 0; float prev = -1;
+    for (auto [m, sec] : notes)
+    {
+        const int n = (int) std::lround (sec / frameSec);
+        if (m < 0) { f += n; prev = -1; continue; }
+        for (int i = 0; i < n; ++i, ++f)
+        {
+            float v = m + detuneCents / 100.f + 0.25f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 5.5 * i * frameSec);
+            if (prev >= 0 && i < 3) v = prev + (v - prev) * (float) (i + 1) / 4.f; // glissando
+            sp.frames.push_back (f); sp.midis.push_back (v);
+        }
+        prev = m;
+    }
+    return sp;
+}
+
+class KeyDetectTests : public juce::UnitTest
+{
+public:
+    KeyDetectTests() : juce::UnitTest ("Tom", "Milion") {}
+
+    void runTest() override
+    {
+        using milion::dsp::KeyDetector;
+        const double fs = 1024.0 / 48000.0;
+        const float P = -1;
+        // Lá maior (= Fá# menor), usando as 7 notas, frases terminando em Lá.
+        const std::vector<std::pair<float, double>> aMajor {
+            { 69, .4 }, { 71, .3 }, { 73, .3 }, { 74, .3 }, { 76, .5 }, { 73, .3 }, { 69, .7 }, { P, .4 },
+            { 66, .3 }, { 68, .3 }, { 69, .3 }, { 71, .4 }, { 64, .4 }, { 69, .8 }, { P, .4 },
+            { 74, .3 }, { 73, .3 }, { 71, .3 }, { 68, .4 }, { 69, .9 } };
+        auto sameSet = [] (int key, int scale, int majorTonic)
+        { return (scale == 1 && key == majorTonic) || (scale == 2 && key == (majorTonic + 9) % 12); };
+
+        beginTest ("Tom: acha o conjunto de notas mesmo com o cantor 45 cents abaixo"_u);
+        {
+            const auto sp = synthPitch (aMajor, -45.f, fs);
+            const auto e = KeyDetector::estimate (sp.frames, sp.midis, fs);
+            expect (e.confident, "confiança " + juce::String (e.confidence));
+            expect (sameSet (e.key, e.scaleIndex, 9), "tom " + juce::String (e.key) + "/" + juce::String (e.scaleIndex));
+            expectWithinAbsoluteError (e.tuningCents, -45.f, 8.f);
+
+            // O método antigo (arredondar cada quadro) espalha as notas: muita duração cai fora da escala.
+            std::array<double, 12> naive {};
+            for (auto m : sp.midis) naive[(size_t) (((int) std::lround (m)) % 12)] += 1;
+            double out = 0, all = 0;
+            for (int p = 0; p < 12; ++p)
+            { all += naive[(size_t) p]; if (! ((KeyDetector::majorMask >> ((p - 9 + 12) % 12)) & 1)) out += naive[(size_t) p]; }
+            expect (out / all > 0.15, "o caso de teste precisa derrubar o método antigo");
+        }
+
+        beginTest ("Tom: frases terminando em Fá# escolhem Fá# menor e não Lá maior"_u);
+        {
+            const auto sp = synthPitch ({
+                { 66, .5 }, { 69, .3 }, { 71, .3 }, { 73, .4 }, { 69, .3 }, { 66, .8 }, { P, .4 },
+                { 64, .3 }, { 66, .3 }, { 68, .3 }, { 69, .3 }, { 71, .3 }, { 73, .4 }, { 66, .8 }, { P, .4 },
+                { 74, .3 }, { 73, .3 }, { 69, .3 }, { 68, .3 }, { 66, .9 } }, 10.f, fs);
+            const auto e = KeyDetector::estimate (sp.frames, sp.midis, fs);
+            expect (e.confident);
+            expectEquals (e.key, 6); expectEquals (e.scaleIndex, 2);
+        }
+
+        beginTest ("Tom: só pentatônica fica incerto, mas a resposta certa está entre as candidatas"_u);
+        {
+            const auto sp = synthPitch ({
+                { 60, .4 }, { 62, .4 }, { 64, .4 }, { 67, .4 }, { 69, .4 }, { 67, .4 }, { 64, .4 }, { 60, .8 }, { P, .4 },
+                { 69, .4 }, { 67, .4 }, { 64, .4 }, { 62, .4 }, { 60, .9 } }, 0.f, fs);
+            const auto e = KeyDetector::estimate (sp.frames, sp.midis, fs);
+            expect (! e.confident);
+            expectEquals ((int) e.candidates.size(), 3);
+            bool found = false;
+            for (auto& c : e.candidates) found = found || sameSet (c.key, c.scaleIndex, 0);
+            expect (found);
+            expect (sameSet (e.key, e.scaleIndex, 0), "a primeira candidata deve ser Dó maior / Lá menor");
+        }
+
+        beginTest ("Tom: pouco material não afirma o tom"_u);
+        {
+            const auto sp = synthPitch ({ { 69, .3 }, { 71, .3 }, { 73, .4 } }, 0.f, fs);
+            expect (! KeyDetector::estimate (sp.frames, sp.midis, fs).confident);
+        }
+
+        beginTest ("Analisar acha o tom de uma melodia cantada desafinada"_u);
+        {
+            std::vector<float> x;
+            double ph = 0;
+            for (auto [m, sec] : aMajor)
+            {
+                const int n = (int) (sec * kSr);
+                const double hz = m < 0 ? 0 : 440.0 * std::pow (2.0, (m - 69 - 0.4) / 12.0);
+                for (int i = 0; i < n; ++i)
+                {
+                    const double vib = hz * std::pow (2.0, 0.2 * std::sin (2.0 * juce::MathConstants<double>::pi * 5.5 * i / kSr) / 12.0);
+                    x.push_back (m < 0 ? 0.f : harmonicSample (ph, vib));
+                }
+            }
+            while (x.size() < (size_t) (10 * kSr)) x.push_back (0.f);
+            const auto r = milion::dsp::Assistant::analyse (x, kSr, false);
+            expect (r.keyConfident, r.summary);
+            expect (sameSet (r.key, r.scaleIndex, 9), r.summary);
+            expect (r.summary.startsWith ("Tom: "), r.summary);
+        }
+
+        // Violão sintético: acordes com harmônicos, ataque de palhetada (ruído) e afinação deslocada.
+        auto strum = [] (const std::vector<std::vector<int>>& chords, double secEach, float detuneCents, int loops)
+        {
+            std::vector<float> x;
+            juce::Random rnd (7);
+            for (int l = 0; l < loops; ++l)
+                for (auto& ch : chords)
+                {
+                    const int n = (int) (secEach * kSr);
+                    std::vector<double> ph (ch.size() * 8, 0.0);
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const double t = i / kSr, env = std::exp (-t * 1.2);
+                        double v = 0;
+                        for (size_t k = 0; k < ch.size(); ++k)
+                        {
+                            const double f0 = 440.0 * std::pow (2.0, (ch[k] - 69 + detuneCents / 100.0) / 12.0);
+                            for (int h = 1; h <= 8; ++h)
+                                v += std::sin (2.0 * juce::MathConstants<double>::pi * f0 * h * t) / h * std::exp (-t * 0.4 * h);
+                        }
+                        if (t < 0.03) v += (rnd.nextFloat() * 2 - 1) * 2.0 * (1 - t / 0.03);
+                        x.push_back ((float) (0.08 * env * v));
+                    }
+                }
+            while (x.size() < (size_t) (10 * kSr)) x.push_back (0.f);
+            x.resize ((size_t) (10 * kSr));
+            return x;
+        };
+        // Lá maior: A, D, E, F#m (com baixo).
+        const std::vector<std::vector<int>> aChords { { 45, 57, 61, 64 }, { 50, 57, 62, 66 }, { 40, 56, 59, 64 }, { 42, 57, 61, 66 } };
+
+        beginTest ("Tom: violão acha o tom pelos acordes"_u);
+        {
+            const auto r = milion::dsp::Assistant::analyse (strum (aChords, 1.25, 30.f, 2), kSr, true);
+            logMessage ("violão: " + r.summary + " | cobertura " + juce::String (r.keyCandidates.empty() ? 0.f : r.keyCandidates[0].coverage)
+                        + " / " + juce::String (r.keyCandidates.size() > 1 ? r.keyCandidates[1].coverage : 0.f));
+            expect (r.keyConfident, r.summary);
+            expect (sameSet (r.key, r.scaleIndex, 9), r.summary);
+            expect (r.summary.contains ("Tom do violão: "_u), r.summary);
+        }
+
+        beginTest ("Tom: análises somam (violão + voz pentatônica resolve o tom)"_u);
+        {
+            // Voz só com Dó Ré Mi Sol Lá: sozinha fica incerta.
+            std::vector<float> voice; double ph = 0;
+            for (int rep = 0; rep < 2; ++rep)
+                for (float m : { 60.f, 62.f, 64.f, 67.f, 69.f, 67.f, 64.f, 60.f, -1.f })
+                    for (int i = 0; i < (int) (0.55 * kSr); ++i)
+                        voice.push_back (m < 0 ? 0.f : harmonicSample (ph, 440.0 * std::pow (2.0, (m - 69) / 12.0)));
+            voice.resize ((size_t) (10 * kSr), 0.f);
+            const auto alone = milion::dsp::Assistant::analyse (voice, kSr, false);
+            expect (! alone.keyConfident, alone.summary);
+
+            // Base em Dó maior: C, F, G, Am.
+            const auto g = milion::dsp::Assistant::analyse (strum ({ { 48, 60, 64, 67 }, { 41, 60, 65, 69 }, { 43, 59, 62, 67 }, { 45, 60, 64, 69 } }, 1.25, 0.f, 2), kSr, true);
+            expectEquals (g.keyAnalyses, 1);
+            const auto both = milion::dsp::Assistant::analyse (voice, kSr, false, &g.keyStats, g.keyAnalyses);
+            expectEquals (both.keyAnalyses, 2);
+            expect (both.keyConfident, both.summary);
+            expect (sameSet (both.key, both.scaleIndex, 0), both.summary);
+            expect (both.summary.contains ("somando 2"), both.summary);
+        }
+
+        beginTest ("Tom: recomeçar a contagem zera as análises somadas"_u);
+        {
+            milion::dsp::Assistant a;
+            a.resetKeyHistory();
+            expectEquals (a.keyHistoryCount(), 0);
+        }
+
+        beginTest ("Tom: botão mostra as candidatas e escolher aplica na afinação"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            expect (! ed.getKeyButton().isVisible());
+
+            milion::dsp::AnalysisResult r;
+            r.valid = true; r.key = 6; r.scaleIndex = 2; r.keyConfident = false;
+            r.keyCandidates = { { 6, 2, 0.97f }, { 1, 2, 0.9f }, { 11, 1, 0.85f } };
+            const float keyBefore = p.apvts.getRawParameterValue (milion::id::pitchKey)->load();
+            p.applyAnalysis (r);
+            expectEquals (p.apvts.getRawParameterValue (milion::id::pitchKey)->load(), keyBefore, "incerto não troca o tom");
+            expectEquals ((int) p.keyCandidates.size(), 3);
+
+            ed.timerCallbackForTests();
+            expect (ed.getKeyButton().isVisible());
+            expectEquals (ed.keyMenu().getNumItems(), 7); // título + 3 candidatas com as relativas
+
+            p.chooseKey (6, 2);
+            expectEquals ((int) p.apvts.getRawParameterValue (milion::id::pitchKey)->load(), 6);
+            expectEquals ((int) p.apvts.getRawParameterValue (milion::id::pitchScale)->load(), 2);
+            ed.timerCallbackForTests();
+            expect (ed.getKeyButton().getButtonText().contains ("menor"), ed.getKeyButton().getButtonText());
+
+            r.guitar = true; p.applyAnalysis (r);
+            expect (p.keyCandidates.empty(), "violão ainda não tem candidatas");
+        }
+    }
+};
+
 // Proteção contra estouro: limitador true peak no fim da cadeia.
 class ProtectionTests : public juce::UnitTest
 {
@@ -2131,6 +2341,7 @@ static HarmonyTests harmonyTests;
 static RiderBreathTests riderBreathTests;
 static PresetFeatureTests presetFeatureTests;
 static CustomMicTests customMicTests;
+static KeyDetectTests keyDetectTests;
 static ProtectionTests protectionTests;
 
 int main()
