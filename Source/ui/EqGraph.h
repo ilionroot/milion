@@ -308,13 +308,14 @@ public:
     }
     int numNodes() const { return (int) nodes.size(); }
 
-    // Soma de todos os EQs desenhados (o que o áudio recebe desses blocos).
+    // Soma de todos os EQs (os desenhados e os sem ponto): o que o áudio recebe.
     double totalResponseDb (double hz) const
     {
         const double sr = proc.getSampleRateSafe();
         double db = 0;
         for (int i = 0; i < (int) nodes.size(); ++i) db += responseOf (i, settingsFor (i), sr, hz);
-        return db;
+        // Mais os EQs sem ponto aqui (microfone/violão, referência e macros): a curva é o que o áudio recebe.
+        return db + proc.hiddenEqResponseDb (hz);
     }
 
 private:

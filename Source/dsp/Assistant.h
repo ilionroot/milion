@@ -3,6 +3,7 @@
 #include "KeyDetect.h"
 #include <juce_dsp/juce_dsp.h>
 #include <numeric>
+#include <functional>
 #include "../Text.h"
 
 namespace milion::dsp
@@ -38,10 +39,14 @@ public:
         writePos.store (0); capturing.store (false);
     }
 
-    void start (bool guitarMode)
+    // inputEqDb: curva (dB por Hz) que o plugin já aplica depois do ponto em que o assistente ouve
+    // (correção do microfone/violão). A análise conta com ela para não corrigir duas vezes.
+    using EqCurve = std::function<double (double)>;
+    void start (bool guitarMode, EqCurve inputEqDb = {})
     {
         if (isThreadRunning()) return;
         guitar = guitarMode;
+        preEq = std::move (inputEqDb);
         resultReady.store (false);
         writePos.store (0);
         capturing.store (true);
@@ -78,7 +83,7 @@ public:
     void run() override
     {
         if (resetKey.exchange (false)) { keyHistory = {}; keyCount.store (0); }
-        result = analyse (buffer, sr, guitar, &keyHistory, keyCount.load());
+        result = analyse (buffer, sr, guitar, &keyHistory, keyCount.load(), preEq);
         if (result.keyAnalyses > keyCount.load()) { keyHistory = result.keyStats; keyCount.store (result.keyAnalyses); }
         resultReady.store (true);
     }
@@ -88,7 +93,8 @@ public:
     void resetKeyHistory() { resetKey.store (true); keyCount.store (0); }
 
     static AnalysisResult analyse (const std::vector<float>& x, double sr, bool guitarMode,
-                                   const PitchClassStats* keyHistoryIn = nullptr, int keyHistoryAnalyses = 0)
+                                   const PitchClassStats* keyHistoryIn = nullptr, int keyHistoryAnalyses = 0,
+                                   const EqCurve& inputEqDb = {})
     {
         AnalysisResult res; res.guitar = guitarMode;
         const int frame = 2048, hopF = 1024;
@@ -164,7 +170,11 @@ public:
         // Bandas de 1/6 de oitava, 50 Hz a 16 kHz, e reta de referência ajustada em 150 Hz-8 kHz.
         std::vector<double> fc, lv;
         for (double f = 50; f < std::min (16000.0, sr * 0.45); f *= std::pow (2.0, 1.0 / 6.0))
-        { fc.push_back (f); lv.push_back (bandDb (avg, f / std::pow (2.0, 1.0 / 12.0), f * std::pow (2.0, 1.0 / 12.0))); }
+        {
+            fc.push_back (f);
+            // O que o EQ da tela vai corrigir é o som já com a correção do microfone aplicada.
+            lv.push_back (bandDb (avg, f / std::pow (2.0, 1.0 / 12.0), f * std::pow (2.0, 1.0 / 12.0)) + (inputEqDb ? inputEqDb (f) : 0.0));
+        }
         double sx = 0, sy = 0, sxx = 0, sxy = 0; int cnt = 0;
         for (size_t i = 0; i < fc.size(); ++i)
             if (fc[i] >= 150 && fc[i] <= 8000)
@@ -297,6 +307,7 @@ private:
     static constexpr double seconds = 10.0;
     double sr = 44100;
     bool guitar = false;
+    EqCurve preEq;
     std::vector<float> buffer;
     std::atomic<int> writePos { 0 };
     std::atomic<bool> capturing { false }, resultReady { false }, bufferFull { false };

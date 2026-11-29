@@ -75,7 +75,7 @@ static void buildModulationPanel (ModulePanel& m)
 
 static void buildInputPanel (ModulePanel& m, MilionProcessor& proc, std::function<void()> editMicCurve)
 {
-    m.custom (id::micProfile, std::make_unique<MicCombo> (proc, std::move (editMicCurve))).toggle (id::autoLevel, "Nível auto"_u)
+    m.custom (id::micProfile, std::make_unique<MicCombo> (proc, std::move (editMicCurve))).toggle (id::autoLevel, "Ganho auto")
      .combo (id::gtrString).combo (id::gtrPickup)
      .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
      .knob (id::micAmount, "Correção mic"_u).knob (id::gtrAmount, "Correção violão"_u);
@@ -224,7 +224,8 @@ void MilionEditor::openManual (Manual which)
 MilionEditor::MilionEditor (MilionProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       protection (p.apvts, { [&p] { return p.meters.limGr.load(); }, [&p] { return p.meters.clipped.load(); },
-                             [&p] { return p.meters.saved.load(); }, [&p] { p.resetClipIndicators(); } }),
+                             [&p] { return p.meters.saved.load(); }, [&p] { p.resetClipIndicators(); },
+                             [&p] { return p.levelBoosters(); } }),
       simplePage (p.apvts), pitchEditor (p), harmView (p), harmSections (p), matchGraph (p), eqGraph (p)
 {
     setLookAndFeel (&lnf);
@@ -234,6 +235,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &simpleTab, &mixTab, &eqTab, &pitchTab })
         addAndMakeVisible (*b);
     presetButton.onClick = [this] { showPresetMenu(); };
+    presetButton.setTooltip ("Escolha um preset. Um * no nome indica ajustes ainda não salvos: trocar de preset pergunta antes de perdê-los."_u);
     prevButton.onClick = [this] { stepPreset (-1); };
     nextButton.onClick = [this] { stepPreset (1); };
     saveButton.onClick = [this] { savePreset(); };
@@ -244,7 +246,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     analyseButton.onClick = [this]
     {
         if (proc.assistant.isCapturing() || proc.assistant.isAnalysing()) return;
-        proc.assistant.start ((int) proc.apvts.getRawParameterValue (id::source)->load() == 1);
+        proc.startAnalysis();
         analysisSummary = "Ouvindo... toque ou cante normalmente (com a DAW tocando).";
     };
     addAndMakeVisible (undoAnalysisButton);
@@ -632,6 +634,7 @@ void MilionEditor::updateDependentControls()
     enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider };
     en (*panels[Entrada], { id::micAmount }, (int) proc.apvts.getRawParameterValue (id::micProfile)->load() != 0);
     en (*panels[Entrada], { id::autoLevelTarget }, on (id::autoLevel));
+    en (*panels[Entrada], { id::inGain }, ! on (id::autoLevel)); // o Ganho auto já acerta o volume
     en (*panels[Limpeza], { id::hpfFreq, id::hpfSlope }, on (id::hpfOn));
     en (*panels[Limpeza], { id::popAmount, id::popFreq }, on (id::popOn));
     en (*panels[Limpeza], { id::humFreq }, on (id::humOn));
@@ -717,6 +720,7 @@ void MilionEditor::paint (juce::Graphics& g)
 void MilionEditor::resized()
 {
     auto r = getLocalBounds();
+    if (presetConfirm != nullptr) presetConfirm->setBounds (r);
     auto head = r.removeFromTop (60).reduced (12, 14);
     // Esquerda: o que define o som (modo e preset). Centro: as abas. Direita: os assistentes e os medidores.
     head.removeFromLeft (130);
@@ -916,7 +920,7 @@ void MilionEditor::timerCallback()
     if (page == 5) updateEqBandTitles();
     voiceButton.setToggleState (src == 0, juce::dontSendNotification);
     guitarButton.setToggleState (src == 1, juce::dontSendNotification);
-    presetButton.setButtonText (proc.currentPresetName + "  ▾"_u);
+    presetButton.setButtonText (proc.currentPresetName + (proc.isPresetModified() ? " *" : "") + "  ▾"_u);
     if (analyzerBox.getSelectedItemIndex() != eqGraph.analyzerMode())
         analyzerBox.setSelectedItemIndex (eqGraph.analyzerMode(), juce::dontSendNotification);
 
@@ -1030,7 +1034,7 @@ void MilionEditor::timerCallback()
     juce::String info;
     if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
         info << "Nivelador " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB     ";
-    info << "Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB     "
+    info << "Ganho auto " << juce::String (m.autoGainDb.load(), 1) << " dB     "
          << "Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB     "
          << "Latência "_u << juce::roundToInt (latMs) << " ms";
     if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
@@ -1159,11 +1163,17 @@ void MilionEditor::showPresetMenu()
                             if (r >= 10000)
                             {
                                 const auto f = user[r - 10000];
-                                if (loadUserPreset (proc.apvts, f)) proc.currentPresetName = f.getFileNameWithoutExtension();
+                                requestPresetChange ([this, f]
+                                {
+                                    if (loadUserPreset (proc.apvts, f)) { proc.currentPresetName = f.getFileNameWithoutExtension(); proc.markPresetClean(); }
+                                });
                                 return;
                             }
-                            proc.setCurrentProgram (r - 1);
-                            proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withProgramChanged (true));
+                            requestPresetChange ([this, r]
+                            {
+                                proc.setCurrentProgram (r - 1);
+                                proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withProgramChanged (true));
+                            });
                         });
 }
 
@@ -1180,18 +1190,51 @@ void MilionEditor::stepPreset (int delta)
     for (size_t k = 0; k < idx.size(); ++k) if (idx[k] == proc.getCurrentProgram()) pos = (int) k;
     const int n = (int) idx.size();
     pos = pos < 0 ? (delta > 0 ? 0 : n - 1) : (pos + delta + n) % n;
-    proc.setCurrentProgram (idx[(size_t) pos]);
-    proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withProgramChanged (true));
+    const int target = idx[(size_t) pos];
+    requestPresetChange ([this, target]
+    {
+        proc.setCurrentProgram (target);
+        proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withProgramChanged (true));
+    });
 }
 
-void MilionEditor::savePreset()
+void MilionEditor::requestPresetChange (std::function<void()> change)
+{
+    if (! proc.isPresetModified()) { change(); return; }
+    pendingPresetChange = std::move (change);
+    presetConfirm = std::make_unique<milion::ui::ConfirmPanel> ("Ajustes não salvos"_u,
+        "Você mexeu no preset \""_u + proc.currentPresetName + "\" e ainda não salvou. "
+        "Se trocar agora, esses ajustes se perdem."_u);
+    presetConfirm->addButton ("Salvar antes", SaveFirst, true);
+    presetConfirm->addButton ("Descartar e trocar", Discard);
+    presetConfirm->addButton ("Cancelar", KeepEditing);
+    presetConfirm->cancelId = KeepEditing;
+    // Dentro da janela do plugin (não uma janela solta), cobrindo a tela até responder.
+    presetConfirm->onChoice = [this] (int c) { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MilionEditor> (this), c]
+                                                { if (safe != nullptr) safe->answerUnsavedPreset (c); }); };
+    addAndMakeVisible (*presetConfirm);
+    presetConfirm->setBounds (getLocalBounds());
+    presetConfirm->grabKeyboardFocus();
+}
+
+void MilionEditor::answerUnsavedPreset (int choice)
+{
+    presetConfirm.reset();
+    auto change = std::move (pendingPresetChange);
+    pendingPresetChange = nullptr;
+    if (change == nullptr) return;
+    if (choice == Discard) change();
+    else if (choice == SaveFirst) savePreset (std::move (change)); // troca só depois de salvar
+}
+
+void MilionEditor::savePreset (std::function<void()> afterSave)
 {
     auto* w = new juce::AlertWindow ("Salvar preset", "Nome do preset:", juce::MessageBoxIconType::NoIcon, this);
     w->addTextEditor ("name", proc.currentPresetName);
     w->addButton ("Salvar", 1, juce::KeyPress (juce::KeyPress::returnKey));
     w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     juce::Component::SafePointer<MilionEditor> safe (this);
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, afterSave] (int result)
     {
         if (result != 1 || safe == nullptr) return;
         const auto name = w->getTextEditorContents ("name").trim();
@@ -1199,7 +1242,9 @@ void MilionEditor::savePreset()
         if (saveUserPreset (safe->proc.apvts, name))
         {
             safe->proc.currentPresetName = name;
+            safe->proc.markPresetClean();
             safe->analysisSummary = "Preset salvo em " + userPresetFolder().getFullPathName();
+            if (afterSave) afterSave();
         }
     }), true);
 }
