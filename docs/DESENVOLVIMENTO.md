@@ -30,7 +30,7 @@ CMakeLists.txt            # alvos do plugin e da ferramenta de testes; baixa o J
 Source/
   Parameters.h/.cpp       # IDs, faixas e formatos de todos os parâmetros; perfis de microfone/violão; escalas
   PluginProcessor.h/.cpp  # cadeia de áudio, latência, estado, Analisar/Desfazer, prévia
-  PluginEditor.h/.cpp     # janela: cabeçalho, grade de blocos (aba Mix) e aba Afinação
+  PluginEditor.h/.cpp     # janela: cabeçalho, aba Mix, Afinação, Harmonias e Referência
   Presets.h/.cpp          # presets de fábrica (por categoria) e presets do usuário
   Text.h                  # literal "texto"_u para strings UTF-8 com acento
   dsp/
@@ -67,7 +67,7 @@ O processamento acontece em `MilionProcessor::processBlock`, em sub-blocos de at
 flowchart LR
   IN[Entrada + ganho] --> AL[Nível automático] --> HPF[Corte de graves] --> POP[Anti-pop] --> HUM[Anti-zumbido]
   HUM --> DN[Redução de ruído<br/>latência fixa] --> GATE[Gate] --> MIC[Perfil mic/violão]
-  MIC --> PITCH[Afinação PSOLA<br/>latência fixa] --> EQC[EQ corretivo] --> COMP[Compressor] --> DS[De-esser]
+  MIC --> PITCH[Afinação PSOLA + harmonias<br/>latência fixa] --> EQC[EQ corretivo] --> COMP[Compressor] --> DS[De-esser]
   DS --> AMP[Amp] --> TONE[EQ de tom] --> VEQ[EQ visual<br/>+ analisador] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
   DBL --> DLY[Delay] & RVB[Reverb]
   DLY --> OUT[Largura + saída + limitador + mix geral]
@@ -80,6 +80,7 @@ flowchart LR
 - **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
 - **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.
 - **Afinação**: `YinDetector` (detecção), `PitchCorrector` (decide o deslocamento: escala, tolerância, humanizar, vibrato ou notas manuais) e `PitchEngine` (PSOLA com marcas alinhadas aos pulsos glotais). Com intensidade 0 a saída é idêntica à entrada (teste nulo).
+- **Harmonias** (`dsp/Pitch.h`, `dsp/Harmony.h`): a mesma análise do `PitchEngine` alimenta até 3 sínteses PSOLA extras. O `HarmonyPlanner` escolhe a nota de cada voz (graus da escala com `harmonyTarget`, ou notas MIDI seguradas) e o `HarmonyMixer` aplica atraso humano, volume e pan. As vozes saem alinhadas com a voz principal, então a latência não muda.
 - **Edição manual**: `PitchCapture` guarda altura e áudio durante a gravação; `NoteStore` (protegido por `SpinLock`, o áudio só usa `try-lock`) guarda as notas; `PreviewPlayer` toca a prévia por um `AudioDeviceManager` próprio, independente da DAW.
 
 ## Regras do código em tempo real

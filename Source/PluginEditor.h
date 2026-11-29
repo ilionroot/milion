@@ -4,6 +4,7 @@
 #include "ui/PitchEditor.h"
 #include "ui/MatchGraph.h"
 #include "ui/EqGraph.h"
+#include "ui/HarmonyView.h"
 #include "ui/OneKnobPage.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -32,7 +33,7 @@ private:
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
     juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
-    juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, refTab { "Referência"_u };
+    juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
 
@@ -53,6 +54,13 @@ private:
                      resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" };
     juce::Slider flattenSlider;
     juce::Label flattenLabel, liveLabel, flattenHintL, flattenHintR;
+
+    // Página Harmonias
+    juce::Component harmPage;
+    std::unique_ptr<milion::ui::ModulePanel> harmPanel;
+    std::array<std::unique_ptr<milion::ui::ModulePanel>, 3> voicePanels;
+    milion::ui::HarmonyView harmView;
+    juce::Label harmLive, harmHelp;
 
     // Página Referência
     juce::Component refPage;

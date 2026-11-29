@@ -11,6 +11,7 @@
 #include "dsp/Match.h"
 #include "dsp/VisualEq.h"
 #include "dsp/Spectrum.h"
+#include "dsp/Harmony.h"
 #include "dsp/Macros.h"
 
 class MilionProcessor : public juce::AudioProcessor
@@ -28,7 +29,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "Milion"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; } // modo MIDI das harmonias
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 6.0; }
@@ -93,6 +94,8 @@ public:
     juce::String refName;
     float pitchDetectedMidi() const { return pitch.detectedMidi.load(); }
     float pitchTargetMidi() const { return pitch.targetMidi.load(); }
+    float pitchShiftSemis() const { return pitch.shiftSemis.load(); }
+    float harmonyMidi (int voice) const { return pitch.harmonyMidi[(size_t) voice].load(); }
     double getSampleRateSafe() const { return currentSr; }
 
     // EQ visual: o analisador só trabalha enquanto a aba EQ está aberta (a interface liga analyzerWanted).
@@ -131,6 +134,7 @@ private:
     milion::dsp::AdaptiveGate gate;
     milion::dsp::ProfileEq micEq, gtrEq;
     milion::dsp::PitchEngine pitch;
+    milion::dsp::HarmonyMixer harmMixer;
     std::array<milion::dsp::DelayLine, 2> pitchBypassDelay, dryDelay;
     milion::dsp::Compressor comp, punchComp;
     milion::dsp::DeEsser deEsser;
@@ -144,10 +148,10 @@ private:
     milion::dsp::EnvelopeFollower duckEnv;
     milion::dsp::VisualEq<milion::kVeqBands> visualEq;
 
-    juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet;
+    juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet, harmBuf;
     std::vector<float> mono, duckGainDly, duckGainRvb;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
-    bool lastPitchOn = false;
+    bool lastEngineRan = false;
     // Estado efetivo depois das macros do modo "um botão" (calculado em updateModules).
     milion::dsp::Macros macros;
     bool compActive = false, gritActive = false, rvbActive = false;
