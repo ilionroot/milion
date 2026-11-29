@@ -34,7 +34,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     maxBlock = std::max (32, samplesPerBlock);
 
     work.setSize (2, maxBlock); dry.setSize (2, maxBlock); punchBuf.setSize (2, maxBlock);
-    fxWet.setSize (2, maxBlock); rvbWet.setSize (2, maxBlock);
+    fxWet.setSize (2, maxBlock); rvbWet.setSize (2, maxBlock); harmBuf.setSize (HarmonyMixer::kVoices, maxBlock);
     mono.assign ((size_t) maxBlock, 0.f); duckGainDly.assign ((size_t) maxBlock, 1.f); duckGainRvb.assign ((size_t) maxBlock, 1.f);
     breathMask = std::make_unique<bool[]> ((size_t) maxBlock);
 
@@ -46,6 +46,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     gate.prepare (sampleRate);
     micEq.prepare (sampleRate); gtrEq.prepare (sampleRate);
     pitch.prepare (sampleRate);
+    harmMixer.prepare (sampleRate);
+    lastEngineRan = false;
     comp.prepare (sampleRate); punchComp.prepare (sampleRate);
     deEsser.prepare (sampleRate);
     grit.prepare (sampleRate);
@@ -107,8 +109,26 @@ void MilionProcessor::updateModules()
     ps.amount = p (id::pitchAmount) / 100.f;
     ps.vibrato = p (id::pitchVibrato) / 100.f;
     ps.transpose = p (id::pitchTranspose);
+    if (! on (id::pitchOn)) { ps.amount = 0; ps.transpose = 0; } // afinação desligada: as harmonias seguem a voz como ela é
     pitch.settings = ps;
     pitch.formantSemis = p (id::pitchFormant);
+
+    // Harmonias (só no modo Voz). Usam o mesmo tom e escala da afinação.
+    HarmonySettings hs;
+    hs.enabled = on (id::harmOn) && ! guitar;
+    hs.midi = choice (id::harmMode) == 1;
+    hs.key = ps.key; hs.scaleMask = ps.scaleMask;
+    for (size_t k = 0; k < (size_t) HarmonySettings::kVoices; ++k)
+    {
+        const auto& ids = id::harmonyVoices()[k];
+        auto& v = hs.voices[k];
+        v.on = on (ids.on);
+        v.interval = choice (ids.interval);
+        v.formantSemis = p (ids.formant);
+        v.humanize = p (ids.humanize) / 100.f;
+        harmMixer.setVoice ((int) k, hs.enabled && v.on, p (ids.level), p (ids.pan) / 100.f, v.humanize);
+    }
+    pitch.harmony = hs;
 
     // EQs
     mudEq.active = nasalEq.active = on (id::eqcOn);
@@ -177,7 +197,7 @@ static float peakDb (const juce::AudioBuffer<float>& b, int numCh, int n)
     return gainToDb (m);
 }
 
-void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int totalIn = getTotalNumInputChannels(), totalOut = getTotalNumOutputChannels();
@@ -198,6 +218,15 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const bool previewing = false; // a prévia agora toca direto na saída do computador (PreviewPlayer)
 
     updateModules();
+
+    // Teclado MIDI: no modo MIDI das harmonias, as notas seguradas definem as vozes.
+    for (const auto meta : midi)
+    {
+        const auto msg = meta.getMessage();
+        if (msg.isNoteOn()) pitch.noteOn (msg.getNoteNumber());
+        else if (msg.isNoteOff()) pitch.noteOff (msg.getNoteNumber());
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff()) pitch.allNotesOff();
+    }
 
     for (int start = 0; start < numSamples; start += maxBlock)
     {
@@ -268,14 +297,21 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         micEq.process (w, 2, n);
         if (guitar) gtrEq.process (w, 2, n);
 
-        // Afinação (mono) ou atraso equivalente.
+        // Afinação (mono) ou atraso equivalente. O mesmo motor gera as harmonias.
         const bool pitchOn = on (id::pitchOn);
-        if (pitchOn)
+        const bool harmOn = pitch.harmony.enabled;
+        const bool engineRuns = pitchOn || harmOn || capture.armed.load(); // grava a melodia mesmo com a afinação desligada
+        float* const* hv = harmBuf.getArrayOfWritePointers();
+        if (engineRuns)
         {
-            if (! lastPitchOn) pitch.reset();
+            if (! lastEngineRan) { pitch.reset(); harmMixer.reset(); }
             pitch.setHostTime (blockTime, blockPlaying);
             for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
-            pitch.process (mono.data(), n);
+            pitch.process (mono.data(), n, harmOn ? hv : nullptr);
+        }
+        lastEngineRan = engineRuns;
+        if (pitchOn)
+        {
             for (int i = 0; i < n; ++i)
             {
                 pitchBypassDelay[0].push (w[0][i]); pitchBypassDelay[1].push (w[1][i]); // mantém histórico
@@ -284,12 +320,6 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
         else
         {
-            if (capture.armed.load()) // captura mesmo com a afinação desligada
-            {
-                pitch.setHostTime (blockTime, blockPlaying);
-                for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
-                pitch.process (mono.data(), n);
-            }
             for (int c = 0; c < 2; ++c)
                 for (int i = 0; i < n; ++i)
                 {
@@ -297,7 +327,8 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                     w[c][i] = pitchBypassDelay[(size_t) c].readInt (pitch.getLatency());
                 }
         }
-        lastPitchOn = pitchOn;
+        // Vozes extras entram aqui, antes do EQ, compressor e efeitos: soam como um coro na mesma sala.
+        if (harmOn) harmMixer.process (hv, w[0], w[1], n);
 
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);
 
