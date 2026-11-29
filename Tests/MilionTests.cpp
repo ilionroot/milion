@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
+#include "../Source/PluginEditor.h"
 
 namespace
 {
@@ -323,12 +324,120 @@ public:
     }
 };
 
+// Edição manual: os gráficos mostram a curva que o processamento realmente usa e mexem nos parâmetros certos.
+class ManualEditTests : public juce::UnitTest
+{
+public:
+    ManualEditTests() : juce::UnitTest ("Edição manual (gráficos)"_u, "Milion") {}
+
+    static float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+
+    void runTest() override
+    {
+        using milion::dsp::Compressor;
+        beginTest ("O estilo do compressor muda a curva desenhada"_u);
+        {
+            Compressor::Settings s; s.ratio = 8.f; s.kneeDb = 2.f; s.attackMs = 20.f;
+            s.style = Compressor::Clean;
+            expectEquals (Compressor::effective (s).ratio, 8.f);
+            s.style = Compressor::Bus;
+            expectEquals (Compressor::effective (s).ratio, 4.f);
+            expectEquals (Compressor::effective (s).kneeDb, 8.f);
+            s.style = Compressor::Opto;
+            expectEquals (Compressor::effective (s).kneeDb, 10.f);
+            expectWithinAbsoluteError (Compressor::effective (s).attackMs, 30.f, 0.001f);
+            s.style = Compressor::Limit;
+            expectEquals (Compressor::effective (s).ratio, 100.f);
+            Compressor::Settings c; c.threshDb = -30.f; c.ratio = 4.f; c.kneeDb = 0.f;
+            expectWithinAbsoluteError (Compressor::reductionDb (c, -18.f), 9.f, 0.001f);
+            expectEquals (Compressor::reductionDb (c, -40.f), 0.f);
+        }
+
+        beginTest ("A curva do gráfico bate com a redução real do compressor"_u);
+        for (int style : { (int) Compressor::Clean, (int) Compressor::Limit })
+        {
+            Compressor comp;
+            comp.prepare (kSr);
+            Compressor::Settings s;
+            s.threshDb = -30.f; s.ratio = 4.f; s.kneeDb = 0.f; s.attackMs = 1.f; s.releaseMs = 50.f;
+            s.autoMakeup = false; s.makeupDb = 0.f; s.autoRelease = false; s.style = style;
+            comp.set (s);
+            juce::AudioBuffer<float> b (2, kBlock);
+            for (int k = 0; k < (int) kSr / kBlock; ++k)
+            {
+                for (int c = 0; c < 2; ++c) juce::FloatVectorOperations::fill (b.getWritePointer (c), 0.5f, kBlock);
+                comp.process (b.getArrayOfWritePointers(), 2, kBlock);
+            }
+            const float expected = Compressor::reductionDb (Compressor::effective (s), comp.getDetectorDb());
+            logMessage ("estilo " + juce::String (style) + ": real " + juce::String (comp.getGainReductionDb(), 2) + " dB, curva "
+                        + juce::String (expected, 2) + " dB");
+            expectWithinAbsoluteError (comp.getGainReductionDb(), expected, 0.25f);
+        }
+
+        beginTest ("Gate adaptativo nunca fica abaixo do piso + 8 dB"_u);
+        {
+            using milion::dsp::AdaptiveGate;
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -75.f, true), -60.f);
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -50.f, true), -42.f);
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -50.f, false), -60.f);
+            expectEquals (AdaptiveGate::outputDb (-30.f, -60.f, 12.f), -30.f);
+            expectEquals (AdaptiveGate::outputDb (-70.f, -60.f, 12.f), -82.f);
+        }
+
+        beginTest ("Arrastar os pontos do compressor mexe nos parâmetros"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Compressor);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr && g->getWidth() > 200, "a tela de edição manual não abriu"_u);
+            auto find = [&] (const juce::String& label)
+            {
+                for (int i = 0; i < g->numHandles(); ++i) if (g->handle (i).label == label) return i;
+                return -1;
+            };
+            setParam (p, "compStyle", 0);
+            const int th = find ("Limiar"), ra = find ("Razão"_u), at = find ("Ataque");
+            expect (th >= 0 && ra >= 0 && at >= 0);
+
+            g->simulateDrag (th, { 0.f, g->handle (th).position().y }); // tudo para a esquerda
+            expectEquals (val (p, "compThresh"), -60.f);
+            setParam (p, "compThresh", -24.f);
+            g->simulateDrag (ra, { g->handle (ra).position().x, 0.f });  // saída em 0 dB = sem compressão
+            expectWithinAbsoluteError (val (p, "compRatio"), 1.f, 0.01f);
+
+            // No Óptico o ataque usado é 1,5x o do botão: soltar no mesmo lugar não pode mudar o botão.
+            setParam (p, "compStyle", 1);
+            setParam (p, "compAttack", 20.f);
+            g->simulateDrag (at, g->handle (at).position());
+            expectWithinAbsoluteError (val (p, "compAttack"), 20.f, 0.5f);
+            setParam (p, "compStyle", 5);
+            expect (! g->handle (at).enabled(), "no Limitador o ataque é fixo"_u);
+        }
+
+        beginTest ("Arrastar os pontos do gate mexe nos parâmetros"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Gate);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr && g->numHandles() == 2);
+            setParam (p, "gateRange", 20.f);
+            g->simulateDrag (1, g->handle (1).position());
+            expectWithinAbsoluteError (val (p, "gateRange"), 20.f, 0.5f);
+            g->simulateDrag (0, { (float) g->getWidth(), g->handle (0).position().y });
+            expectEquals (val (p, "gateThresh"), -20.f);
+        }
+    }
+};
+
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static ManualEditTests manualEditTests;
 
 int main()
 {

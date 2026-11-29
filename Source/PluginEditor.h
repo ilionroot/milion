@@ -3,6 +3,7 @@
 #include "ui/Widgets.h"
 #include "ui/PitchEditor.h"
 #include "ui/MatchGraph.h"
+#include "ui/ModuleGraphs.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -21,6 +22,12 @@ private:
     void setSource (int s);
     void showPage (int page);
     void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
+public:
+    // Abre a edição manual (gráfico) de um módulo da página Mix. Público para os testes.
+    enum class Manual { Compressor, Gate };
+    void openManual (Manual which);
+    milion::ui::ManualEditor& getManualEditor() { return manual; }
+private:
     int shownMode = -1;
 
     MilionProcessor& proc;
@@ -37,6 +44,7 @@ private:
     // Página Mix
     juce::Component mixPage;
     std::vector<std::unique_ptr<milion::ui::ModulePanel>> panels;
+    milion::ui::ManualEditor manual;
     milion::ui::Meter compMeter { "GR", true, 18.f }, dsMeter { "GR", true, 12.f }, popMeter { "POP", true, 18.f },
                      limMeter { "GR", true, 12.f };
 

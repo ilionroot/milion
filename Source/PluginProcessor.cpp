@@ -247,6 +247,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         meters.noiseFloorDb.store (gate.getNoiseFloorDb());
         meters.gateThreshDb.store (gate.getThresholdDb());
         meters.gateOpen.store (gate.isOpen());
+        meters.gateLevelDb.store (gate.getLevelDb());
 
         micEq.process (w, 2, n);
         if (guitar) gtrEq.process (w, 2, n);
@@ -285,6 +286,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);
         if (on (id::compOn)) comp.process (w, 2, n);
         meters.compGr.store (on (id::compOn) ? comp.getGainReductionDb() : 0.f);
+        meters.compInDb.store (on (id::compOn) ? comp.getDetectorDb() : -100.f);
         if (on (id::dsOn)) deEsser.process (w, 2, n);
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
         if (on (id::ampOn)) amp.process (w, n);

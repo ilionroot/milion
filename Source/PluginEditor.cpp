@@ -4,6 +4,44 @@
 using namespace milion;
 using namespace milion::ui;
 
+// Controles de cada módulo editável: usados no painel da página Mix e de novo na tela de edição manual.
+static void buildCompressorPanel (ModulePanel& m)
+{
+    m.combo (id::compStyle).toggle (id::compAutoRelease, "Relax. auto")
+     .toggle (id::compAutoMakeup, "Compens. auto")
+     .knob (id::compThresh, "Limiar").knob (id::compRatio, "Razão"_u).knob (id::compAttack, "Ataque").knob (id::compRelease, "Relax.")
+     .knob (id::compKnee, "Joelho").knob (id::compMakeup, "Ganho");
+}
+
+static void buildNoisePanel (ModulePanel& m)
+{
+    m.toggle (id::gateOn, "Gate").toggle (id::gateAuto, "Gate adaptativo")
+     .knob (id::dnReduction, "Redução"_u).knob (id::dnSensitivity, "Sensib.").knob (id::dnHiss, "Chiado")
+     .knob (id::gateThresh, "Gate limiar").knob (id::gateRange, "Gate atenua");
+}
+
+void MilionEditor::openManual (Manual which)
+{
+    auto& s = proc.apvts;
+    switch (which)
+    {
+        case Manual::Compressor:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Compressor", id::compOn);
+            buildCompressorPanel (*pnl);
+            manual.open ("Compressor", std::make_unique<CompressorGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Gate:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Ruído e chiado"_u, id::dnOn);
+            buildNoisePanel (*pnl);
+            manual.open ("Gate", std::make_unique<GateGraph> (proc), std::move (pnl));
+            break;
+        }
+    }
+}
+
 MilionEditor::MilionEditor (MilionProcessor& p)
     : AudioProcessorEditor (&p), proc (p), pitchEditor (p), matchGraph (p)
 {
@@ -61,20 +99,15 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         .toggle (id::humOn, "Anti-zumbido").combo (id::humFreq)
         .knob (id::hpfFreq, "Corte graves").knob (id::popAmount, "Pop sens.").knob (id::popFreq, "Pop freq")
         .meter (&popMeter);
-    panel ("Ruído e chiado"_u, id::dnOn)
-        .toggle (id::gateOn, "Gate").toggle (id::gateAuto, "Gate adaptativo")
-        .knob (id::dnReduction, "Redução"_u).knob (id::dnSensitivity, "Sensib.").knob (id::dnHiss, "Chiado")
-        .knob (id::gateThresh, "Gate limiar").knob (id::gateRange, "Gate atenua");
+    panel ("Ruído e chiado"_u, id::dnOn).editable ([this] { openManual (Manual::Gate); });
+    buildNoisePanel (*panels.back());
     panel ("EQ corretivo", id::eqcOn)
         .knob (id::mudFreq, "Abafado Hz").knob (id::mudGain, "Abafado dB").knob (id::mudQ, "Abafado Q")
         .knob (id::nasalFreq, "Nasal Hz").knob (id::nasalGain, "Nasal dB").knob (id::nasalQ, "Nasal Q");
 
-    panel ("Compressor", id::compOn)
-        .combo (id::compStyle).toggle (id::compAutoRelease, "Relax. auto")
-        .toggle (id::compAutoMakeup, "Compens. auto")
-        .knob (id::compThresh, "Limiar").knob (id::compRatio, "Razão"_u).knob (id::compAttack, "Ataque").knob (id::compRelease, "Relax.")
-        .knob (id::compKnee, "Joelho").knob (id::compMakeup, "Ganho")
-        .meter (&compMeter);
+    panel ("Compressor", id::compOn).editable ([this] { openManual (Manual::Compressor); });
+    buildCompressorPanel (*panels.back());
+    panels.back()->meter (&compMeter);
     panel ("De-esser", id::dsOn)
         .toggle (id::dsListen, "Ouvir 's'")
         .knob (id::dsFreq, "Frequência"_u).knob (id::dsThresh, "Limiar").knob (id::dsRange, "Redução"_u)
@@ -111,6 +144,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto")
         .meter (&limMeter);
     addAndMakeVisible (mixPage);
+    addChildComponent (manual);
 
     // ---------------- Página Afinação
     pitchPanel = std::make_unique<ModulePanel> (s, "Afinação"_u, id::pitchOn);
@@ -210,6 +244,7 @@ MilionEditor::~MilionEditor()
 void MilionEditor::showPage (int pg)
 {
     page = pg;
+    if (manual.isVisible()) manual.close();
     mixPage.setVisible (pg == 0);
     pitchPage.setVisible (pg == 1);
     refPage.setVisible (pg == 2);
@@ -285,6 +320,7 @@ void MilionEditor::resized()
 
     auto body = r.reduced (8, 2);
     mixPage.setBounds (body);
+    manual.setBounds (body);
     pitchPage.setBounds (body);
     refPage.setBounds (body);
     {

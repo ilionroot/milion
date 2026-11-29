@@ -48,7 +48,8 @@ public:
     struct Meters
     {
         std::atomic<float> inDb { -100 }, outDb { -100 }, compGr { 0 }, dsGr { 0 }, popGr { 0 }, limGr { 0 },
-                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 };
+                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 },
+                           compInDb { -100 }, gateLevelDb { -100 };
         std::atomic<bool> gateOpen { false };
     } meters;
 
