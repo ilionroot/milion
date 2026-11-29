@@ -498,12 +498,15 @@ MilionEditor::MilionEditor (MilionProcessor& p)
                       "4. Formante e Humanizar fazem cada voz soar como outra pessoa (timbre, leve atraso e desafinação próprios).\n\n"
                       "Modo MIDI: as notas seguradas no teclado viram as vozes (da mais grave para a mais aguda). "
                       "Precisa de uma DAW que mande MIDI para efeitos (VST3 ou o app independente); no GarageBand use o modo Escala.\n\n"
-                      "Onde entram: na linha do tempo embaixo, escolha Faixa toda ou marque os trechos de cada voz na faixa dela (clique ou arraste; duplo clique apaga).\n\n"
+                      "Onde entram: na linha do tempo embaixo, escolha Faixa toda ou marque os trechos de cada voz na faixa dela (clique ou arraste; Alt/Option livre; duplo clique apaga; Ctrl/Cmd+Z desfaz). "
+                      "Clique na régua para ouvir (grave a voz antes com Gravar voz).\n\n"
                       "As vozes passam pelo EQ, compressor e reverb junto com a voz principal. Funciona melhor com uma nota por vez.\n\n"
                       "Para conferir: \"Ouvir só as harmonias\" tira a sua voz, e o Solo de cada bloco toca só aquela voz."_u,
                       juce::dontSendNotification);
     harmPage.addAndMakeVisible (harmView);
     harmPage.addAndMakeVisible (harmSections);
+    harmSections.onRecord = [this] (bool b) { pitchEditor.setRecording (b); };
+    harmSections.isRecording = [this] { return pitchEditor.isRecording(); };
     harmPage.addAndMakeVisible (harmLive);
     harmPage.addAndMakeVisible (harmHelp);
     addChildComponent (harmPage);

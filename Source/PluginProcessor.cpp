@@ -704,6 +704,32 @@ bool MilionProcessor::startPreview (double t)
     return preview.start (t, pitch.settings, p (milion::id::pitchFormant));
 }
 
+bool MilionProcessor::startHarmonyPreview (double t)
+{
+    using namespace milion;
+    dsp::PreviewPlayer::HarmonyPreview hp;
+    auto& hs = hp.settings;
+    hs.enabled = on (id::harmOn) && choice (id::source) != 1;
+    hs.midi = false; // na prévia não chega teclado: usa a escala
+    hs.key = choice (id::pitchKey);
+    hs.scaleMask = scales()[(size_t) juce::jlimit (0, (int) scales().size() - 1, choice (id::pitchScale))].mask;
+    const int listen = harmListen.load();
+    for (size_t k = 0; k < (size_t) dsp::HarmonySettings::kVoices; ++k)
+    {
+        const auto& ids = id::harmonyVoices()[k];
+        auto& v = hs.voices[k];
+        v.on = on (ids.on) && dsp::harmonyListenKeepsVoice (listen, (int) k);
+        v.interval = choice (ids.interval);
+        v.formantSemis = p (ids.formant);
+        v.humanize = p (ids.humanize) / 100.f;
+        hp.levelDb[k] = p (ids.level); hp.pan[k] = p (ids.pan) / 100.f; hp.humanize[k] = v.humanize;
+    }
+    hp.keepMain = dsp::harmonyListenKeepsMain (listen);
+    hp.sections = &harmonySections;
+    hp.bpm = std::max (20.0, hostBpm.load());
+    return preview.start (t, pitch.settings, p (id::pitchFormant), &hp);
+}
+
 void MilionProcessor::setWithUndo (const char* pid, float v)
 {
     if (auto* prm = apvts.getParameter (pid))

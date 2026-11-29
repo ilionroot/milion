@@ -1790,7 +1790,7 @@ public:
             tl.setView (0, 64);
             expect (tl.getWholeButton().getToggleState(), "começa na faixa toda"_u);
             // Clique simples no compasso 2 da 3ª voz: marca o compasso inteiro só nela e liga "Só nos trechos".
-            tl.press (1, 5.0, 0.2, false); tl.release();
+            tl.press (1, 5.0, 0.2); tl.release();
             auto v = p.harmonySections.get (1);
             expectEquals ((int) v.size(), 1);
             if (! v.empty()) expect (v[0] == milion::dsp::HarmonySection { 4, 8 });
@@ -1798,16 +1798,16 @@ public:
             expect (p.harmonySections.isEnabled());
             expect (tl.getPartsButton().getToggleState());
             // Arrastar com Shift: encaixa no tempo.
-            tl.press (1, 9.0, 0.2, true); tl.dragTo (11.5); tl.release();
+            tl.press (1, 9.0, 0.2, milion::ui::HarmonySectionsView::Snap::Beat); tl.dragTo (11.5); tl.release();
             v = p.harmonySections.get (1);
             expectEquals ((int) v.size(), 2);
             if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 9, 12 });
             // Esticar pela borda.
-            tl.press (1, 12.05, 0.2, true); tl.dragTo (14.0); tl.release();
+            tl.press (1, 12.05, 0.2, milion::ui::HarmonySectionsView::Snap::Beat); tl.dragTo (14.0); tl.release();
             v = p.harmonySections.get (1);
             if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 9, 14 });
             // Mover o primeiro 2 compassos para frente: encosta no segundo e os dois viram um só.
-            tl.press (1, 6.0, 0.2, false); tl.dragTo (14.0); tl.release();
+            tl.press (1, 6.0, 0.2); tl.dragTo (14.0); tl.release();
             v = p.harmonySections.get (1);
             expectEquals ((int) v.size(), 1);
             if (! v.empty()) expect (v[0] == milion::dsp::HarmonySection { 9, 16 });
@@ -1836,6 +1836,124 @@ public:
             ed.setSize (1420, 820);
             expect (tl.voiceAtY (tl.rowArea (0).getCentreY()) == 0 && tl.voiceAtY (tl.rowArea (2).getCentreY()) == 2);
             expect (tl.getViewStart() <= 100.0 && tl.getViewStart() + tl.getViewLength() > 100.0, "a janela segue o cursor");
+        }
+
+        beginTest ("Linha do tempo: tamanho livre (Alt/Option) e desfazer/refazer"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            auto& tl = ed.getHarmonySections();
+            using Snap = milion::ui::HarmonySectionsView::Snap;
+            expect (milion::ui::HarmonySectionsView::snapFor (juce::ModifierKeys::altModifier) == Snap::Free);
+            expect (milion::ui::HarmonySectionsView::snapFor (juce::ModifierKeys::shiftModifier) == Snap::Beat);
+            expect (milion::ui::HarmonySectionsView::snapFor ({}) == Snap::Bar);
+            tl.setView (0, 64);
+            tl.press (0, 4.0, 0.2); tl.dragTo (7.0); tl.release();                 // [4, 8): compasso
+            expect (p.harmonySections.get (0) == std::vector<milion::dsp::HarmonySection> { { 4, 8 } });
+            // Livre: a borda vai exatamente até onde o mouse foi, sem grade.
+            tl.press (0, 8.0, 0.2, Snap::Free); tl.dragTo (9.37); tl.release();
+            auto v = p.harmonySections.get (0);
+            expectEquals ((int) v.size(), 1);
+            if (! v.empty()) expectWithinAbsoluteError (v[0].end, 9.37, 1e-9);
+            // Encurtar livre: bem menos que um compasso, mas nunca a zero.
+            tl.press (0, 4.0, 0.2, Snap::Free); tl.dragTo (9.36); tl.release();
+            v = p.harmonySections.get (0);
+            if (! v.empty()) { expectGreaterThan (v[0].end - v[0].start, 0.0); expectLessThan (v[0].end - v[0].start, 0.1); }
+            // Soltar o Alt no meio do arraste volta a encaixar.
+            tl.press (0, 20.0, 0.2, Snap::Free); tl.dragTo (21.3); tl.setSnap (Snap::Bar); tl.dragTo (21.3); tl.release();
+            v = p.harmonySections.get (0);
+            expectEquals ((int) v.size(), 2);
+            if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 20, 24 });
+            const auto afterAll = p.harmonySections.get (0);
+
+            // Ctrl/Cmd+Z desfaz passo a passo; Ctrl+Y e Ctrl/Cmd+Shift+Z refazem.
+            const auto cmdZ = juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0);
+            const auto ctrlZ = juce::KeyPress ('z', juce::ModifierKeys::ctrlModifier, 0);
+            const auto cmdShiftZ = juce::KeyPress ('z', juce::ModifierKeys (juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier), 0);
+            const auto ctrlY = juce::KeyPress ('y', juce::ModifierKeys::ctrlModifier, 0);
+            expect (tl.keyPressed (cmdZ));
+            expectEquals ((int) p.harmonySections.get (0).size(), 1, "desfez o último trecho"_u);
+            expect (tl.keyPressed (ctrlZ));
+            v = p.harmonySections.get (0);
+            if (! v.empty()) expectWithinAbsoluteError (v[0].start, 4.0, 1e-9);
+            expect (tl.keyPressed (ctrlZ)); expect (tl.keyPressed (ctrlZ));
+            expect (p.harmonySections.allEmpty(), "desfez até o começo"_u);
+            expect (! p.harmonySections.isEnabled(), "e o modo volta para faixa toda");
+            expect (! tl.canUndo());
+            expect (tl.keyPressed (ctrlY));
+            expect (p.harmonySections.get (0) == std::vector<milion::dsp::HarmonySection> { { 4, 8 } });
+            expect (p.harmonySections.isEnabled());
+            expect (tl.keyPressed (cmdShiftZ)); expect (tl.keyPressed (ctrlY)); expect (tl.keyPressed (ctrlY));
+            expect (p.harmonySections.get (0) == afterAll, "refez tudo");
+            expect (! tl.canRedo());
+            // Limpar, copiar e trocar o modo também desfazem.
+            tl.clearAll(); expect (p.harmonySections.allEmpty());
+            tl.undo(); expect (p.harmonySections.get (0) == afterAll);
+            tl.copyToOthers (0); tl.undo(); expect (p.harmonySections.get (1).empty());
+            tl.setMode (false); tl.undo(); expect (p.harmonySections.isEnabled());
+            // Uma mudança nova apaga o "refazer".
+            tl.undo(); expect (tl.canRedo());
+            tl.press (2, 40.0, 0.2); tl.release();
+            expect (! tl.canRedo());
+            // Clique sem mudar nada não entra no histórico.
+            tl.press (2, 42.0, 0.2); tl.release();
+            const bool couldUndo = tl.canUndo();
+            tl.press (2, 42.0, 0.2); tl.release();
+            expect (tl.canUndo() == couldUndo);
+        }
+
+        beginTest ("Ouvir na linha do tempo: voz gravada com as harmonias nos trechos"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            auto& tl = ed.getHarmonySections();
+            // Sem voz gravada: não toca e explica o que fazer.
+            expect (! tl.listenFrom (8.0));
+            expect (tl.getStatus().getText().contains ("grave a voz"));
+            p.hostPlaying.store (true);
+            expect (! tl.listenFrom (8.0), "com a DAW tocando a prévia não abre"_u);
+            p.hostPlaying.store (false);
+
+            // O som da prévia, sem placa de som: só a 2ª voz, marcada de 4 s a 8 s (120 BPM).
+            using namespace milion::dsp;
+            const auto in = voiceLike (12.0, 220.f, 0.f, 11);
+            PitchCapture cap; NoteStore notes;
+            cap.ensureAudio (kSr, 20.0);
+            for (int pos = 0; pos < in.getNumSamples(); pos += kBlock)
+                cap.pushAudio ((double) pos / kSr, in.getReadPointer (0, pos), std::min (kBlock, in.getNumSamples() - pos));
+            HarmonySections secs;
+            secs.set (0, { { 8, 16 } }); secs.setEnabled (true);
+            PitchCorrector::Settings ps; ps.amount = 0;
+            auto renderPreview = [&] (const PreviewPlayer::HarmonyPreview* hp)
+            {
+                PreviewPlayer pl (cap, notes);
+                pl.prepareOffline (kSr, kBlock);
+                expect (pl.startOffline (0.0, ps, 0.f, hp));
+                juce::AudioBuffer<float> out (2, in.getNumSamples()), blk (2, kBlock);
+                out.clear();
+                for (int pos = 0; pos + kBlock <= in.getNumSamples(); pos += kBlock)
+                {
+                    pl.renderBlock (blk.getArrayOfWritePointers(), 2, kBlock);
+                    for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, blk, c, 0, kBlock);
+                }
+                return out;
+            };
+            PreviewPlayer::HarmonyPreview hp;
+            hp.settings.enabled = true; hp.settings.key = 9; hp.settings.scaleMask = milion::scales()[1].mask;
+            for (auto& vv : hp.settings.voices) { vv.on = false; vv.humanize = 0; vv.formantSemis = 0; }
+            hp.settings.voices[0].on = true; hp.settings.voices[0].interval = (int) HarmonyInterval::ThirdUp;
+            hp.sections = &secs; hp.bpm = 120;
+            const auto plain = renderPreview (nullptr), withH = renderPreview (&hp);
+            expect (allFinite (withH));
+            const float before = diffDb (withH, plain, 1.0, 3.8), inside = diffDb (withH, plain, 4.3, 7.7), after = diffDb (withH, plain, 8.3, 11.5);
+            logMessage ("prévia: antes "_u + juce::String (before, 1) + " dB, no trecho " + juce::String (inside, 1) + " dB, depois " + juce::String (after, 1) + " dB");
+            expectGreaterThan (inside, -45.f, "no trecho a 2ª voz deveria soar na prévia"_u);
+            expectLessThan (before, inside - 40.f);
+            expectLessThan (after, inside - 40.f);
+            // Modo de escuta "só harmonias": a voz principal some da prévia.
+            hp.keepMain = false;
+            const auto onlyH = renderPreview (&hp);
+            expectLessThan (rmsDb (onlyH, (int) (1.0 * kSr), (int) (2.8 * kSr)), -100.f);
         }
     }
 };
