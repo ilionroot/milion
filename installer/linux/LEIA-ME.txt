@@ -1,0 +1,19 @@
+Milion para Linux (x86_64)
+==========================
+
+Instalar (só para o seu usuário, sem sudo):
+    ./instalar.sh
+
+Isso copia:
+  - Milion.vst3  para ~/.vst3           (o plugin, para REAPER, Bitwig, Ardour...)
+  - Milion       para ~/.local/bin      (o app independente, com atalho no menu)
+
+Remover:
+    ./instalar.sh --remover
+
+Instalar para todos os usuários: copie Milion.vst3 para /usr/lib/vst3 (ou /usr/local/lib/vst3).
+
+Requisitos: uma distribuição recente (Ubuntu 22.04+, Fedora 38+ ou parecida) com ALSA,
+X11 e FreeType. O app independente usa ALSA ou JACK.
+
+Guia do usuário: https://github.com/ilionroot/milion/blob/main/docs/GUIA_DO_USUARIO.md
