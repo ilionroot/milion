@@ -1435,7 +1435,7 @@ public:
         beginTest ("Todo bloco da aba Mix tem explicação (ⓘ), com os nomes novos"_u);
         for (auto t : { "Entrada e microfone", "Entrada e captação", "Limpeza", "Ruído e gate", "EQ corretivo", "Compressor",
                         "De-esser", "Ruído de cordas", "Timbre", "Rouquidão", "Saturação", "Amp", "Modulação", "Punch e dobra",
-                        "Delay", "Reverb", "Saída", "Nivelador e respiração", "Nivelador" })
+                        "Punch", "Dobra", "Delay", "Reverb", "Saída", "Nivelador e respiração", "Nivelador" })
             expect (milion::help::module (juce::String::fromUTF8 (t)).isNotEmpty(), juce::String ("sem ajuda: ") + juce::String::fromUTF8 (t));
 
         beginTest ("O \"mexe em\" da aba Simples bate com o que cada macro faz"_u);
@@ -1464,6 +1464,63 @@ public:
                 expect (ed != nullptr);
                 ed->setSize (1340, 760);
                 ed->setSize (1420, 820);
+            }
+        }
+
+        beginTest ("Bloco compacto: na Mix só os principais, recolhido mostra só o título"_u);
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            MilionProcessor p;
+            milion::ui::ModulePanel full (p.apvts, "Reverb", milion::id::rvbOn), compact (p.apvts, "Reverb", milion::id::rvbOn);
+            for (auto* m : { &full, &compact })
+                m->knob (milion::id::rvbMix, "Mistura").knob (milion::id::rvbDecay, "Decaimento")
+                  .knob (milion::id::rvbSize, "Tamanho").knob (milion::id::rvbDamp, "Corta agudos")
+                  .knob (milion::id::rvbLowCut, "Corta graves").knob (milion::id::rvbMod, "Modulação"_u);
+            compact.setSecondary ({ milion::id::rvbSize, milion::id::rvbDamp, milion::id::rvbLowCut, milion::id::rvbMod });
+            auto visibleKids = [] (juce::Component& c) { int n = 0; for (auto* k : c.getChildren()) n += k->isVisible() ? 1 : 0; return n; };
+            expect (visibleKids (compact) == visibleKids (full) - 4, "secundários somem só no bloco compacto");
+            expect (compact.preferredHeight (260) < full.preferredHeight (260), "bloco compacto pede menos altura");
+            compact.setControlVisible (milion::id::rvbSize, true);
+            expect (visibleKids (compact) == visibleKids (full) - 4, "secundário continua escondido mesmo pedindo para mostrar");
+            const int before = visibleKids (compact);
+            compact.setCollapsed (true);
+            expect (compact.preferredHeight (260) <= 36 && visibleKids (compact) < before, "recolhido fica só com o cabeçalho");
+            compact.setCollapsed (false);
+            expect (visibleKids (compact) == before, "ao abrir volta igual");
+        }
+
+        beginTest ("Mix em colunas: blocos dentro da página e sem sobreposição, nos dois modos"_u);
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            MilionProcessor p;
+            for (int mode : { 0, 1 })
+            {
+                p.switchSource (mode);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                ed->setSize (1340, 760);
+                // A página Mix é a que tem mais blocos como filhos diretos.
+                juce::Component* mix = nullptr; int most = 0;
+                std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                {
+                    int n = 0;
+                    for (auto* k : c.getChildren()) n += dynamic_cast<milion::ui::ModulePanel*> (k) != nullptr ? 1 : 0;
+                    if (n > most) { most = n; mix = &c; }
+                    for (auto* k : c.getChildren()) walk (*k);
+                };
+                walk (*ed);
+                expect (mix != nullptr && most == 16, "16 blocos na Mix (Punch e Dobra separados), achou " + juce::String (most));
+                if (mix == nullptr) continue;
+                std::vector<juce::Rectangle<int>> boxes;
+                for (auto* k : mix->getChildren())
+                    if (dynamic_cast<milion::ui::ModulePanel*> (k) != nullptr && k->isVisible())
+                        boxes.push_back (k->getBounds());
+                expect ((int) boxes.size() == (mode == 1 ? 16 : 15), "o Amp só aparece no modo Violão/Guitarra"_u);
+                for (size_t i = 0; i < boxes.size(); ++i)
+                {
+                    expect (mix->getLocalBounds().contains (boxes[i]) && boxes[i].getHeight() >= 36, "bloco fora da página ou achatado: " + boxes[i].toString());
+                    for (size_t j = i + 1; j < boxes.size(); ++j)
+                        expect (! boxes[i].intersects (boxes[j]), "blocos sobrepostos: " + boxes[i].toString() + " e " + boxes[j].toString());
+                }
             }
         }
     }

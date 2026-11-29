@@ -303,8 +303,10 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     buildAmpPanel (*panels.back());
     panel ("Modulação"_u, id::chOn).editable ([this] { openManual (Manual::Modulation); });
     buildModulationPanel (*panels.back());
-    panel ("Punch e dobra").editable ([this] { openManual (Manual::PunchDoubler); });
-    buildPunchPanel (*panels.back());
+    // Punch e dobra ficam em blocos separados na Mix (a dobra é espaço; o punch, corpo).
+    // Os dois abrem a mesma tela de edição.
+    panel ("Punch", id::punchOn).editable ([this] { openManual (Manual::PunchDoubler); })
+        .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u);
     panel ("Delay", id::dlyOn).editable ([this] { openManual (Manual::Delay); });
     buildDelayPanel (*panels.back());
     panel ("Reverb", id::rvbOn).editable ([this] { openManual (Manual::Reverb); });
@@ -316,8 +318,46 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panel ("Nivelador e respiração"_u).editable ([this] { openManual (Manual::Rider); });
     buildRiderPanel (*panels.back());
     panels.back()->meter (&breathMeter);
+    panel ("Dobra", id::dblOn).editable ([this] { openManual (Manual::PunchDoubler); })
+        .knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Estéreo"_u).knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
     panels[5]->setListenToggle (id::dsListen);
     panels[14]->setListenToggle (id::breathListen);
+
+    // Na Mix cada bloco mostra só os ajustes principais; o resto fica no "Editar" (e na aba EQ).
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider, Dobra };
+    panels[Entrada]->setSecondary ({ id::micAmount, id::gtrAmount });
+    panels[Limpeza]->setSecondary ({ id::hpfSlope, id::popAmount, id::popFreq, id::humFreq });
+    panels[Ruido]->setSecondary ({ id::dnSensitivity, id::gateAuto, id::gateThresh, id::gateRange });
+    panels[EqCorretivo]->setSecondary ({ id::mudFreq, id::mudQ, id::nasalFreq, id::nasalQ });
+    panels[Compressor]->setSecondary ({ id::compAttack, id::compRelease, id::compKnee, id::compAutoRelease, id::compAutoMakeup });
+    panels[DeEsser]->setSecondary ({ id::dsListen });
+    panels[Tom]->setSecondary ({ id::presQ, id::warmthFreq, id::presFreq, id::airFreq });
+    panels[Textura]->setSecondary ({ id::gritFreq, id::gritWidth, id::gritCharacter, id::gritDynamic });
+    panels[Amp]->setSecondary ({ id::ampMid, id::ampLevel, id::ampCab });
+    panels[Modulacao]->setSecondary ({ id::chDepth, id::chWidth });
+    panels[Dobra]->setSecondary ({ id::dblDetune, id::dblDelay });
+    panels[Delay]->setSecondary ({ id::dlyPingPong, id::dlyDuck, id::dlyHP, id::dlyLP });
+    panels[Reverb]->setSecondary ({ id::rvbPredelay, id::rvbSize, id::rvbDamp, id::rvbLowCut, id::rvbMod, id::rvbDuck });
+    panels[Rider]->setSecondary ({ id::riderRange, id::riderSpeed, id::breathSens, id::breathListen });
+    // A modulação é pouco usada na voz: fica recolhida até ser ligada ou aberta.
+    panels[Modulacao]->setCollapsible (true);
+    panels[Modulacao]->onCollapseChanged = [this] { resized(); };
+
+    // Maiúsculas escritas à mão: o toUpperCase do JUCE não converte o "ç".
+    static const char* const columnNames[] = { "1 · LIMPAR", "2 · CONTROLAR", "3 · TIMBRE", "4 · ESPAÇO", "5 · SAÍDA" };
+    for (int c = 0; c < 5; ++c)
+    {
+        auto& l = mixColumnLabels[c];
+        l.setText (juce::String::fromUTF8 (columnNames[c]), juce::dontSendNotification);
+        l.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+        l.setColour (juce::Label::textColourId, colours::dim);
+        mixPage.addAndMakeVisible (l);
+    }
+    metersTitle.setText ("MEDIDORES", juce::dontSendNotification);
+    metersTitle.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    metersTitle.setColour (juce::Label::textColourId, colours::dim);
+    mixPage.addAndMakeVisible (metersTitle);
+    for (auto* mt : { &mixIn, &mixOut, &mixComp, &mixLim }) mixPage.addAndMakeVisible (*mt);
     addAndMakeVisible (mixPage);
     addChildComponent (manual);
 
@@ -485,6 +525,9 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     setResizeLimits (1340, 760, 2400, 1500); // cabeçalho com 6 abas
     setSize (1420, 820);
     showPage (0);
+    // Já abre no modo certo, sem esperar o primeiro tique do timer.
+    applyModeUi ((int) proc.apvts.getRawParameterValue (id::source)->load());
+    updateDependentControls();
     startTimerHz (24);
 }
 
@@ -553,8 +596,9 @@ void MilionEditor::updateDependentControls()
     en (*panels[Limpeza], { id::humFreq }, on (id::humOn));
     en (*panels[Ruido], { id::dnReduction, id::dnSensitivity, id::dnHiss }, on (id::dnOn));
     en (*panels[Ruido], { id::gateAuto, id::gateThresh, id::gateRange }, on (id::gateOn));
-    en (*panels[Punch], { id::punchAmount, id::punchDrive }, on (id::punchOn));
-    en (*panels[Punch], { id::dblAmount, id::dblWidth, id::dblDetune, id::dblDelay }, on (id::dblOn));
+    // Modulação recolhida na voz enquanto estiver desligada, a não ser que a pessoa a abra.
+    if (! panels[Modulacao]->wasToggledByUser())
+        panels[Modulacao]->setCollapsed (shownMode == 0 && ! on (id::chOn));
     en (*panels[Delay], { id::dlyTime }, ! on (id::dlySync)); // sincronizado, vale a divisão
     en (*panels[Delay], { id::dlyDiv }, on (id::dlySync));
     en (*panels[Saida], { id::limCeiling }, on (id::limOn));
@@ -709,21 +753,7 @@ void MilionEditor::resized()
         matchGraph.setBounds (rb.reduced (6));
     }
 
-    // Grade de 5 colunas x 3 linhas.
-    auto mb = mixPage.getLocalBounds();
-    const int cw = mb.getWidth() / 5, rh = mb.getHeight() / 3;
-    struct Cell { int col, row, span; };
-    static const Cell cells[] = { { 0, 0, 1 }, { 1, 0, 1 }, { 2, 0, 1 }, { 3, 0, 1 }, { 4, 0, 1 },   // Entrada, Limpeza, Ruído, EQ, Compressor
-                                  { 0, 1, 1 }, { 1, 1, 1 }, { 2, 1, 1 }, { 3, 1, 1 }, { 4, 1, 1 },   // De-esser, Tom, Textura, Amp, Chorus
-                                  { 0, 2, 1 }, { 1, 2, 1 }, { 2, 2, 1 }, { 4, 2, 1 },                // Punch/doubler, Delay, Reverb, Saída
-                                  { 3, 2, 1 } };                                                     // Nivelador e respiração
-    for (size_t i = 0; i < panels.size() && i < std::size (cells); ++i)
-        panels[i]->setBounds (cells[i].col * cw, cells[i].row * rh, cw * cells[i].span, rh);
-    if (! panels[8]->isVisible()) // sem o Amp (modo Voz): o Rider sobe para o lugar dele e o Reverb ocupa duas colunas
-    {
-        panels[14]->setBounds (3 * cw, 1 * rh, cw, rh);
-        panels[12]->setBounds (2 * cw, 2 * rh, cw * 2, rh);
-    }
+    layoutMix();
 
     auto pb = pitchPage.getLocalBounds();
     auto side = pb.removeFromLeft (340);
@@ -766,9 +796,65 @@ void MilionEditor::updateEditHistoryButtons()
     redoEditButton.setEnabled (pitchEditor.canRedo());
 }
 
+// Mix em 5 colunas na ordem do sinal: limpar, controlar, timbre, espaço e saída.
+// Em cada coluna os blocos empilham pela altura que pedem; sobra ou falta é dividida entre eles.
+void MilionEditor::layoutMix()
+{
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider, Dobra };
+    static const std::vector<int> columns[5] = { { Entrada, Limpeza, Ruido, EqCorretivo },
+                                                 { Rider, Compressor, DeEsser },
+                                                 { Amp, Tom, Textura, Punch },
+                                                 { Dobra, Modulacao, Delay, Reverb },
+                                                 { Saida } };
+        auto mb = mixPage.getLocalBounds();
+        int x = mb.getX();
+    for (int c = 0; c < 5; ++c)
+    {
+        const int w = c == 4 ? mb.getRight() - x : mb.getWidth() / 5;
+        auto col = juce::Rectangle<int> (x, mb.getY(), w, mb.getHeight());
+        x += w;
+        mixColumnLabels[c].setBounds (col.removeFromTop (20).withTrimmedLeft (10));
+
+        std::vector<ModulePanel*> shown;
+        for (int i : columns[c]) if (i < (int) panels.size() && panels[(size_t) i]->isVisible()) shown.push_back (panels[(size_t) i].get());
+        if (c == 4)
+        {
+            // Saída no topo e os medidores logo abaixo.
+            auto* out = shown.empty() ? nullptr : shown.front();
+            if (out != nullptr) out->setBounds (col.removeFromTop (std::min (col.getHeight() / 2, out->preferredHeight (w) + 40)));
+            col.removeFromTop (10);
+            metersTitle.setBounds (col.removeFromTop (20).withTrimmedLeft (10));
+            auto mr = col.reduced (14, 4);
+            for (auto* mt : { &mixIn, &mixOut, &mixComp, &mixLim })
+            {
+                mt->setBounds (mr.removeFromTop (16));
+                mr.removeFromTop (10);
+            }
+            continue;
+        }
+        std::vector<int> hs;
+        int sum = 0, flexible = 0;
+        for (auto* pnl : shown) { hs.push_back (pnl->preferredHeight (w)); sum += hs.back(); if (! pnl->isCollapsed()) flexible += hs.back(); }
+        const int extra = col.getHeight() - sum;
+        int y = col.getY();
+        for (size_t i = 0; i < shown.size(); ++i)
+        {
+            int h = hs[i];
+            if (! shown[i]->isCollapsed() && flexible > 0) h += extra * hs[i] / flexible;
+            if (i + 1 == shown.size()) h = col.getBottom() - y;
+            shown[i]->setBounds (col.getX(), y, w, std::max (36, h));
+            y += h;
+        }
+    }
+}
+
 void MilionEditor::timerCallback()
 {
     auto& m = proc.meters;
+    mixIn.setValue (m.inDb.load());
+    mixOut.setValue (m.outDb.load());
+    mixComp.setValue (m.compGr.load());
+    mixLim.setValue (m.limGr.load());
     inMeter.setValue (m.inDb.load());
     outMeter.setValue (m.outDb.load());
     compMeter.setValue (m.compGr.load());

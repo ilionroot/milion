@@ -1,5 +1,7 @@
 #pragma once
 #include <optional>
+#include <set>
+#include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../Text.h"
@@ -339,7 +341,7 @@ public:
         auto r = getLocalBounds().toFloat();
         g.setColour (colours::dim);
         g.setFont (juce::FontOptions (10.5f));
-        auto lab = r.removeFromLeft (label.isEmpty() ? 0.f : 26.f);
+        auto lab = r.removeFromLeft (label.isEmpty() ? 0.f : label.length() > 3 ? 36.f : 26.f);
         g.drawText (label, lab, juce::Justification::centredLeft);
         g.setColour (colours::track);
         g.fillRoundedRectangle (r, 3);
@@ -451,7 +453,7 @@ public:
     // Bloco desligado: os controles ficam acinzentados (continuam editáveis).
     void paintOverChildren (juce::Graphics& g) override
     {
-        if (! isPoweredOff()) return;
+        if (! isPoweredOff() || collapsed) return;
         auto r = getLocalBounds().toFloat().reduced (4);
         r.removeFromTop (28);
         g.setColour (colours::panel.withAlpha (0.6f));
@@ -461,11 +463,56 @@ public:
     // Esconde/mostra um controle; o painel se reorganiza.
     void setControlVisible (const juce::String& pid, bool visible)
     {
-        if (auto it = byId.find (pid); it != byId.end() && it->second->isVisible() != visible)
+        if (byId.count (pid) == 0) return;
+        wanted[pid] = visible;
+        applyVisibility();
+    }
+    // Controles secundários: ficam só na tela "Editar"; no painel aparecem os principais.
+    void setSecondary (std::initializer_list<const char*> pids)
+    {
+        for (auto* pid : pids) secondary.insert (juce::String (pid));
+        applyVisibility();
+    }
+    // Recolhido: só o cabeçalho. Um clique no título abre ou fecha (quando o bloco permite).
+    void setCollapsed (bool c)
+    {
+        if (c == collapsed) return;
+        collapsed = c;
+        applyVisibility();
+        if (onCollapseChanged) onCollapseChanged();
+    }
+    bool isCollapsed() const { return collapsed; }
+    void setCollapsible (bool b) { collapsible = b; setMouseCursor (b ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); }
+    std::function<void()> onCollapseChanged;
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (collapsible && e.y < 30 && ! e.mouseWasDraggedSinceMouseDown()) { userToggled = true; setCollapsed (! collapsed); }
+    }
+    bool wasToggledByUser() const { return userToggled; }
+
+    // Altura que o painel precisa para mostrar o que está visível nesta largura.
+    int preferredHeight (int width) const
+    {
+        if (collapsed) return 36;
+        int h = 8 + 18 + 4 + 8;
+        int nSmall = 0; bool pending = false;
+        for (size_t i = 0; i < smalls.size(); ++i)
         {
-            it->second->setVisible (visible);
-            resized();
+            if (! smalls[i]->isVisible()) continue;
+            if (smallFull[i]) { if (pending) { ++nSmall; pending = false; } ++nSmall; }
+            else if (pending) { ++nSmall; pending = false; }
+            else pending = true;
         }
+        if (pending) ++nSmall;
+        if (nSmall > 0) h += nSmall * 24 + 4;
+        int n = 0;
+        for (auto& k : knobs) if (k->isVisible()) ++n;
+        if (n > 0)
+        {
+            const int perRow = juce::jlimit (1, 4, std::min (n, (width - 20) / 56));
+            h += ((n + perRow - 1) / perRow) * 84;
+        }
+        return h;
     }
 
     void paint (juce::Graphics& g) override
@@ -485,7 +532,8 @@ public:
             tr.removeFromLeft (6);
             g.setColour (colours::text);
         }
-        g.drawText (upperPt (title), tr, juce::Justification::centredLeft);
+        g.drawText (upperPt (title) + (collapsible ? (collapsed ? juce::String ("  ▸"_u) : juce::String ("  ▾"_u)) : juce::String()),
+                    tr, juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -528,7 +576,7 @@ public:
         for (auto& k : knobs) if (k->isVisible()) shown.push_back (k.get());
         const int n = (int) shown.size();
         if (n == 0) return;
-        const int perRow = std::min (4, n);
+        const int perRow = juce::jlimit (1, 4, std::min (n, r.getWidth() / 56));
         const int rows = (n + perRow - 1) / perRow;
         const int kh = std::min (84, r.getHeight() / rows), kw = r.getWidth() / perRow;
         for (int i = 0; i < n; ++i)
@@ -536,8 +584,25 @@ public:
     }
 
 private:
+    void applyVisibility()
+    {
+        bool changed = false;
+        for (auto& [pid, comp] : byId)
+        {
+            const auto w = wanted.find (pid);
+            const bool v = ! collapsed && (w == wanted.end() || w->second) && secondary.count (pid) == 0;
+            if (comp->isVisible() != v) { comp->setVisible (v); changed = true; }
+        }
+        if (headerMeter) headerMeter->setAlpha (collapsed ? 0.f : 1.f);
+        if (changed) resized();
+        repaint();
+    }
+
     juce::AudioProcessorValueTreeState& state;
     juce::String title;
+    std::map<juce::String, bool> wanted;
+    std::set<juce::String> secondary;
+    bool collapsed = false, collapsible = false, userToggled = false;
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<InfoButton> info;
     std::unique_ptr<juce::TextButton> edit;

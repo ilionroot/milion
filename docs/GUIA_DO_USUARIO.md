@@ -77,6 +77,10 @@ Entrada → Limpeza → Ruído e gate → Microfone/Violão → Afinação + Har
         → Amp → Timbre → Rouquidão → Punch → Modulação → Dobra → Delay + Reverb → Saída
 ```
 
+A tela segue essa ordem em 5 colunas: **1 · Limpar** (Entrada, Limpeza, Ruído e gate, EQ corretivo), **2 · Controlar** (Nivelador, Compressor, De-esser), **3 · Timbre** (Amp, Timbre, Rouquidão, Punch), **4 · Espaço** (Dobra, Modulação, Delay, Reverb) e **5 · Saída** (Saída e medidores de entrada, saída, compressor e limitador).
+
+Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, frequências do EQ, tamanho do reverb etc.) ficam no **Editar** do bloco. A Modulação fica recolhida na voz enquanto estiver desligada: clique no título para abrir.
+
 | Bloco | Para que serve |
 |---|---|
 | **Entrada e microfone** | Ganho, nível automático (iguala o volume de gravações diferentes) e correção do seu microfone ou violão. |
@@ -90,14 +94,15 @@ Entrada → Limpeza → Ruído e gate → Microfone/Violão → Afinação + Har
 | **Rouquidão** (Saturação no violão) | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
 | **Amp** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
-| **Punch e dobra** | Punch = compressão paralela (mais firmeza). Dobra (doubler) = voz dobrada e mais larga. |
+| **Punch** | Compressão paralela: mais firmeza sem perder a naturalidade. |
+| **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no Editar. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
 | **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e limitador. |
 
 ### Edição manual (gráficos)
 
-Todos os blocos da página Mix, têm o botão **Editar** no cabeçalho. No EQ corretivo e no Tom ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
+Todos os blocos da página Mix têm o botão **Editar** no cabeçalho. No EQ corretivo e no Tom ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
 - **Entrada**: a curva de correção do microfone (e do violão, no modo Violão), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
@@ -110,7 +115,7 @@ Todos os blocos da página Mix, têm o botão **Editar** no cabeçalho. No EQ co
 - **Modulação**: a onda do LFO. Arraste o pico para mudar a velocidade (horizontal) e a profundidade (vertical); a barra à direita é a mistura. A linha verde é o lado direito.
 - **Amp** (só no Violão/Guitarra): à esquerda a curva de saturação do tipo escolhido (arraste para cima = mais drive); à direita o timbre com agudos, médios e gabinete (arraste os pontos em 5 kHz e 750 Hz).
 - **Textura**: a faixa onde ela age (arraste o pico para frequência e mistura, o ponto lateral para a largura) e a curva de saturação (rouquidão).
-- **Punch e dobra**: a curva da compressão paralela (pressão = limiar, ponto de baixo = mistura) e onde as vozes dobradas ficam no estéreo (estéreo x atraso), com a barra da dobra.
+- **Punch** e **Dobra** (mesma tela): a curva da compressão paralela (pressão = limiar, ponto de baixo = mistura) e onde as vozes dobradas ficam no estéreo (estéreo x atraso), com a barra da dobra.
 - **Saída**: volume e teto do limitador na curva de entrada x saída, abertura estéreo (de mono até mais largo) e mix geral.
 - **Nivelador e respiração**: quanto o nivelador sobe as frases baixas e desce as altas (o ponto muda a intensidade e o alcance de uma vez), a velocidade, e o volume e a sensibilidade do Abaixar respiração.
 
