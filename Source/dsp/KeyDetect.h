@@ -37,6 +37,11 @@ struct PitchClassStats
 {
     std::array<double, 12> dur {}, ends {};
     double total() const { double t = 0; for (auto v : dur) t += v; return t; }
+    PitchClassStats& operator+= (const PitchClassStats& o)
+    {
+        for (size_t i = 0; i < 12; ++i) { dur[i] += o.dur[i]; ends[i] += o.ends[i]; }
+        return *this;
+    }
 };
 
 class KeyDetector
@@ -93,6 +98,81 @@ public:
             const bool phraseEnd = k + 1 == notes.size()
                 || nextFrameAfter (frames, notes[k].lastFrame) - notes[k].lastFrame > pauseFrames;
             if (phraseEnd) st.ends[(size_t) notes[k].pc] += 1.0;
+        }
+        return st;
+    }
+
+    // Violão/base: cromagrama dos espectros de potência (quadros em ordem, FFT com bins de binHz).
+    // Separa o harmônico do percussivo (HPSS por medianas: no tempo = notas sustentadas, na
+    // frequência = palhetada e ruído) e soma só os picos da parte harmônica, já com a afinação
+    // geral compensada. Cada quadro soma frameSeconds dividido entre as classes que soam nele.
+    static PitchClassStats collectChroma (const std::vector<std::vector<float>>& specs, double binHz,
+                                          double frameSeconds, float* tuningCentsOut = nullptr)
+    {
+        PitchClassStats st;
+        const int T = (int) specs.size();
+        if (T == 0 || binHz <= 0) return st;
+        const int nb = (int) specs[0].size();
+        const int lo = std::max (2, (int) std::ceil (100.0 / binHz)), hi = std::min (nb - 2, (int) (2000.0 / binHz));
+        if (hi <= lo) return st;
+
+        const int span = 8;
+        std::vector<std::vector<float>> harm ((size_t) T, std::vector<float> ((size_t) nb, 0.f));
+        std::vector<float> tmp;
+        auto median = [&tmp]() { auto mid = tmp.begin() + (std::ptrdiff_t) (tmp.size() / 2); std::nth_element (tmp.begin(), mid, tmp.end()); return *mid; };
+        for (int t = 0; t < T; ++t)
+            for (int b = lo - 1; b <= hi + 1; ++b)
+            {
+                tmp.clear();
+                for (int u = std::max (0, t - span); u <= std::min (T - 1, t + span); ++u) tmp.push_back (specs[(size_t) u][(size_t) b]);
+                const float h = median();
+                tmp.clear();
+                for (int c = std::max (0, b - span); c <= std::min (nb - 1, b + span); ++c) tmp.push_back (specs[(size_t) t][(size_t) c]);
+                const float pc = median();
+                const float h2 = h * h, p2 = pc * pc;
+                harm[(size_t) t][(size_t) b] = h2 + p2 > 0 ? specs[(size_t) t][(size_t) b] * h2 / (h2 + p2) : 0.f;
+            }
+
+        struct Peak { int t; double midi, mag; };
+        std::vector<Peak> peaks;
+        for (int t = 0; t < T; ++t)
+        {
+            const auto& h = harm[(size_t) t];
+            float mx = 0; for (int b = lo; b <= hi; ++b) mx = std::max (mx, h[(size_t) b]);
+            if (mx <= 0) continue;
+            for (int b = lo; b <= hi; ++b)
+            {
+                const float v = h[(size_t) b];
+                if (v < mx * 1.0e-3f || v <= h[(size_t) (b - 1)] || v < h[(size_t) (b + 1)]) continue;
+                const double a = std::log (h[(size_t) (b - 1)] + 1e-30), c = std::log (v + 1e-30), d = std::log (h[(size_t) (b + 1)] + 1e-30);
+                const double den = a - 2 * c + d, off = std::abs (den) > 1e-12 ? std::clamp (0.5 * (a - d) / den, -0.5, 0.5) : 0.0;
+                const double hz = (b + off) * binHz;
+                peaks.push_back ({ t, 69.0 + 12.0 * std::log2 (hz / 440.0), std::sqrt ((double) v) });
+            }
+        }
+        if (peaks.empty()) return st;
+
+        double sn = 0, cs = 0;
+        for (auto& pk : peaks)
+        {
+            const double a = 2.0 * pi * (pk.midi - std::round (pk.midi));
+            sn += pk.mag * std::sin (a); cs += pk.mag * std::cos (a);
+        }
+        const double offset = std::atan2 (sn, cs) / (2.0 * pi);
+        if (tuningCentsOut != nullptr) *tuningCentsOut = (float) (offset * 100.0);
+
+        std::vector<std::array<double, 12>> chroma ((size_t) T);
+        for (auto& pk : peaks)
+        {
+            const double m = pk.midi - offset, dev = m - std::round (m);
+            const int pcl = (((int) std::lround (m)) % 12 + 12) % 12;
+            chroma[(size_t) pk.t][(size_t) pcl] += pk.mag * std::exp (-(dev * dev) / (2 * 0.2 * 0.2));
+        }
+        for (auto& c : chroma)
+        {
+            double sum = 0; for (auto v : c) sum += v;
+            if (sum <= 0) continue;
+            for (size_t i = 0; i < 12; ++i) st.dur[i] += frameSeconds * c[i] / sum;
         }
         return st;
     }

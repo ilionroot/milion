@@ -34,6 +34,7 @@ public:
     juce::TextButton& getKeyButton() { return keyButton; }
     void timerCallbackForTests() { timerCallback(); }
     juce::PopupMenu keyMenu() const; // tons prováveis da última análise
+    static constexpr int resetKeyItem = 1000;
 private:
     void showKeyMenu();
     juce::TextButton keyButton;

@@ -2053,6 +2053,76 @@ public:
             expect (r.summary.startsWith ("Tom: "), r.summary);
         }
 
+        // Violão sintético: acordes com harmônicos, ataque de palhetada (ruído) e afinação deslocada.
+        auto strum = [] (const std::vector<std::vector<int>>& chords, double secEach, float detuneCents, int loops)
+        {
+            std::vector<float> x;
+            juce::Random rnd (7);
+            for (int l = 0; l < loops; ++l)
+                for (auto& ch : chords)
+                {
+                    const int n = (int) (secEach * kSr);
+                    std::vector<double> ph (ch.size() * 8, 0.0);
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const double t = i / kSr, env = std::exp (-t * 1.2);
+                        double v = 0;
+                        for (size_t k = 0; k < ch.size(); ++k)
+                        {
+                            const double f0 = 440.0 * std::pow (2.0, (ch[k] - 69 + detuneCents / 100.0) / 12.0);
+                            for (int h = 1; h <= 8; ++h)
+                                v += std::sin (2.0 * juce::MathConstants<double>::pi * f0 * h * t) / h * std::exp (-t * 0.4 * h);
+                        }
+                        if (t < 0.03) v += (rnd.nextFloat() * 2 - 1) * 2.0 * (1 - t / 0.03);
+                        x.push_back ((float) (0.08 * env * v));
+                    }
+                }
+            while (x.size() < (size_t) (10 * kSr)) x.push_back (0.f);
+            x.resize ((size_t) (10 * kSr));
+            return x;
+        };
+        // Lá maior: A, D, E, F#m (com baixo).
+        const std::vector<std::vector<int>> aChords { { 45, 57, 61, 64 }, { 50, 57, 62, 66 }, { 40, 56, 59, 64 }, { 42, 57, 61, 66 } };
+
+        beginTest ("Tom: violão acha o tom pelos acordes"_u);
+        {
+            const auto r = milion::dsp::Assistant::analyse (strum (aChords, 1.25, 30.f, 2), kSr, true);
+            logMessage ("violão: " + r.summary + " | cobertura " + juce::String (r.keyCandidates.empty() ? 0.f : r.keyCandidates[0].coverage)
+                        + " / " + juce::String (r.keyCandidates.size() > 1 ? r.keyCandidates[1].coverage : 0.f));
+            expect (r.keyConfident, r.summary);
+            expect (sameSet (r.key, r.scaleIndex, 9), r.summary);
+            expect (r.summary.contains ("Tom do violão: "_u), r.summary);
+        }
+
+        beginTest ("Tom: análises somam (violão + voz pentatônica resolve o tom)"_u);
+        {
+            // Voz só com Dó Ré Mi Sol Lá: sozinha fica incerta.
+            std::vector<float> voice; double ph = 0;
+            for (int rep = 0; rep < 2; ++rep)
+                for (float m : { 60.f, 62.f, 64.f, 67.f, 69.f, 67.f, 64.f, 60.f, -1.f })
+                    for (int i = 0; i < (int) (0.55 * kSr); ++i)
+                        voice.push_back (m < 0 ? 0.f : harmonicSample (ph, 440.0 * std::pow (2.0, (m - 69) / 12.0)));
+            voice.resize ((size_t) (10 * kSr), 0.f);
+            const auto alone = milion::dsp::Assistant::analyse (voice, kSr, false);
+            expect (! alone.keyConfident, alone.summary);
+
+            // Base em Dó maior: C, F, G, Am.
+            const auto g = milion::dsp::Assistant::analyse (strum ({ { 48, 60, 64, 67 }, { 41, 60, 65, 69 }, { 43, 59, 62, 67 }, { 45, 60, 64, 69 } }, 1.25, 0.f, 2), kSr, true);
+            expectEquals (g.keyAnalyses, 1);
+            const auto both = milion::dsp::Assistant::analyse (voice, kSr, false, &g.keyStats, g.keyAnalyses);
+            expectEquals (both.keyAnalyses, 2);
+            expect (both.keyConfident, both.summary);
+            expect (sameSet (both.key, both.scaleIndex, 0), both.summary);
+            expect (both.summary.contains ("somando 2"), both.summary);
+        }
+
+        beginTest ("Tom: recomeçar a contagem zera as análises somadas"_u);
+        {
+            milion::dsp::Assistant a;
+            a.resetKeyHistory();
+            expectEquals (a.keyHistoryCount(), 0);
+        }
+
         beginTest ("Tom: botão mostra as candidatas e escolher aplica na afinação"_u);
         {
             MilionProcessor p;

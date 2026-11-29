@@ -20,6 +20,7 @@ struct AnalysisResult
     bool keyConfident = false;              // só então o Analisar troca o tom da afinação
     std::vector<KeyCandidate> keyCandidates; // até 3 tons prováveis, o melhor primeiro
     bool noiseMeasured = true; // false quando o trecho não tinha pausas (piso estimado)
+    PitchClassStats keyStats; int keyAnalyses = 0; // notas somadas desta e das análises anteriores
     juce::String summary;
 };
 
@@ -74,9 +75,20 @@ public:
         return true;
     }
 
-    void run() override { result = analyse (buffer, sr, guitar); resultReady.store (true); }
+    void run() override
+    {
+        if (resetKey.exchange (false)) { keyHistory = {}; keyCount.store (0); }
+        result = analyse (buffer, sr, guitar, &keyHistory, keyCount.load());
+        if (result.keyAnalyses > keyCount.load()) { keyHistory = result.keyStats; keyCount.store (result.keyAnalyses); }
+        resultReady.store (true);
+    }
 
-    static AnalysisResult analyse (const std::vector<float>& x, double sr, bool guitarMode)
+    // O tom soma as notas de todas as análises (voz e violão da mesma música) até recomeçar.
+    int keyHistoryCount() const { return keyCount.load(); }
+    void resetKeyHistory() { resetKey.store (true); keyCount.store (0); }
+
+    static AnalysisResult analyse (const std::vector<float>& x, double sr, bool guitarMode,
+                                   const PitchClassStats* keyHistoryIn = nullptr, int keyHistoryAnalyses = 0)
     {
         AnalysisResult res; res.guitar = guitarMode;
         const int frame = 2048, hopF = 1024;
@@ -234,9 +246,14 @@ public:
         if (guitarMode) res.hpfHz = 60.0f;
         else res.hpfHz = std::clamp (res.lowestHz * 0.75f, 60.0f, 140.0f);
 
-        if (! guitarMode && ! pitchFrames.empty())
         {
-            const auto ke = KeyDetector::estimate (pitchFrames, frameMidis, hopF / sr);
+            // Voz: notas da melodia. Violão: cromagrama dos acordes.
+            const auto now = guitarMode ? KeyDetector::collectChroma (specs, binHz, hopF / sr)
+                                        : KeyDetector::collect (pitchFrames, frameMidis, hopF / sr);
+            res.keyStats = now;
+            res.keyAnalyses = keyHistoryAnalyses + (now.total() >= 0.5 ? 1 : 0);
+            if (keyHistoryIn != nullptr && keyHistoryAnalyses > 0) res.keyStats += *keyHistoryIn;
+            const auto ke = KeyDetector::estimate (res.keyStats);
             if (ke.valid)
             {
                 res.key = ke.key; res.scaleIndex = ke.scaleIndex;
@@ -249,9 +266,13 @@ public:
         static const juce::String nn[12] = { "Dó"_u, "Dó#"_u, "Ré"_u, "Ré#"_u, "Mi", "Fá"_u, "Fá#"_u, "Sol", "Sol#", "Lá"_u, "Lá#"_u, "Si" };
         juce::String s;
         auto keyName = [&] (int k, int sc) { return nn[k] + (sc == 1 ? " maior" : " menor"); };
-        if (! guitarMode && res.key >= 0 && res.keyConfident)
-            s << "Tom: " << keyName (res.key, res.scaleIndex) << "  |  ";
-        else if (! guitarMode && res.key >= 0)
+        const juce::String summed = res.keyAnalyses > 1 ? ", somando " + juce::String (res.keyAnalyses) + juce::String (" análises"_u) : juce::String();
+        if (guitarMode && res.key >= 0)
+            s << (res.keyConfident ? "Tom do violão: "_u : "Tom do violão incerto: "_u) << keyName (res.key, res.scaleIndex)
+              << " (vale para a voz" << summed << ")  |  "_u;
+        else if (res.key >= 0 && res.keyConfident)
+            s << "Tom: " << keyName (res.key, res.scaleIndex) << (summed.isEmpty() ? juce::String() : " (" + summed.substring (2) + ")") << "  |  ";
+        else if (res.key >= 0)
         {
             s << "Tom incerto (parece " << keyName (res.key, res.scaleIndex);
             if (res.keyCandidates.size() > 1)
@@ -280,5 +301,8 @@ private:
     std::atomic<int> writePos { 0 };
     std::atomic<bool> capturing { false }, resultReady { false }, bufferFull { false };
     AnalysisResult result;
+    PitchClassStats keyHistory;         // só a thread de análise mexe
+    std::atomic<int> keyCount { 0 };
+    std::atomic<bool> resetKey { false };
 };
 } // namespace milion::dsp

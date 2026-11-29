@@ -1006,6 +1006,12 @@ juce::PopupMenu MilionEditor::keyMenu() const
         menu.addItem (itemId++, keyLabel (c.key, c.scaleIndex) + "   (" + pct + ")", true, k == c.key && sc == c.scaleIndex);
         menu.addItem (itemId++, "    ou " + keyLabel (relKey, relScale) + juce::String (", mesmas notas"), true, k == relKey && sc == relScale);
     }
+    const int n = proc.assistant.keyHistoryCount();
+    if (n > 1)
+    {
+        menu.addSeparator();
+        menu.addItem (resetKeyItem, "Recomeçar a contagem do tom (soma "_u + juce::String (n) + juce::String (" análises)"_u));
+    }
     return menu;
 }
 
@@ -1020,6 +1026,13 @@ void MilionEditor::showKeyMenu()
     keyMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (keyButton),
         [this, choices] (int r)
         {
+            if (r == resetKeyItem)
+            {
+                proc.assistant.resetKeyHistory();
+                proc.keyCandidates.clear();
+                analysisSummary = "Contagem do tom zerada: a próxima análise começa do zero."_u;
+                return;
+            }
             if (r < 1 || r > (int) choices.size()) return;
             const auto [key, scale] = choices[(size_t) (r - 1)];
             proc.chooseKey (key, scale);
