@@ -605,6 +605,35 @@ public:
     }
 };
 
+class PlatformTests : public juce::UnitTest
+{
+public:
+    PlatformTests() : juce::UnitTest ("Plataformas (macOS, Windows, Linux)"_u, "Milion") {}
+    void runTest() override
+    {
+        beginTest ("Textos com acento chegam inteiros em UTF-8"_u);
+        const auto s = "Violão"_u;
+        expectEquals (s.length(), 6);
+        expect (s[4] == (juce::juce_wchar) 0x00E3, "o 'ã' foi trocado: o compilador não leu o código como UTF-8");
+        expectEquals ("Aço"_u.toUTF8().sizeInBytes(), (size_t) 5); // A + ç (2 bytes) + o + \0
+
+        beginTest ("Preset do usuário com acento e caracteres proibidos no Windows salva e reabre"_u);
+        MilionProcessor p;
+        setParam (p, "presGain", 4.5f);
+        const auto name = "Teste: Violão \"ao vivo\" 1/2?"_u;
+        expect (milion::saveUserPreset (p.apvts, name), "não salvou em " + milion::userPresetFolder().getFullPathName());
+        juce::File saved;
+        for (auto& f : milion::userPresets())
+            if (f.getFileName().startsWith ("Teste"))
+                saved = f;
+        expect (saved.existsAsFile(), "o arquivo do preset não apareceu na lista");
+        MilionProcessor q;
+        expect (milion::loadUserPreset (q.apvts, saved));
+        expectWithinAbsoluteError (q.apvts.getRawParameterValue ("presGain")->load(), 4.5f, 0.01f);
+        saved.deleteFile();
+    }
+};
+
 class PianoRollTests : public juce::UnitTest
 {
 public:
@@ -1159,6 +1188,7 @@ static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static PlatformTests platformTests;
 static PianoRollTests pianoRollTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;

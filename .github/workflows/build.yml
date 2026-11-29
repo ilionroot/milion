@@ -10,6 +10,9 @@ on:
 permissions:
   contents: write
 
+env:
+  PLUGINVAL_VERSION: v1.0.4
+
 jobs:
   testes:
     name: Testes
@@ -70,15 +73,119 @@ jobs:
           name: Milion-macOS
           path: dist/*.pkg
 
+  build-windows:
+    name: Build Windows (VST3, App)
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ambiente do Visual Studio (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache do JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-build-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configurar
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+
+      - name: Compilar
+        run: cmake --build build --target Milion_VST3 Milion_Standalone MilionTests --parallel
+
+      - name: Rodar os testes
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Validar VST3 (pluginval)
+        shell: bash
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_Windows.zip
+          7z x -y -opluginval pluginval.zip > /dev/null
+          ./pluginval/pluginval.exe --strictness-level 5 --skip-gui-tests --validate-in-process --validate build/Milion_artefacts/Release/VST3/Milion.vst3
+
+      - name: Gerar instalador e .zip
+        shell: bash
+        env:
+          MSYS_NO_PATHCONV: 1
+        run: |
+          VERSION="$(sed -n 's/^project(Milion VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || choco install innosetup -y --no-progress
+          "$ISCC" /Q "/DVersao=$VERSION" installer/windows/Milion.iss
+          mkdir -p "zip/Milion-$VERSION-Windows-x64"
+          cp -R build/Milion_artefacts/Release/VST3/Milion.vst3 build/Milion_artefacts/Release/Standalone/Milion.exe "zip/Milion-$VERSION-Windows-x64/"
+          cp LICENSE "zip/Milion-$VERSION-Windows-x64/LICENSE.txt"
+          (cd zip && 7z a -tzip "../dist/Milion-$VERSION-Windows-x64.zip" "Milion-$VERSION-Windows-x64" > /dev/null)
+          ls -la dist
+
+      - name: Publicar artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: Milion-Windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+  build-linux:
+    name: Build Linux (VST3, App)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libasound2-dev libjack-jackd2-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+
+      - name: Cache do JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-build-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configurar
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilar
+        run: cmake --build build --target Milion_VST3 Milion_Standalone MilionTests --parallel
+
+      - name: Rodar os testes
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Validar VST3 (pluginval)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_Linux.zip
+          unzip -o -q pluginval.zip -d pluginval
+          ./pluginval/pluginval --strictness-level 5 --skip-gui-tests --validate-in-process --validate build/Milion_artefacts/Release/VST3/Milion.vst3
+
+      - name: Gerar pacote .tar.gz
+        run: scripts/package_linux.sh build
+
+      - name: Publicar artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: Milion-Linux
+          path: dist/*.tar.gz
+
   publicar:
     name: Publicar releases
-    needs: [ testes, build ]
+    needs: [ testes, build, build-windows, build-linux ]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Milion-macOS
+          pattern: Milion-*
+          merge-multiple: true
           path: dist
 
       - name: Atualizar a pré-release "Última versão (main)"
@@ -87,13 +194,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create latest dist/*.pkg --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+          gh release create latest dist/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
             --title "Última versão (main)" \
-            --notes "Instalador gerado automaticamente a partir do último commit na main ($GITHUB_SHA). Para versões estáveis, veja as releases numeradas."
+            --notes "Instaladores para macOS (.pkg), Windows (.exe ou .zip) e Linux (.tar.gz) gerados automaticamente a partir do último commit na main ($GITHUB_SHA). Para versões estáveis, veja as releases numeradas."
 
       - name: Criar release (em tags v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.pkg
+          files: dist/*
           generate_release_notes: true
