@@ -14,6 +14,26 @@ inline juce::String module (const juce::String& title)
           "• Nível auto: ajusta sozinho o volume médio para o Alvo. Assim os presets soam iguais com gravação alta ou baixa.\n"
           "• Microfone: escolha o seu (BM-800, lapela, celular) para corrigir os defeitos típicos dele. Corr. mic = quanto dessa correção usar.\n"
           "• Cordas / Captação / Corr. violão: só no modo Violão. Compensam aço ou nylon e violão microfonado ou plugado (no cabo)."_u },
+        { "Entrada e captação"_u,
+          "Prepara o som do violão antes de tudo.\n\n"
+          "• Ganho: volume que entra no plugin.\n"
+          "• Nível auto: ajusta sozinho o volume médio para o Alvo.\n"
+          "• Microfone: se o violão foi gravado com microfone, escolha o seu para corrigir os defeitos dele.\n"
+          "• Cordas: aço ou nylon. Captação: microfonado ou plugado (no cabo, captador piezo).\n"
+          "• Corr. violão: quanto da correção do tipo de violão usar. Ela tira o 'boom' do corpo e, no plugado, o som fanhoso do piezo."_u },
+        { "Ruído de cordas"_u,
+          "No violão, este bloco abaixa o chiado agudo dos dedos deslizando nas cordas (o 'squeak' das trocas de acorde) e o excesso de brilho da palheta.\n\n"
+          "• Frequência: onde está o chiado (normalmente 2,5–5 kHz no aço).\n"
+          "• Limiar: sensibilidade.\n"
+          "• Redução: quanto no máximo ele abaixa.\n"
+          "• Ouvir 's': toca só o que ele está pegando, para você achar a frequência certa."_u },
+        { "Textura / saturação"_u,
+          "Satura (esquenta) só uma faixa do som, dando mais 'pegada' e harmônicos ao violão sem distorcer tudo. Para distorção de guitarra, use o bloco Amp.\n\n"
+          "• Rouquidão: intensidade.\n"
+          "• Mistura: quanto do efeito entra.\n"
+          "• Faixa Hz / Largura: onde ele age.\n"
+          "• Caráter: mais redondo ou mais áspero.\n"
+          "• Dinâmica: mais saturação quando você toca forte."_u },
         { "Limpeza"_u,
           "Tira sons que não são a voz.\n\n"
           "• Corte de graves: remove ronco, vento e batidas no pedestal, que ficam abaixo da voz e só embolam. 24 dB/oit corta mais firme que 12.\n"

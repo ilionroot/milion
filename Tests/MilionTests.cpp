@@ -291,7 +291,40 @@ public:
     }
 };
 
+class ModeTests : public juce::UnitTest
+{
+public:
+    ModeTests() : juce::UnitTest ("Modo Voz/Violão"_u, "Milion") {}
+    float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+    void runTest() override
+    {
+        beginTest ("Cada modo guarda os próprios ajustes"_u);
+        MilionProcessor p;
+        setParam (p, "presGain", 7.f);
+        p.switchSource (1);
+        expectEquals (p.getSource(), 1);
+        expect (p.currentPresetName.startsWith ("Aço"_u), "violão deve começar pelo preset de aço: " + p.currentPresetName);
+        expectEquals ((int) val (p, "pitchOn"), 0);
+        setParam (p, "ampOn", 1);
+        p.switchSource (0);
+        expectEquals (p.getSource(), 0);
+        expectWithinAbsoluteError (val (p, "presGain"), 7.f, 0.01f);
+        expectEquals ((int) val (p, "ampOn"), 0);
+        p.switchSource (1);
+        expectEquals ((int) val (p, "ampOn"), 1);
+
+        beginTest ("Os ajustes dos dois modos sobrevivem a salvar e reabrir"_u);
+        juce::MemoryBlock mb; p.getStateInformation (mb); // salvo no modo Violão
+        MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+        expectEquals (q.getSource(), 1);
+        expectEquals ((int) val (q, "ampOn"), 1);
+        q.switchSource (0);
+        expectWithinAbsoluteError (val (q, "presGain"), 7.f, 0.01f);
+    }
+};
+
 static NullTests nullTests;
+static ModeTests modeTests;
 static PitchTests pitchTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;

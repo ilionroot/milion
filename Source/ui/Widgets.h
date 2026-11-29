@@ -163,6 +163,7 @@ private:
 class InfoButton : public juce::Button
 {
 public:
+    void setText (const juce::String& t) { text = t; }
     explicit InfoButton (juce::String t) : juce::Button ("info"), text (std::move (t))
     {
         setTooltip ("O que é isto?"_u);
@@ -308,6 +309,7 @@ public:
     {
         knobs.push_back (std::make_unique<Knob> (state, pid, label));
         addAndMakeVisible (*knobs.back());
+        byId[pid] = knobs.back().get();
         return *this;
     }
     ModulePanel& toggle (const juce::String& pid, const juce::String& label, bool fullRow = false)
@@ -315,6 +317,7 @@ public:
         smalls.push_back (std::make_unique<ParamToggle> (state, pid, label));
         smallFull.push_back (fullRow);
         addAndMakeVisible (*smalls.back());
+        byId[pid] = smalls.back().get();
         return *this;
     }
     ModulePanel& combo (const juce::String& pid, bool fullRow = false)
@@ -322,9 +325,28 @@ public:
         smalls.push_back (std::make_unique<ParamCombo> (state, pid));
         smallFull.push_back (fullRow);
         addAndMakeVisible (*smalls.back());
+        byId[pid] = smalls.back().get();
         return *this;
     }
     ModulePanel& meter (Meter* m) { headerMeter = m; addAndMakeVisible (*m); return *this; }
+
+    // Muda o título (e a explicação do ⓘ, que é procurada pelo título).
+    void setTitle (const juce::String& t)
+    {
+        if (t == title) return;
+        title = t;
+        if (info) info->setText (help::module (t));
+        repaint();
+    }
+    // Esconde/mostra um controle; o painel se reorganiza.
+    void setControlVisible (const juce::String& pid, bool visible)
+    {
+        if (auto it = byId.find (pid); it != byId.end() && it->second->isVisible() != visible)
+        {
+            it->second->setVisible (visible);
+            resized();
+        }
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -350,26 +372,31 @@ public:
 
         // Escolhas e alternadores: duas colunas, ou linha inteira quando pedido.
         const int rowH = 22;
-        for (size_t i = 0; i < smalls.size();)
+        std::vector<size_t> vis;
+        for (size_t i = 0; i < smalls.size(); ++i) if (smalls[i]->isVisible()) vis.push_back (i);
+        for (size_t v = 0; v < vis.size();)
         {
+            const size_t i = vis[v];
             auto row = r.removeFromTop (rowH);
             r.removeFromTop (2);
-            if (smallFull[i]) { smalls[i]->setBounds (row.reduced (2, 1)); ++i; continue; }
+            if (smallFull[i]) { smalls[i]->setBounds (row.reduced (2, 1)); ++v; continue; }
             const int half = row.getWidth() / 2;
             smalls[i]->setBounds (row.removeFromLeft (half).reduced (2, 1));
-            if (i + 1 < smalls.size() && ! smallFull[i + 1]) { smalls[i + 1]->setBounds (row.reduced (2, 1)); i += 2; }
-            else ++i;
+            if (v + 1 < vis.size() && ! smallFull[vis[v + 1]]) { smalls[vis[v + 1]]->setBounds (row.reduced (2, 1)); v += 2; }
+            else ++v;
         }
-        if (! smalls.empty()) r.removeFromTop (4);
+        if (! vis.empty()) r.removeFromTop (4);
 
-        // Botões giratórios: até 4 por linha.
-        const int n = (int) knobs.size();
+        // Botões giratórios visíveis: até 4 por linha.
+        std::vector<Knob*> shown;
+        for (auto& k : knobs) if (k->isVisible()) shown.push_back (k.get());
+        const int n = (int) shown.size();
         if (n == 0) return;
         const int perRow = std::min (4, n);
         const int rows = (n + perRow - 1) / perRow;
         const int kh = std::min (84, r.getHeight() / rows), kw = r.getWidth() / perRow;
         for (int i = 0; i < n; ++i)
-            knobs[(size_t) i]->setBounds (r.getX() + (i % perRow) * kw, r.getY() + (i / perRow) * kh, kw, kh);
+            shown[(size_t) i]->setBounds (r.getX() + (i % perRow) * kw, r.getY() + (i / perRow) * kh, kw, kh);
     }
 
 private:
@@ -381,6 +408,7 @@ private:
     std::vector<std::unique_ptr<Knob>> knobs;
     std::vector<std::unique_ptr<juce::Component>> smalls;
     std::vector<bool> smallFull;
+    std::map<juce::String, juce::Component*> byId;
     Meter* headerMeter = nullptr;
 };
 } // namespace milion::ui

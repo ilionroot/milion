@@ -435,6 +435,32 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     }
 }
 
+void MilionProcessor::switchSource (int newSource)
+{
+    newSource = juce::jlimit (0, 1, newSource);
+    const int cur = choice (milion::id::source);
+    if (cur == newSource) return;
+    analysisUndo.clear(); matchUndoPending = false;
+
+    modeSnapshot[(size_t) cur] = apvts.copyState();
+    modePresetName[(size_t) cur] = currentPresetName;
+
+    if (modeSnapshot[(size_t) newSource].isValid())
+    {
+        apvts.replaceState (modeSnapshot[(size_t) newSource].createCopy());
+        currentPresetName = modePresetName[(size_t) newSource];
+    }
+    else
+    {
+        // Primeira vez neste modo: começa pelo primeiro preset do instrumento.
+        const auto& list = milion::factoryPresets();
+        for (int i = 0; i < (int) list.size(); ++i)
+            if ((list[(size_t) i].category == "Violão"_u) == (newSource == 1)) { setCurrentProgram (i); break; }
+    }
+    if (auto* prm = apvts.getParameter (milion::id::source)) // garante o modo certo mesmo se o snapshot for antigo
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) newSource));
+}
+
 bool MilionProcessor::startPreview (double t)
 {
     return preview.start (t, pitch.settings, p (milion::id::pitchFormant));
@@ -579,6 +605,15 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             e->setAttribute ("f", n.flatten); e->setAttribute ("on", n.enabled);
         }
     }
+    // Ajustes guardados de cada modo (Voz / Violão).
+    for (int m = 0; m < 2; ++m)
+        if (modeSnapshot[(size_t) m].isValid())
+        {
+            auto* e = xml->createNewChildElement (m == 0 ? "ModoVoz" : "ModoViolao");
+            e->setAttribute ("preset", modePresetName[(size_t) m]);
+            if (auto snap = modeSnapshot[(size_t) m].createXml()) e->addChildElement (snap.release());
+        }
+
     // Referência: curva aplicada e retratos (para o gráfico).
     auto* mx = xml->createNewChildElement ("Match");
     mx->setAttribute ("ref", refName);
@@ -611,6 +646,13 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
         const juce::SpinLock::ScopedLockType sl (notes.lock);
         notes.notes = std::move (loaded);
     }
+    for (int m = 0; m < 2; ++m)
+        if (auto* e = xml->getChildByName (m == 0 ? "ModoVoz" : "ModoViolao"))
+        {
+            modePresetName[(size_t) m] = e->getStringAttribute ("preset");
+            if (auto* snap = e->getFirstChildElement()) modeSnapshot[(size_t) m] = juce::ValueTree::fromXml (*snap);
+            xml->removeChildElement (e, true);
+        }
     if (auto* mx = xml->getChildByName ("Match"))
     {
         auto parse = [] (const juce::String& s, auto&& put)

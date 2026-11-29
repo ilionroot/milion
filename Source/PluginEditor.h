@@ -20,6 +20,8 @@ private:
     void savePreset();
     void setSource (int s);
     void showPage (int page);
+    void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
+    int shownMode = -1;
 
     MilionProcessor& proc;
     milion::ui::MilionLookAndFeel lnf;

@@ -219,10 +219,29 @@ void MilionEditor::showPage (int pg)
     if (pg == 1) pitchEditor.grabKeyboardFocus();
 }
 
+void MilionEditor::applyModeUi (int mode)
+{
+    if (mode == shownMode) return;
+    shownMode = mode;
+    const bool guitar = mode == 1;
+    // Índices na ordem em que os painéis foram criados.
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida };
+    auto& pe = *panels[Entrada];
+    for (auto pid : { id::gtrString, id::gtrPickup, id::gtrAmount }) pe.setControlVisible (pid, guitar);
+    for (auto pid : { id::popOn, id::popAmount, id::popFreq }) panels[Limpeza]->setControlVisible (pid, ! guitar);
+    panels[DeEsser]->setTitle (guitar ? "Ruído de cordas"_u : "De-esser");
+    panels[Textura]->setTitle (guitar ? "Textura / saturação"_u : "Textura / rouquidão"_u);
+    panels[Entrada]->setTitle (guitar ? "Entrada e captação"_u : "Entrada e microfone");
+
+    // A afinação é da voz: no violão a aba some.
+    pitchTab.setVisible (! guitar);
+    if (guitar && page == 1) showPage (0);
+    resized();
+}
+
 void MilionEditor::setSource (int sIdx)
 {
-    if (auto* prm = proc.apvts.getParameter (id::source))
-        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) sIdx));
+    proc.switchSource (sIdx);
 }
 
 void MilionEditor::paint (juce::Graphics& g)
@@ -254,8 +273,10 @@ void MilionEditor::resized()
     analyseButton.setBounds (head.removeFromLeft (124)); head.removeFromLeft (4);
     undoAnalysisButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (14);
     mixTab.setBounds (head.removeFromLeft (62));
-    pitchTab.setBounds (head.removeFromLeft (86));
-    refTab.setBounds (head.removeFromLeft (96)); head.removeFromLeft (14);
+    if (pitchTab.isVisible()) pitchTab.setBounds (head.removeFromLeft (86));
+    refTab.setBounds (head.removeFromLeft (96));
+    if (! pitchTab.isVisible()) head.removeFromLeft (86); // mantém os medidores no mesmo lugar
+    head.removeFromLeft (14);
     auto meters = head;
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
     outMeter.setBounds (meters.reduced (0, 2));
@@ -322,6 +343,7 @@ void MilionEditor::timerCallback()
     limMeter.setValue (m.limGr.load());
 
     const int src = (int) proc.apvts.getRawParameterValue (id::source)->load();
+    applyModeUi (src);
     voiceButton.setToggleState (src == 0, juce::dontSendNotification);
     guitarButton.setToggleState (src == 1, juce::dontSendNotification);
     presetButton.setButtonText (proc.currentPresetName + "   v");
