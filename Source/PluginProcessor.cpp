@@ -16,8 +16,13 @@ MilionProcessor::MilionProcessor()
         if (auto* wp = dynamic_cast<juce::RangedAudioParameter*> (prm))
             params[wp->getParameterID().toStdString()] = apvts.getRawParameterValue (wp->getParameterID());
 
-    pitch.notes = &notes;
-    pitch.capture = &capture;
+    for (auto* e : { &pitch, &pitchLow }) { e->notes = &notes; e->capture = &capture; }
+}
+
+int MilionProcessor::latencyFor (bool lowLatencyMode, bool pitchOn) const
+{
+    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency();
+    return pitchOn ? pitchLow.getLatency() : 0;
 }
 
 bool MilionProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -44,7 +49,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     denoiser.prepare (sampleRate);
     gate.prepare (sampleRate);
     micEq.prepare (sampleRate); gtrEq.prepare (sampleRate);
-    pitch.prepare (sampleRate);
+    pitch.prepare (sampleRate); pitchLow.prepare (sampleRate, true);
     comp.prepare (sampleRate); punchComp.prepare (sampleRate);
     deEsser.prepare (sampleRate);
     grit.prepare (sampleRate);
@@ -59,9 +64,13 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     duckEnv.setTimes (sampleRate, 5.0, 250.0);
     assistant.prepare (sampleRate);
 
-    totalLatency = Denoiser::latencySamples() + pitch.getLatency();
+    // As linhas de atraso cobrem a maior latência (modo normal); no modo de baixa latência só leem mais perto.
     for (auto& d : pitchBypassDelay) d.prepare (pitch.getLatency() + 8);
-    for (auto& d : dryDelay) d.prepare (totalLatency + 8);
+    for (auto& d : dryDelay) d.prepare (latencyFor (false, true) + 8);
+    lastLowLatency = lowLatency.load();
+    totalLatency = latencyFor (lastLowLatency, on (id::pitchOn));
+    activeLatency.store (totalLatency);
+    cancelPendingUpdate();
     setLatencySamples (totalLatency);
 
     inGainSm = dbToGain (p (id::inGain));
@@ -102,8 +111,7 @@ void MilionProcessor::updateModules()
     ps.amount = p (id::pitchAmount) / 100.f;
     ps.vibrato = p (id::pitchVibrato) / 100.f;
     ps.transpose = p (id::pitchTranspose);
-    pitch.settings = ps;
-    pitch.formantSemis = p (id::pitchFormant);
+    for (auto* e : { &pitch, &pitchLow }) { e->settings = ps; e->formantSemis = p (id::pitchFormant); }
 
     // EQs
     mudEq.active = nasalEq.active = on (id::eqcOn);
@@ -182,6 +190,27 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     updateModules();
 
+    // Baixa latência: troca de motor e de latência entre blocos (sem alocar). A DAW é avisada
+    // pela thread de mensagens; o alinhamento interno muda na hora.
+    {
+        const bool low = lowLatency.load();
+        const int want = latencyFor (low, on (id::pitchOn));
+        if (low != lastLowLatency)
+        {
+            (low ? pitchLow : pitch).reset();
+            if (! low) denoiser.reset();
+            for (auto& d : pitchBypassDelay) d.reset();
+            lastLowLatency = low;
+        }
+        if (want != totalLatency)
+        {
+            totalLatency = want;
+            activeLatency.store (want);
+            triggerAsyncUpdate();
+        }
+    }
+    auto& pitchEngine = lastLowLatency ? pitchLow : pitch;
+
     for (int start = 0; start < numSamples; start += maxBlock)
     {
         const int n = std::min (maxBlock, numSamples - start);
@@ -242,7 +271,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (on (id::popOn)) antiPop.process (w, 2, n);
         meters.popGr.store (on (id::popOn) ? antiPop.getGainReductionDb() : 0.f);
         if (on (id::humOn)) hum.process (w, 2, n);
-        denoiser.process (w, 2, n);
+        if (! lastLowLatency) denoiser.process (w, 2, n); // espectral: fica de fora na baixa latência
         if (on (id::gateOn)) gate.process (w, 2, n);
         meters.noiseFloorDb.store (gate.getNoiseFloorDb());
         meters.gateThreshDb.store (gate.getThresholdDb());
@@ -255,10 +284,10 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const bool pitchOn = on (id::pitchOn);
         if (pitchOn)
         {
-            if (! lastPitchOn) pitch.reset();
-            pitch.setHostTime (blockTime, blockPlaying);
+            if (! lastPitchOn) pitchEngine.reset();
+            pitchEngine.setHostTime (blockTime, blockPlaying);
             for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
-            pitch.process (mono.data(), n);
+            pitchEngine.process (mono.data(), n);
             for (int i = 0; i < n; ++i)
             {
                 pitchBypassDelay[0].push (w[0][i]); pitchBypassDelay[1].push (w[1][i]); // mantém histórico
@@ -269,15 +298,15 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         {
             if (capture.armed.load()) // captura mesmo com a afinação desligada
             {
-                pitch.setHostTime (blockTime, blockPlaying);
+                pitchEngine.setHostTime (blockTime, blockPlaying);
                 for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
-                pitch.process (mono.data(), n);
+                pitchEngine.process (mono.data(), n);
             }
             for (int c = 0; c < 2; ++c)
                 for (int i = 0; i < n; ++i)
                 {
                     pitchBypassDelay[(size_t) c].push (w[c][i]);
-                    w[c][i] = pitchBypassDelay[(size_t) c].readInt (pitch.getLatency());
+                    w[c][i] = pitchBypassDelay[(size_t) c].readInt (lastLowLatency ? 0 : pitch.getLatency());
                 }
         }
         lastPitchOn = pitchOn;
@@ -594,6 +623,7 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     xml->setAttribute ("preset", currentPresetName);
+    xml->setAttribute ("baixaLatencia", lowLatency.load());
     auto* notesXml = xml->createNewChildElement ("Notes");
     {
         const juce::SpinLock::ScopedLockType sl (notes.lock);
@@ -629,6 +659,8 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
     std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
     currentPresetName = xml->getStringAttribute ("preset", "Padrão"_u);
+    lowLatency.store (xml->getBoolAttribute ("baixaLatencia", false));
+    xml->removeAttribute ("baixaLatencia");
     std::vector<PitchNote> loaded;
     if (auto* nx = xml->getChildByName ("Notes"))
     {

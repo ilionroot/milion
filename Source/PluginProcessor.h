@@ -10,11 +10,11 @@
 #include "dsp/Preview.h"
 #include "dsp/Match.h"
 
-class MilionProcessor : public juce::AudioProcessor
+class MilionProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
     MilionProcessor();
-    ~MilionProcessor() override = default;
+    ~MilionProcessor() override { cancelPendingUpdate(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -88,8 +88,17 @@ public:
     float matchResponseDb (float hz) const { return matchEq.responseDb (hz); }
     milion::dsp::SoundProfile refProfile, ownProfile;
     juce::String refName;
-    float pitchDetectedMidi() const { return pitch.detectedMidi.load(); }
-    float pitchTargetMidi() const { return pitch.targetMidi.load(); }
+    float pitchDetectedMidi() const { return activePitch().detectedMidi.load(); }
+    float pitchTargetMidi() const { return activePitch().targetMidi.load(); }
+
+    // Modo de baixa latência (para gravar ouvindo o efeito): afinação com janela menor e sem a
+    // redução de ruído espectral. Sem afinação, a latência vai a zero. Fica fora dos presets e dos
+    // ajustes de cada modo (Voz/Violão), mas é salvo com o projeto.
+    void setLowLatency (bool shouldBeOn) { lowLatency.store (shouldBeOn); }
+    bool isLowLatency() const { return lowLatency.load(); }
+    // Latência (em amostras) que o plugin terá com estas opções, na taxa atual.
+    int latencyFor (bool lowLatencyMode, bool pitchOn) const;
+    int currentLatencySamples() const { return activeLatency.load(); }
     double getSampleRateSafe() const { return currentSr; }
 
 private:
@@ -97,6 +106,8 @@ private:
     bool on (const char* pid) const { return p (pid) > 0.5f; }
     int choice (const char* pid) const { return (int) std::lround (p (pid)); }
     void updateModules();
+    void handleAsyncUpdate() override { setLatencySamples (activeLatency.load()); }
+    const milion::dsp::PitchEngine& activePitch() const { return lastLowLatency ? pitchLow : pitch; }
 
     std::unordered_map<std::string, std::atomic<float>*> params;
     std::vector<std::pair<juce::String, float>> analysisUndo; // id e valor normalizado anterior
@@ -122,7 +133,7 @@ private:
     milion::dsp::Denoiser denoiser;
     milion::dsp::AdaptiveGate gate;
     milion::dsp::ProfileEq micEq, gtrEq;
-    milion::dsp::PitchEngine pitch;
+    milion::dsp::PitchEngine pitch, pitchLow; // normal e baixa latência (as duas prontas, troca sem alocar)
     std::array<milion::dsp::DelayLine, 2> pitchBypassDelay, dryDelay;
     milion::dsp::Compressor comp, punchComp;
     milion::dsp::DeEsser deEsser;
@@ -138,8 +149,10 @@ private:
     juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet;
     std::vector<float> mono, duckGainDly, duckGainRvb;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
-    bool lastPitchOn = false;
+    bool lastPitchOn = false, lastLowLatency = false;
     int totalLatency = 0;
+    std::atomic<bool> lowLatency { false };
+    std::atomic<int> activeLatency { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MilionProcessor)
 };

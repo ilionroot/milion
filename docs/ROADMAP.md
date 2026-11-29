@@ -18,7 +18,7 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 | **Detecção de acordes/tom pela música inteira** | Usar sidechain com o instrumental para acertar o tom (hoje só ouve a voz). | 🟠 | M |
 | **Escala personalizada** | Escolher nota a nota quais notas são permitidas; escalas brasileiras e modais extras. | 🟢 | P |
 | **Entrada MIDI para afinação** | Afinar para as notas que chegam por MIDI (efeito "T-Pain" controlado). | 🟢 | M |
-| **Modo de baixa latência** | Janela menor no afinador e sem redução espectral, para gravar ouvindo o efeito. | 🔴 | M |
+| ✅ **Modo de baixa latência** (feito) | Janela menor no afinador e sem redução espectral, para gravar ouvindo o efeito: ~32 ms com afinação, 0 ms sem. | 🔴 | M |
 | **ARA2** | Integração direta com a linha do tempo da DAW (sem precisar "Gravar melodia"); Logic, Studio One, Cubase, REAPER. | 🟠 | G |
 
 ## 2. Dinâmica

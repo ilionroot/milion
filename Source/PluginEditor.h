@@ -33,6 +33,7 @@ private:
     juce::TextButton mixTab { "Mix" }, pitchTab { "Afinação"_u }, refTab { "Referência"_u };
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
+    juce::TextButton lowLatencyButton { "Baixa latência"_u };
 
     // Página Mix
     juce::Component mixPage;

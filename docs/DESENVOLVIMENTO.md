@@ -70,6 +70,7 @@ flowchart LR
 ```
 
 - **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
+- **Baixa latência** (`setLowLatency`, fora do APVTS para não mudar com presets nem com Voz/Violão; salvo no estado como `baixaLatencia`). Há dois `PitchEngine` prontos: o normal e o `pitchLow` (`prepare (sr, true)`: YIN a ~11 kHz com integração mínima de 96 amostras, voz a partir de 100 Hz, salto de 64 amostras, ~1430 amostras a 44,1 kHz). O redutor de ruído sai do caminho. Com a afinação desligada a latência é 0. `latencyFor (baixa, afinação)` calcula o valor; a troca acontece entre blocos, sem alocar, e a DAW é avisada pela thread de mensagens (`AsyncUpdater`).
 - **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
 - **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
 - **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.
@@ -152,8 +153,8 @@ ctest --test-dir build --output-on-failure
 
 ## Limitações conhecidas e próximos passos
 
-- **Latência ~72 ms**: ótima para mixar, ruim para gravar ouvindo. Um modo de baixa latência (afinação com janela menor, sem redução espectral) seria bem-vindo.
+- **Latência ~72 ms** no modo normal; para gravar ouvindo existe o modo de baixa latência (~32 ms com afinação, 0 ms sem). Abaixo disso a afinação precisaria de outro algoritmo (os grãos PSOLA de dois períodos são o limite).
 - **Prévia da afinação manual** toca só a afinação (sem o resto da cadeia).
 - **Detecção de tom** usa só a melodia; pode errar entre tons relativos.
 - **Windows/Linux**: o código é JUCE puro e deve compilar, mas ainda não foi testado nem está no CI.
-- Ideias: assinatura/notarização, modo de baixa latência, mais perfis de microfone, presets em JSON.
+- Ideias: assinatura/notarização, mais perfis de microfone, presets em JSON.
