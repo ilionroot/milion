@@ -534,6 +534,99 @@ public:
     }
 };
 
+// Base de violão em loop: acordes dedilhados a cada meio segundo, cordas soando umas sobre as
+// outras, sem nenhuma pausa. Nível moderado (cerca de -30 dBFS RMS), como uma trilha no GarageBand.
+static std::vector<float> guitarLoop (double seconds, float targetRmsDb, unsigned seed = 3)
+{
+    const int n = (int) (seconds * kSr), loopLen = (int) (2.0 * kSr);
+    std::vector<float> loop ((size_t) loopLen, 0.f);
+    const double chord[4][3] = { { 82.41, 123.47, 164.81 }, { 110.0, 164.81, 220.0 },
+                                 { 98.0, 146.83, 196.0 },   { 123.47, 185.0, 246.94 } };
+    juce::Random rnd ((juce::int64) seed);
+    for (int c = 0; c < 4; ++c)
+        for (int k = 0; k < 3; ++k)
+        {
+            const int onset = (int) (c * 0.5 * kSr) + k * 600;
+            for (int i = 0; i < loopLen; ++i)
+            {
+                // A corda continua soando depois do loop dar a volta (sem silêncio entre voltas).
+                const int idx = (onset + i) % loopLen;
+                const double t = i / kSr;
+                double v = 0;
+                for (int h = 1; h <= 6; ++h)
+                    v += std::sin (2.0 * juce::MathConstants<double>::pi * chord[c][k] * h * t) * std::exp (-t * (1.2 + 0.6 * h)) / h;
+                loop[(size_t) idx] += (float) v;
+            }
+        }
+    std::vector<float> x ((size_t) n);
+    for (int i = 0; i < n; ++i) x[(size_t) i] = loop[(size_t) (i % loopLen)] + 0.0005f * (rnd.nextFloat() * 2 - 1);
+    double e = 0; for (float v : x) e += (double) v * v;
+    const float g = std::pow (10.f, targetRmsDb / 20.f) / (float) std::sqrt (e / n);
+    for (auto& v : x) v *= g;
+    return x;
+}
+
+static float vecRmsDb (const std::vector<float>& x)
+{
+    double e = 0; for (float v : x) e += (double) v * v;
+    return (float) (10.0 * std::log10 (e / (double) x.size() + 1e-20));
+}
+
+class AnalyseTests : public juce::UnitTest
+{
+public:
+    AnalyseTests() : juce::UnitTest ("Analisar"_u, "Milion") {}
+    void runTest() override
+    {
+        using milion::dsp::Assistant;
+        beginTest ("Base de violão em loop, sem pausas, em nível moderado é analisada"_u);
+        {
+            const auto x = guitarLoop (10.0, -30.f);
+            const auto r = Assistant::analyse (x, kSr, true);
+            expect (r.valid, "deveria analisar, veio: " + r.summary);
+            expectWithinAbsoluteError (r.activeRmsDb, vecRmsDb (x), 3.f);
+            expect (! r.noiseMeasured);
+            // Sem pausas o piso não é medido: não pode cair dentro do violão (senão gate/redutor cortam o som).
+            expectLessThan (r.noiseFloorDb, r.activeRmsDb - 30.f);
+            expect (! r.summary.contains ("Pouco sinal"));
+
+            MilionProcessor p; setParam (p, "source", 1.f);
+            p.applyAnalysis (r);
+            expectLessThan (p.apvts.getRawParameterValue ("dnOn")->load(), 0.5f);
+            expectLessThan (p.apvts.getRawParameterValue ("gateOn")->load(), 0.5f);
+        }
+        beginTest ("Violão bem baixo (-45 dBFS) ainda é analisado"_u);
+        {
+            const auto r = Assistant::analyse (guitarLoop (10.0, -45.f), kSr, true);
+            expect (r.valid, r.summary);
+        }
+        beginTest ("Só chiado continua sendo pouco sinal"_u);
+        {
+            std::vector<float> x ((size_t) (10 * kSr));
+            juce::Random rnd (9);
+            for (auto& v : x) v = 0.0015f * (rnd.nextFloat() * 2 - 1); // ~ -61 dBFS
+            const auto r = Assistant::analyse (x, kSr, true);
+            expect (! r.valid);
+            expect (r.summary.contains ("Pouco sinal"));
+        }
+        beginTest ("Voz com pausas ainda mede o ruído de fundo"_u);
+        {
+            auto b = voiceLike (10.0, 220.f, 0.f, 5);
+            std::vector<float> x ((size_t) b.getNumSamples());
+            juce::Random rnd (4);
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                const bool pause = std::fmod (i / kSr, 2.5) > 1.8; // 0,7 s de pausa a cada 2,5 s
+                x[(size_t) i] = (pause ? 0.f : b.getSample (0, i)) + 0.001f * (rnd.nextFloat() * 2 - 1);
+            }
+            const auto r = Assistant::analyse (x, kSr, false);
+            expect (r.valid, r.summary);
+            expect (r.noiseMeasured);
+            expectWithinAbsoluteError (r.noiseFloorDb, -65.f, 6.f);
+        }
+    }
+};
+
 class MatchTests : public juce::UnitTest
 {
 public:
@@ -1998,6 +2091,7 @@ static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static AnalyseTests analyseTests;
 static ManualEditTests manualEditTests;
 static PlatformTests platformTests;
 static PianoRollTests pianoRollTests;
