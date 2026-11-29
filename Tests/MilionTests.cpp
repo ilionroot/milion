@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
+#include "../Source/PluginEditor.h"
 #include "../Source/ui/PitchEditor.h"
 #include "../Source/ui/EqGraph.h"
 
@@ -602,6 +603,249 @@ public:
         expectEquals ((int) val (q, "ampOn"), 1);
         q.switchSource (0);
         expectWithinAbsoluteError (val (q, "presGain"), 7.f, 0.01f);
+
+        beginTest ("No modo Voz o amp de guitarra não age, mesmo ligado"_u);
+        {
+            const auto in = voiceLike (1.0);
+            MilionProcessor ref; allOff (ref);
+            const auto outRef = render (ref, in);
+            MilionProcessor v; allOff (v);
+            setParam (v, "ampOn", 1); setParam (v, "ampType", 3); setParam (v, "ampDrive", 80);
+            expectLessThan (residualDb (outRef, render (v, in)), -80.f);
+
+            MilionProcessor g; allOff (g); setParam (g, "source", 1);
+            const auto outGtr = render (g, in);
+            MilionProcessor ga; allOff (ga); setParam (ga, "source", 1);
+            setParam (ga, "ampOn", 1); setParam (ga, "ampType", 3); setParam (ga, "ampDrive", 80);
+            expectGreaterThan (residualDb (outGtr, render (ga, in)), -40.f, "no violão/guitarra o amp deve mudar o som");
+        }
+    }
+};
+
+// Edição manual: os gráficos mostram a curva que o processamento realmente usa e mexem nos parâmetros certos.
+class ManualEditTests : public juce::UnitTest
+{
+public:
+    ManualEditTests() : juce::UnitTest ("Edição manual (gráficos)"_u, "Milion") {}
+
+    static float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+
+    void runTest() override
+    {
+        using milion::dsp::Compressor;
+        beginTest ("O estilo do compressor muda a curva desenhada"_u);
+        {
+            Compressor::Settings s; s.ratio = 8.f; s.kneeDb = 2.f; s.attackMs = 20.f;
+            s.style = Compressor::Clean;
+            expectEquals (Compressor::effective (s).ratio, 8.f);
+            s.style = Compressor::Bus;
+            expectEquals (Compressor::effective (s).ratio, 4.f);
+            expectEquals (Compressor::effective (s).kneeDb, 8.f);
+            s.style = Compressor::Opto;
+            expectEquals (Compressor::effective (s).kneeDb, 10.f);
+            expectWithinAbsoluteError (Compressor::effective (s).attackMs, 30.f, 0.001f);
+            s.style = Compressor::Limit;
+            expectEquals (Compressor::effective (s).ratio, 100.f);
+            Compressor::Settings c; c.threshDb = -30.f; c.ratio = 4.f; c.kneeDb = 0.f;
+            expectWithinAbsoluteError (Compressor::reductionDb (c, -18.f), 9.f, 0.001f);
+            expectEquals (Compressor::reductionDb (c, -40.f), 0.f);
+        }
+
+        beginTest ("A curva do gráfico bate com a redução real do compressor"_u);
+        for (int style : { (int) Compressor::Clean, (int) Compressor::Limit })
+        {
+            Compressor comp;
+            comp.prepare (kSr);
+            Compressor::Settings s;
+            s.threshDb = -30.f; s.ratio = 4.f; s.kneeDb = 0.f; s.attackMs = 1.f; s.releaseMs = 50.f;
+            s.autoMakeup = false; s.makeupDb = 0.f; s.autoRelease = false; s.style = style;
+            comp.set (s);
+            juce::AudioBuffer<float> b (2, kBlock);
+            for (int k = 0; k < (int) kSr / kBlock; ++k)
+            {
+                for (int c = 0; c < 2; ++c) juce::FloatVectorOperations::fill (b.getWritePointer (c), 0.5f, kBlock);
+                comp.process (b.getArrayOfWritePointers(), 2, kBlock);
+            }
+            const float expected = Compressor::reductionDb (Compressor::effective (s), comp.getDetectorDb());
+            logMessage ("estilo " + juce::String (style) + ": real " + juce::String (comp.getGainReductionDb(), 2) + " dB, curva "
+                        + juce::String (expected, 2) + " dB");
+            expectWithinAbsoluteError (comp.getGainReductionDb(), expected, 0.25f);
+        }
+
+        beginTest ("Gate adaptativo nunca fica abaixo do piso + 8 dB"_u);
+        {
+            using milion::dsp::AdaptiveGate;
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -75.f, true), -60.f);
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -50.f, true), -42.f);
+            expectEquals (AdaptiveGate::effectiveThresholdDb (-60.f, -50.f, false), -60.f);
+            expectEquals (AdaptiveGate::outputDb (-30.f, -60.f, 12.f), -30.f);
+            expectEquals (AdaptiveGate::outputDb (-70.f, -60.f, 12.f), -82.f);
+        }
+
+        beginTest ("Arrastar os pontos do compressor mexe nos parâmetros"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Compressor);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr && g->getWidth() > 200, "a tela de edição manual não abriu"_u);
+            auto find = [&] (const juce::String& label)
+            {
+                for (int i = 0; i < g->numHandles(); ++i) if (g->handle (i).label == label) return i;
+                return -1;
+            };
+            setParam (p, "compStyle", 0);
+            const int th = find ("Limiar"), ra = find ("Razão"_u), at = find ("Ataque");
+            expect (th >= 0 && ra >= 0 && at >= 0);
+
+            g->simulateDrag (th, { 0.f, g->handle (th).position().y }); // tudo para a esquerda
+            expectEquals (val (p, "compThresh"), -60.f);
+            setParam (p, "compThresh", -24.f);
+            g->simulateDrag (ra, { g->handle (ra).position().x, 0.f });  // saída em 0 dB = sem compressão
+            expectWithinAbsoluteError (val (p, "compRatio"), 1.f, 0.01f);
+
+            // No Óptico o ataque usado é 1,5x o do botão: soltar no mesmo lugar não pode mudar o botão.
+            setParam (p, "compStyle", 1);
+            setParam (p, "compAttack", 20.f);
+            g->simulateDrag (at, g->handle (at).position());
+            expectWithinAbsoluteError (val (p, "compAttack"), 20.f, 0.5f);
+            setParam (p, "compStyle", 5);
+            expect (! g->handle (at).enabled(), "no Limitador o ataque é fixo"_u);
+        }
+
+        beginTest ("Soltar um ponto onde ele está não muda nada (todos os gráficos)"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            setParam (p, "dlySync", 0); // tempo livre; o sincronizado tem teste próprio
+            using M = MilionEditor::Manual;
+            setParam (p, "micProfile", 1); // um microfone com curva, para o ponto de correção existir
+            for (int src : { 0, 1 })
+            for (auto which : { M::Input, M::Cleanup, M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb, M::Modulation, M::Amp, M::Texture,
+                                M::PunchDoubler, M::Output, M::Rider })
+            {
+                setParam (p, "source", (float) src);
+                ed.openManual (which);
+                auto* g = ed.getManualEditor().getGraph();
+                expect (g != nullptr);
+                for (int i = 0; i < g->numHandles(); ++i)
+                {
+                    auto& h = g->handle (i);
+                    if (! h.enabled()) continue;
+                    std::vector<float> before;
+                    for (auto* l : h.links) before.push_back (l->range().convertTo0to1 (l->get()));
+                    g->simulateDrag (i, h.position());
+                    for (size_t k = 0; k < h.links.size(); ++k)
+                        expectWithinAbsoluteError (h.links[k]->range().convertTo0to1 (h.links[k]->get()), before[k], 0.01f,
+                                                   h.label + " / " + h.links[k]->name());
+                }
+            }
+        }
+
+        beginTest ("Curvas do amp e da textura usadas pelos gráficos"_u);
+        {
+            using milion::dsp::AmpSim;
+            expectEquals (AmpSim::driveGainDb (AmpSim::Crunch, 0.f), 8.f);
+            expectEquals (AmpSim::driveGainDb (AmpSim::Fuzz, 1.f), 62.f);
+            AmpSim::Settings bright, dark;
+            bright.tone01 = 1.f; dark.tone01 = 0.f;
+            expectGreaterThan ((float) AmpSim::design (48000.0, bright).magnitudeDb (48000.0, 4000.0),
+                               (float) AmpSim::design (48000.0, dark).magnitudeDb (48000.0, 4000.0) + 6.f);
+            // Pequeno sinal passa quase igual; sinal forte é achatado.
+            using milion::dsp::Grit;
+            expectWithinAbsoluteError (Grit::transfer (0.001f, 0.5f, 0.f), 0.001f, 0.0001f);
+            expectLessThan (Grit::transfer (0.3f, 1.f, 0.f), 0.1f);
+        }
+
+        beginTest ("Saída e punch: os gráficos seguem o processamento"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Output);
+            auto* g = ed.getManualEditor().getGraph();
+            // Arrastar "Saída" 6 dB para cima = +6 dB no ganho.
+            setParam (p, "outGain", 0.f);
+            const auto h = g->handle (0).position();
+            setParam (p, "outGain", 6.f);
+            const auto h6 = g->handle (0).position();
+            setParam (p, "outGain", 0.f);
+            g->simulateDrag (0, h6);
+            expectWithinAbsoluteError (val (p, "outGain"), 6.f, 0.15f);
+            expect (h6.y < h.y);
+            // Punch: a pressão muda o limiar do compressor paralelo.
+            expectEquals (MilionProcessor::punchSettings (0.f).threshDb, -18.f);
+            expectEquals (MilionProcessor::punchSettings (1.f).threshDb, -42.f);
+        }
+
+        beginTest ("Delay: tempo sincronizado e filtro do tipo Fita"_u);
+        {
+            expectEquals (milion::effectiveDelayMs (true, 2, 120.0, 999.f), 500.f);  // 1/4 a 120 BPM
+            expectEquals (milion::effectiveDelayMs (false, 2, 120.0, 333.f), 333.f);
+            expectEquals (milion::nearestDelayDivision (250.f, 120.0), 5);            // 1/8
+            using milion::dsp::StereoDelay;
+            expectEquals (StereoDelay::effectiveLowPassHz (9000.f, StereoDelay::Tape), 5500.f);
+            expectEquals (StereoDelay::effectiveLowPassHz (9000.f, StereoDelay::Digital), 9000.f);
+
+            MilionProcessor p;
+            MilionEditor ed (p);
+            setParam (p, "dlySync", 1);
+            p.hostBpm.store (120.0);
+            ed.openManual (MilionEditor::Manual::Delay);
+            auto* g = ed.getManualEditor().getGraph();
+            auto* dg = dynamic_cast<milion::ui::DelayGraph*> (g);
+            expect (dg != nullptr);
+            // Arrastar para ~250 ms escolhe 1/8 sem mexer no tempo livre.
+            const float before = val (p, "dlyTime");
+            setParam (p, "dlyDiv", 5);
+            const auto at250 = g->handle (0).position();
+            setParam (p, "dlyDiv", 0);
+            g->simulateDrag (0, at250);
+            expectEquals ((int) val (p, "dlyDiv"), 5);
+            expectEquals (val (p, "dlyTime"), before);
+        }
+
+        beginTest ("Arrastar os pontos do gate mexe nos parâmetros"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Gate);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr && g->numHandles() == 2);
+            setParam (p, "gateRange", 20.f);
+            g->simulateDrag (1, g->handle (1).position());
+            expectWithinAbsoluteError (val (p, "gateRange"), 20.f, 0.5f);
+            g->simulateDrag (0, { (float) g->getWidth(), g->handle (0).position().y });
+            expectEquals (val (p, "gateThresh"), -20.f);
+        }
+    }
+};
+
+class PlatformTests : public juce::UnitTest
+{
+public:
+    PlatformTests() : juce::UnitTest ("Plataformas (macOS, Windows, Linux)"_u, "Milion") {}
+    void runTest() override
+    {
+        beginTest ("Textos com acento chegam inteiros em UTF-8"_u);
+        const auto s = "Violão"_u;
+        expectEquals (s.length(), 6);
+        expect (s[4] == (juce::juce_wchar) 0x00E3, "o 'ã' foi trocado: o compilador não leu o código como UTF-8");
+        expectEquals ("Aço"_u.toUTF8().sizeInBytes(), (size_t) 5); // A + ç (2 bytes) + o + \0
+
+        beginTest ("Preset do usuário com acento e caracteres proibidos no Windows salva e reabre"_u);
+        MilionProcessor p;
+        setParam (p, "presGain", 4.5f);
+        const auto name = "Teste: Violão \"ao vivo\" 1/2?"_u;
+        expect (milion::saveUserPreset (p.apvts, name), "não salvou em " + milion::userPresetFolder().getFullPathName());
+        juce::File saved;
+        for (auto& f : milion::userPresets())
+            if (f.getFileName().startsWith ("Teste"))
+                saved = f;
+        expect (saved.existsAsFile(), "o arquivo do preset não apareceu na lista");
+        MilionProcessor q;
+        expect (milion::loadUserPreset (q.apvts, saved));
+        expectWithinAbsoluteError (q.apvts.getRawParameterValue ("presGain")->load(), 4.5f, 0.01f);
+        saved.deleteFile();
     }
 };
 
@@ -1287,6 +1531,8 @@ static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static ManualEditTests manualEditTests;
+static PlatformTests platformTests;
 static PianoRollTests pianoRollTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;

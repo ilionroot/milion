@@ -39,9 +39,18 @@ public:
     void prepare (double sampleRate) { sr = sampleRate; reset(); }
     void reset() { for (auto& b : band) b.reset(); env.reset(); prevX.fill (0); prevF.fill (0); }
 
+    // Q do filtro da faixa a partir da "Largura".
+    static double bandQ (float width) { return 1.4 / std::max (0.3f, width); }
+    // Curva de saturação da faixa (sem anti-aliasing), com ganho de pequeno sinal 1. Para o gráfico.
+    static float transfer (float b, float drive01, float character01)
+    {
+        const float g = dbToGain (drive01 * 30.0f), bias = 0.35f * character01;
+        return (std::tanh (g * (b + bias)) - std::tanh (g * bias)) / g;
+    }
+
     void set (float freq, float width, float drive01, float character01, float dynamic01, float blend01)
     {
-        const double q = 1.4 / std::max (0.3f, width);
+        const double q = bandQ (width);
         for (auto& b : band) b.set (BiquadCoeffs::bandPass (sr, freq, q));
         drive = drive01; bias = 0.35f * character01; dyn = dynamic01; blend = blend01;
         env.setTimes (sr, 5.0, 120.0);
@@ -235,6 +244,12 @@ public:
 
     enum Mode { Digital = 0, Tape, Analog, Reverse };
 
+    // Fita e analógico escurecem as repetições: o corte de agudos usado nunca passa de 5,5 / 3 kHz.
+    static float effectiveLowPassHz (float lpHz, int delayMode)
+    {
+        return delayMode == Tape ? std::min (lpHz, 5500.f) : delayMode == Analog ? std::min (lpHz, 3000.f) : lpHz;
+    }
+
     void set (float delayMs, float feedback01, bool pingPong, float hpHz, float lpHz, int delayMode = Digital)
     {
         mode = delayMode;
@@ -242,8 +257,7 @@ public:
         const double maxD = mode == Reverse ? 2.0 * sr : 4.0 * sr;
         targetDelay = (float) std::clamp (delayMs * 0.001 * sr, 1.0, maxD);
         fb = feedback01; pp = pingPong;
-        // Fita e analógico escurecem as repetições.
-        const float lpEff = mode == Tape ? std::min (lpHz, 5500.f) : mode == Analog ? std::min (lpHz, 3000.f) : lpHz;
+        const float lpEff = effectiveLowPassHz (lpHz, mode);
         for (auto& f : hp) f.set (BiquadCoeffs::highPass (sr, hpHz, 0.707));
         for (auto& f : lp) f.set (BiquadCoeffs::lowPass (sr, lpEff, 0.707));
     }
@@ -493,6 +507,15 @@ class ProfileEq
 public:
     void prepare (double sampleRate) { sr = sampleRate; for (auto& b : bands) b.reset(); }
 
+    // Resposta da curva com a intensidade dada (para a interface).
+    template <typename Profile>
+    static double magnitudeDb (const Profile& p, float amount01, double sr, double f)
+    {
+        double db = 0;
+        for (const auto& b : p.bands) db += coeffs (b, amount01, sr).magnitudeDb (sr, f);
+        return db;
+    }
+
     template <typename Profile>
     void set (const Profile& p, float amount01)
     {
@@ -500,15 +523,8 @@ public:
         for (size_t i = 0; i < bands.size(); ++i)
         {
             const auto& b = p.bands[i];
-            const double g = b.gainDb * amount01;
-            if (std::abs (g) > 0.05) active = true;
-            switch (b.type)
-            {
-                case milion::BandType::LowShelf:  bands[i].set (BiquadCoeffs::lowShelf (sr, b.freq, b.q, g)); break;
-                case milion::BandType::HighShelf: bands[i].set (BiquadCoeffs::highShelf (sr, b.freq, b.q, g)); break;
-                case milion::BandType::Peak:
-                default:                         bands[i].set (BiquadCoeffs::peak (sr, b.freq, b.q, g)); break;
-            }
+            if (std::abs (b.gainDb * amount01) > 0.05) active = true;
+            bands[i].set (coeffs (b, amount01, sr));
         }
     }
 
@@ -519,6 +535,19 @@ public:
     }
 
 private:
+    template <typename Band>
+    static BiquadCoeffs coeffs (const Band& b, float amount01, double sr)
+    {
+        const double g = b.gainDb * amount01;
+        switch (b.type)
+        {
+            case milion::BandType::LowShelf:  return BiquadCoeffs::lowShelf (sr, b.freq, b.q, g);
+            case milion::BandType::HighShelf: return BiquadCoeffs::highShelf (sr, b.freq, b.q, g);
+            case milion::BandType::Peak:
+            default:                         return BiquadCoeffs::peak (sr, b.freq, b.q, g);
+        }
+    }
+
     double sr = 44100;
     std::array<StereoBiquad, 5> bands;
     bool active = false;
@@ -529,15 +558,20 @@ class HumRemover
 {
 public:
     void prepare (double sampleRate) { sr = sampleRate; for (auto& b : notches) b.reset(); }
+    static constexpr int kNotches = 4;
+    // Entalhe i: na fundamental (i = 0) e nos harmônicos, cada vez mais estreito.
+    static BiquadCoeffs notchFor (double sr, float mainsHz, int i)
+    {
+        return BiquadCoeffs::notch (sr, mainsHz * (double) (i + 1), 25.0 + 5.0 * (double) i);
+    }
     void set (float mainsHz)
     {
-        for (size_t i = 0; i < notches.size(); ++i)
-            notches[i].set (BiquadCoeffs::notch (sr, mainsHz * (double) (i + 1), 25.0 + 5.0 * (double) i));
+        for (size_t i = 0; i < notches.size(); ++i) notches[i].set (notchFor (sr, mainsHz, (int) i));
     }
     void process (float* const* data, int numCh, int n) { for (auto& b : notches) b.process (data, numCh, n); }
 
 private:
     double sr = 44100;
-    std::array<StereoBiquad, 4> notches;
+    std::array<StereoBiquad, kNotches> notches;
 };
 } // namespace milion::dsp

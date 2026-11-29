@@ -74,7 +74,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     using namespace id;
 
     // Geral
-    p.c (source, "Fonte", { "Voz", "Violão"_u }, 0);
+    p.c (source, "Fonte", { "Voz", "Violão/Guitarra"_u }, 0);
     p.f (inGain, "Ganho de entrada", -24.f, 24.f, 0.f, dB(), 0.1f);
     p.b (autoLevel, "Nível automático"_u, true);
     p.f (autoLevelTarget, "Alvo do nível"_u, -30.f, -10.f, -18.f, dB(), 0.5f);

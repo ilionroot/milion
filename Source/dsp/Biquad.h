@@ -96,6 +96,13 @@ private:
     }
 };
 
+// Filtro de graves: um estágio (12 dB/oit) ou dois em Butterworth (24 dB/oit).
+inline std::array<BiquadCoeffs, 2> highPassStages (double sr, double f, bool steep)
+{
+    return { BiquadCoeffs::highPass (sr, f, steep ? 0.541 : 0.707),
+             steep ? BiquadCoeffs::highPass (sr, f, 1.307) : BiquadCoeffs::identity() };
+}
+
 // Biquad em Forma Direta Transposta II, por canal.
 struct Biquad
 {

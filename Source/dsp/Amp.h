@@ -32,41 +32,66 @@ public:
         inMs = outMs = 1e-6f; autoGain = 1;
     }
 
+    // Filtros do amp para um ajuste (também desenhados pela edição manual).
+    struct Filters
+    {
+        BiquadCoeffs preHp, preMid, bass, treble, mid;
+        std::array<BiquadCoeffs, 6> cab {};
+        bool cabActive = true;
+
+        // Resposta somada (sem a saturação) numa frequência.
+        double magnitudeDb (double sr, double f) const
+        {
+            double db = preHp.magnitudeDb (sr, f) + preMid.magnitudeDb (sr, f) + bass.magnitudeDb (sr, f)
+                      + treble.magnitudeDb (sr, f) + mid.magnitudeDb (sr, f);
+            if (cabActive) for (auto& c : cab) db += c.magnitudeDb (sr, f);
+            return db;
+        }
+    };
+
+    static Filters design (double sr, const Settings& st)
+    {
+        Filters f;
+        static const float hpHz[]   = { 60, 90, 120, 110, 70 };
+        static const float humpDb[] = { 0, 2, 6, 3, -2 };
+        const int t = std::clamp (st.type, 0, 4);
+        f.preHp = BiquadCoeffs::highPass (sr, hpHz[t], 0.707);
+        f.preMid = BiquadCoeffs::peak (sr, 720, 0.8, humpDb[t]);
+        const double tilt = (st.tone01 - 0.5) * 2.0; // -1 escuro, +1 brilhante
+        f.bass = BiquadCoeffs::lowShelf (sr, 150, 0.7, -tilt * 4.0);
+        f.treble = BiquadCoeffs::highShelf (sr, 2500, 0.7, tilt * 9.0);
+        f.mid = BiquadCoeffs::peak (sr, 750, 0.9, st.midDb);
+
+        // Gabinete: graves controlados, "buraco" nos médios-graves, presença e corte forte de agudos.
+        f.cabActive = st.cab != NoCab;
+        if (st.cab == Combo1x12)
+            f.cab = { BiquadCoeffs::highPass (sr, 80, 0.707), BiquadCoeffs::peak (sr, 120, 1.0, 2.0), BiquadCoeffs::peak (sr, 400, 1.2, -3.0),
+                      BiquadCoeffs::peak (sr, 2500, 1.5, 3.0), BiquadCoeffs::lowPass (sr, 5200, 0.707), BiquadCoeffs::lowPass (sr, 5200, 0.707) };
+        else if (st.cab == Stack4x12)
+            f.cab = { BiquadCoeffs::highPass (sr, 70, 0.707), BiquadCoeffs::peak (sr, 100, 1.0, 4.0), BiquadCoeffs::peak (sr, 500, 1.0, -4.0),
+                      BiquadCoeffs::peak (sr, 2000, 1.2, 4.0), BiquadCoeffs::lowPass (sr, 4500, 0.707), BiquadCoeffs::lowPass (sr, 4500, 0.707) };
+        return f;
+    }
+
+    // Ganho antes da saturação: cada tipo tem sua faixa de drive.
+    static float driveGainDb (int type, float drive01)
+    {
+        static const float minDb[] = { 0, 8, 14, 22, 32 }, maxDb[] = { 14, 30, 38, 50, 62 };
+        const int t = std::clamp (type, 0, 4);
+        return minDb[t] + (maxDb[t] - minDb[t]) * drive01;
+    }
+
     void set (const Settings& s)
     {
         st = s;
-        static const float hpHz[]   = { 60, 90, 120, 110, 70 };
-        static const float humpDb[] = { 0, 2, 6, 3, -2 };
-        preHp.set (BiquadCoeffs::highPass (sr, hpHz[st.type], 0.707));
-        preMid.set (BiquadCoeffs::peak (sr, 720, 0.8, humpDb[st.type]));
+        const auto f = design (sr, st);
+        preHp.set (f.preHp);
+        preMid.set (f.preMid);
         dc.set (BiquadCoeffs::highPass (sr, 20, 0.707));
-        const double tilt = (st.tone01 - 0.5) * 2.0; // -1 escuro, +1 brilhante
-        bass.set (BiquadCoeffs::lowShelf (sr, 150, 0.7, -tilt * 4.0));
-        treble.set (BiquadCoeffs::highShelf (sr, 2500, 0.7, tilt * 9.0));
-        mid.set (BiquadCoeffs::peak (sr, 750, 0.9, st.midDb));
-
-        // Gabinete: graves controlados, "buraco" nos médios-graves, presença e corte forte de agudos.
-        cabActive = st.cab != NoCab;
-        if (st.cab == Combo1x12)
-        {
-            cab[0].set (BiquadCoeffs::highPass (sr, 80, 0.707));
-            cab[1].set (BiquadCoeffs::peak (sr, 120, 1.0, 2.0));
-            cab[2].set (BiquadCoeffs::peak (sr, 400, 1.2, -3.0));
-            cab[3].set (BiquadCoeffs::peak (sr, 2500, 1.5, 3.0));
-            cab[4].set (BiquadCoeffs::lowPass (sr, 5200, 0.707));
-            cab[5].set (BiquadCoeffs::lowPass (sr, 5200, 0.707));
-        }
-        else if (st.cab == Stack4x12)
-        {
-            cab[0].set (BiquadCoeffs::highPass (sr, 70, 0.707));
-            cab[1].set (BiquadCoeffs::peak (sr, 100, 1.0, 4.0));
-            cab[2].set (BiquadCoeffs::peak (sr, 500, 1.0, -4.0));
-            cab[3].set (BiquadCoeffs::peak (sr, 2000, 1.2, 4.0));
-            cab[4].set (BiquadCoeffs::lowPass (sr, 4500, 0.707));
-            cab[5].set (BiquadCoeffs::lowPass (sr, 4500, 0.707));
-        }
-        static const float minDb[] = { 0, 8, 14, 22, 32 }, maxDb[] = { 14, 30, 38, 50, 62 };
-        gain = dbToGain (minDb[st.type] + (maxDb[st.type] - minDb[st.type]) * st.drive01);
+        bass.set (f.bass); treble.set (f.treble); mid.set (f.mid);
+        cabActive = f.cabActive;
+        if (cabActive) for (size_t i = 0; i < cab.size(); ++i) cab[i].set (f.cab[i]);
+        gain = dbToGain (driveGainDb (st.type, st.drive01));
     }
 
     void process (float* const* data, int n)
@@ -81,7 +106,7 @@ public:
         for (size_t c = 0; c < up.getNumChannels(); ++c)
         {
             float* x = up.getChannelPointer (c);
-            for (size_t i = 0; i < up.getNumSamples(); ++i) x[i] = shape (x[i] * gain);
+            for (size_t i = 0; i < up.getNumSamples(); ++i) x[i] = shape (st.type, x[i] * gain);
         }
         os->processSamplesDown (block);
 
@@ -108,10 +133,10 @@ public:
         }
     }
 
-private:
-    float shape (float x) const
+    // Curva de saturação de cada tipo.
+    static float shape (int type, float x)
     {
-        switch (st.type)
+        switch (type)
         {
             case Clean:      return std::tanh (x);
             case Crunch:     return std::tanh (x + 0.2f) - 0.19738f;                  // assimétrico: harmônicos pares
@@ -121,6 +146,8 @@ private:
             default:         return x;
         }
     }
+
+private:
 
     double sr = 44100;
     Settings st;
