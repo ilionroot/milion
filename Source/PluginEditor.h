@@ -60,8 +60,10 @@ private:
     std::unique_ptr<milion::ui::ModulePanel> pitchPanel, autoPanel, adjPanel, manualPanel;
     milion::ui::PitchEditor pitchEditor;
     juce::TextButton recordButton { "Gravar melodia" }, snapButton { "Encaixar na escala" },
-                     resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" };
-    juce::Slider flattenSlider;
+                     resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" },
+                     undoEditButton { "Desfazer" }, redoEditButton { "Refazer" }, centerButton { "Corrigir centro" };
+    juce::Slider flattenSlider, centerSlider;
+    void updateEditHistoryButtons();
     juce::Label flattenLabel, liveLabel, flattenHintL, flattenHintR;
 
     // Página Harmonias
