@@ -6,6 +6,7 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 - [Fluxo recomendado](#fluxo-recomendado)
 - [Os blocos da aba Mix](#os-blocos-da-aba-mix)
 - [Aba Afinação](#aba-afinação)
+- [Aba Harmonias](#aba-harmonias)
 - [Aba Referência](#aba-referência)
 - [Presets](#presets)
 - [Dicas por microfone](#dicas-por-microfone)
@@ -17,10 +18,10 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 |---|---|
 | **< Preset >** | Escolhe um preset. O menu mostra só os presets do modo atual (voz ou violão). As setas andam entre eles. |
 | **Salvar** | Salva o som atual como preset seu (fica em `~/Music/Milion/Presets`). |
-| **Voz / Violão** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão a aba Afinação some, o De-esser vira **Ruído de cordas**, a Textura vira **Textura / saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
+| **Voz / Violão** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão as abas Afinação e Harmonias somem, o De-esser vira **Ruído de cordas**, a Textura vira **Textura / saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
 | **Analisar** | Ouve 10 s do que está tocando **na faixa onde o Milion está** e ajusta a cadeia para essa gravação. |
 | **Desfazer** | Volta só os controles que o Analisar mudou. |
-| **Simples / Mix / Afinação / Referência** | Alternam entre o modo simples (cinco botões), a tela de efeitos, a de afinação e a de referência. |
+| **Simples / Mix / Afinação / Harmonias / Referência** | Alternam entre o modo simples (cinco botões), a tela de efeitos, a de afinação, a de harmonias e a de referência. |
 | **IN / OUT** | Medidores de entrada e saída. |
 | **Baixa latência** (barra de baixo, à direita) | Para **gravar ouvindo o efeito**. Ver abaixo. |
 
@@ -33,8 +34,8 @@ Ligue **Baixa latência** no canto direito da barra de baixo antes de gravar:
 | | Latência a 44,1 kHz |
 |---|---|
 | Normal | ~72 ms |
-| Baixa latência, com Afinação ligada | ~32 ms |
-| Baixa latência, com Afinação desligada | **0 ms** |
+| Baixa latência, com Afinação ou Harmonias ligadas | ~32 ms |
+| Baixa latência, sem Afinação nem Harmonias | **0 ms** |
 
 O que muda enquanto ela está ligada:
 
@@ -71,7 +72,7 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 O som passa pelos blocos nesta ordem:
 
 ```
-Entrada → Limpeza → Ruído → Microfone/Violão → Afinação → EQ corretivo → Compressor → De-esser
+Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias → EQ corretivo → Compressor → De-esser
         → Amp → Tom → Textura → Punch → Modulação → Doubler → Delay + Reverb → Saída
 ```
 
@@ -111,6 +112,23 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 
 Atalhos: Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
 
+## Aba Harmonias
+
+Cria até **3 vozes extras** (2ª, 3ª e 4ª vozes) a partir da sua voz, como um coro cantando junto. Funciona melhor com voz solo, uma nota por vez.
+
+1. Ligue **Harmonias** e confira o **Tom** e a **Escala** da música. São os mesmos da aba Afinação (mudar em uma muda na outra) e o **Analisar** também tenta acertar.
+2. Em cada voz, escolha o **intervalo**, contado na escala: *3ª acima* e *5ª acima* formam o coro clássico; *3ª abaixo* e *Oitava abaixo* dão corpo; *Uníssono* faz uma dobra. Como os intervalos seguem a escala, a 3ª às vezes é maior e às vezes menor, como um cantor de apoio faria.
+3. Ajuste cada voz:
+   - **Volume**: deixe as vozes um pouco abaixo da principal (−6 a −10 dB costuma funcionar).
+   - **Pan**: posição no estéreo (E = esquerda, C = centro, D = direita).
+   - **Formante**: timbre mais fino (+) ou mais grosso (−), para soar como outra pessoa.
+   - **Humanizar**: leve atraso (8 a 30 ms) e desafinação lenta próprios de cada voz.
+4. O quadro mostra os últimos segundos da sua voz (branco) e de cada voz extra (cores), sobre as notas da escala.
+
+**Modo MIDI (teclado):** as notas que você segura no teclado viram as vozes, da mais grave para a mais aguda (a nota igual à que você canta é ignorada). Precisa de uma DAW que mande MIDI para efeitos de áudio: funciona no **app independente** e em DAWs com **VST3**. No GarageBand (Audio Unit de efeito) não chega MIDI; use o modo Escala.
+
+As vozes entram logo depois da afinação e passam pelo EQ, compressor, de-esser e efeitos junto com a voz principal, então soam na mesma sala. Ligar as harmonias **não aumenta a latência**. Presets prontos: categoria **Harmonias** (*Coro em 3ª e 5ª*, *Gospel em Bloco*, *Oitava Abaixo*). Se a afinação estiver ligada, as vozes seguem a nota já corrigida; se estiver desligada, seguem a sua voz como ela é, mas sempre caem na nota certa da escala.
+
 ## Aba Referência
 
 Para deixar a sua faixa com a sonoridade de outra gravação (uma voz ou violão de que você gosta):
@@ -124,7 +142,7 @@ Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com 
 
 ## Presets
 
-- **Voz:** Rouco Presente (série pensada para voz rouca com presença), MPB, Intimista, R&B, Soul (incluindo *Soul Carioca, estilo Os Garotin*), Bossa Nova, Samba e Pagode, Sertanejo, Gospel, Pop, Rock, Rap e Trap, Lo-fi, Efeitos (Shimmer, Eco de Fita, Delay Reverso, Voz Anos 80), Fala e Microfones.
+- **Voz:** Rouco Presente (série pensada para voz rouca com presença), MPB, Intimista, R&B, Soul (incluindo *Soul Carioca, estilo Os Garotin*), Bossa Nova, Samba e Pagode, Sertanejo, Gospel, Pop, Rock, Rap e Trap, Lo-fi, Efeitos (Shimmer, Eco de Fita, Delay Reverso, Voz Anos 80), Harmonias (Coro em 3ª e 5ª, Gospel em Bloco, Oitava Abaixo), Fala e Microfones.
 - **Violão:** Aço, Nylon, Estilos e **Som de guitarra** (Acústico de Palco, Violão Elétrico, Limpa Jazz/Soul, Funk, Indie com Chorus, Dream Pop, Crunch Blues, Rock Clássico, Distorção Pesada, Fuzz, Funk com Phaser, Surf com Mola, Flanger Jato, Solo com Delay).
 
 Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do caráter do preset.

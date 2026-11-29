@@ -4,6 +4,8 @@
 #include <vector>
 #include <atomic>
 #include <optional>
+#include <array>
+#include <algorithm>
 
 namespace milion::dsp
 {
@@ -309,11 +311,153 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------
+// Harmonias: escolha das notas das vozes extras.
+
+// Intervalos oferecidos para cada voz (na ordem do parâmetro). Graus da escala; a oitava é sempre 12 semitons.
+enum class HarmonyInterval { OctaveDown = 0, SixthDown, FifthDown, FourthDown, ThirdDown, Unison,
+                             ThirdUp, FourthUp, FifthUp, SixthUp, OctaveUp, Count };
+
+inline int harmonyDegrees (int interval)
+{
+    static const int d[] = { 0, -5, -4, -3, -2, 0, 2, 3, 4, 5, 0 };
+    return d[std::clamp (interval, 0, (int) HarmonyInterval::Count - 1)];
+}
+
+// Máscara usada pelas harmonias: na escala cromática não há "graus", então usa a maior do tom.
+inline int harmonyMask (int mask) { return (mask == 0 || mask == 0xFFF) ? 0b101010110101 : mask; }
+
+// Nota que fica "degrees" graus acima (ou abaixo) de "note" na escala (tom + máscara).
+inline int diatonicShift (int note, int degrees, int key, int mask)
+{
+    mask = harmonyMask (mask);
+    auto inScale = [&] (int n) { return ((mask >> (((n - key) % 12 + 12) % 12)) & 1) != 0; };
+    int n = note;
+    if (! inScale (n)) n = PitchCorrector::nearestAllowed ((float) n, key, mask);
+    const int dir = degrees > 0 ? 1 : -1;
+    for (int k = 0; k < std::abs (degrees); ++k)
+        do n += dir; while (! inScale (n));
+    return n;
+}
+
+inline int harmonyTarget (int leadNote, int interval, int key, int mask)
+{
+    if (interval == (int) HarmonyInterval::OctaveDown) return leadNote - 12;
+    if (interval == (int) HarmonyInterval::OctaveUp) return leadNote + 12;
+    if (interval == (int) HarmonyInterval::Unison) return leadNote;
+    return diatonicShift (leadNote, harmonyDegrees (interval), key, mask);
+}
+
+struct HarmonyVoiceSettings { bool on = false; int interval = (int) HarmonyInterval::ThirdUp; float formantSemis = 0, humanize = 0.4f; };
+struct HarmonySettings
+{
+    static constexpr int kVoices = 3;
+    bool enabled = false, midi = false;
+    int key = 4, scaleMask = 0xFFF;
+    std::array<HarmonyVoiceSettings, kVoices> voices {};
+};
+
+// Decide, a cada análise, quantos semitons cada voz extra fica da voz cantada.
+class HarmonyPlanner
+{
+public:
+    static constexpr int kVoices = HarmonySettings::kVoices;
+
+    void reset()
+    {
+        lead = -1; unvoiced = 1; started = false;
+        shift.fill (0); smooth.fill (0); drift.fill (0); driftTarget.fill (0); driftTimer.fill (0);
+        active.fill (false); targetMidi.fill (-1);
+    }
+    void noteOn (int note)  { if (note >= 0 && note < 128) held[(size_t) note] = true; }
+    void noteOff (int note) { if (note >= 0 && note < 128) held[(size_t) note] = false; }
+    void allNotesOff()      { held.fill (false); }
+    int heldCount() const   { return (int) std::count (held.begin(), held.end(), true); }
+
+    // detectedMidi < 0 = sem voz. leadShift: semitons aplicados na voz principal (afinação + transpor).
+    void update (float detectedMidi, float leadShift, float dt, const HarmonySettings& s)
+    {
+        const bool voiced = detectedMidi > 0;
+        std::array<float, kVoices> desired = smooth;
+        std::array<bool, kVoices> want {};
+        for (int k = 0; k < kVoices; ++k) want[(size_t) k] = s.enabled && s.voices[(size_t) k].on;
+
+        if (voiced)
+        {
+            unvoiced = 0;
+            const float heard = detectedMidi + leadShift; // a nota que sai da voz principal
+            if (s.midi)
+            {
+                // Modo MIDI: as notas seguradas no teclado viram as vozes (da mais grave para a mais aguda).
+                const int leadChrom = (int) std::lround (heard);
+                int k = 0;
+                for (int note = 0; note < 128 && k < kVoices; ++note)
+                {
+                    if (! held[(size_t) note] || note == leadChrom) continue;
+                    while (k < kVoices && ! want[(size_t) k]) { active[(size_t) k] = false; targetMidi[(size_t) k] = -1; ++k; }
+                    if (k >= kVoices) break;
+                    desired[(size_t) k] = (float) (note - leadChrom) + leadShift;
+                    active[(size_t) k] = true; targetMidi[(size_t) k] = (float) note;
+                    ++k;
+                }
+                for (; k < kVoices; ++k) { active[(size_t) k] = false; targetMidi[(size_t) k] = -1; }
+            }
+            else
+            {
+                const int mask = harmonyMask (s.scaleMask);
+                const int cand = PitchCorrector::nearestAllowed (heard, s.key, mask);
+                if (lead < 0 || std::abs (heard - (float) cand) < std::abs (heard - (float) lead) - 0.3f) lead = cand;
+                for (int k = 0; k < kVoices; ++k)
+                {
+                    const int t = harmonyTarget (lead, s.voices[(size_t) k].interval, s.key, mask);
+                    desired[(size_t) k] = (float) (t - lead) + leadShift;
+                    active[(size_t) k] = want[(size_t) k];
+                    targetMidi[(size_t) k] = want[(size_t) k] ? (float) t : -1.0f;
+                }
+            }
+            const float a = started ? 1.0f - std::exp (-dt / 0.012f) : 1.0f; // troca de nota com um leve deslize
+            for (int k = 0; k < kVoices; ++k) smooth[(size_t) k] += (desired[(size_t) k] - smooth[(size_t) k]) * a;
+            started = true;
+        }
+        else
+        {
+            unvoiced += dt;
+            if (unvoiced > 0.15f) lead = -1;
+            if (! s.midi) for (int k = 0; k < kVoices; ++k) active[(size_t) k] = want[(size_t) k];
+        }
+
+        // Humanizar: desafinação lenta e própria de cada voz (até ~14 cents).
+        for (int k = 0; k < kVoices; ++k)
+        {
+            auto& t = driftTimer[(size_t) k];
+            t -= dt;
+            if (t <= 0) { driftTarget[(size_t) k] = rnd.nextFloat() * 2.0f - 1.0f; t = 0.35f + 0.4f * rnd.nextFloat(); }
+            drift[(size_t) k] += (driftTarget[(size_t) k] - drift[(size_t) k]) * (1.0f - std::exp (-dt / 0.25f));
+            const float cents = 14.0f * s.voices[(size_t) k].humanize * drift[(size_t) k];
+            shift[(size_t) k] = std::clamp (smooth[(size_t) k] + cents / 100.0f, -14.0f, 14.0f);
+        }
+    }
+
+    std::array<float, kVoices> shift {};       // semitons de cada voz em relação à entrada
+    std::array<bool, kVoices> active {};       // a voz deve soar agora
+    std::array<float, kVoices> targetMidi {};  // nota de cada voz (para a tela); -1 = nenhuma
+
+private:
+    std::array<bool, 128> held {};
+    std::array<float, kVoices> smooth {}, drift {}, driftTarget {}, driftTimer {};
+    int lead = -1;
+    float unvoiced = 1;
+    bool started = false;
+    juce::Random rnd { 0x4d696c };
+};
+
+// ---------------------------------------------------------------------------------------------
 // Afinador completo: detecção + correção + deslocamento PSOLA (mono, latência fixa).
+// A mesma análise alimenta até 3 vozes extras (harmonias), cada uma com a própria síntese.
 class PitchEngine
 {
 public:
     static constexpr int ringSize = 1 << 15, ringMask = ringSize - 1;
+    static constexpr int kHarmony = HarmonySettings::kVoices;
 
     // Modo de baixa latência: análise mais curta (YIN a ~11 kHz, janela menor), saltos menores e voz a
     // partir de 100 Hz. A latência cai de ~49 ms para ~32 ms a 44,1 kHz, com detecção um pouco menos estável.
@@ -330,7 +474,8 @@ public:
                          : std::max (128, (int) std::lround (256.0 * sr / 44100.0));
         maxPeriod = (int) std::ceil (sr / minHz);
         latency = yin.windowFullRate() / 2 + 2 * maxPeriod + hop + 64;
-        inRing.assign (ringSize, 0.f); outRing.assign (ringSize, 0.f); wRing.assign (ringSize, 0.f); lpRing.assign (ringSize, 0.f);
+        inRing.assign (ringSize, 0.f); lpRing.assign (ringSize, 0.f);
+        for (auto& v : voices) { v.out.assign (ringSize, 0.f); v.w.assign (ringSize, 0.f); }
         decBuf.assign ((size_t) yin.decimatedWindow(), 0.f);
         decRing.assign (4096, 0.f);
         aaf.set (BiquadCoeffs::lowPass (sr, std::min (5000.0, sr / (2.0 * yin.decimation()) * 0.9), 0.707));
@@ -342,13 +487,17 @@ public:
     void reset()
     {
         std::fill (inRing.begin(), inRing.end(), 0.f);
-        std::fill (outRing.begin(), outRing.end(), 0.f);
-        std::fill (wRing.begin(), wRing.end(), 0.f);
         std::fill (lpRing.begin(), lpRing.end(), 0.f);
+        for (auto& v : voices)
+        {
+            std::fill (v.out.begin(), v.out.end(), 0.f); std::fill (v.w.begin(), v.w.end(), 0.f);
+            v.next = 0; v.head = 0; v.synced = false;
+        }
         aaf.reset(); smooth.reset();
         std::fill (decRing.begin(), decRing.end(), 0.f); decPos = 0;
-        tIn = 0; hopCount = 0; lastMark = 0; nextSynth = 0; synthSynced = false; marks.clear(); markHead = 0;
-        corrector.reset(); ratio = 1; currentPeriod = (float) (0.005 * sr);
+        tIn = 0; hopCount = 0; lastMark = 0; marks.clear();
+        corrector.reset(); planner.reset(); ratio = 1; currentPeriod = (float) (0.005 * sr);
+        hRatio.fill (1); hGain.fill (0);
     }
 
     int getLatency() const { return latency; }
@@ -356,18 +505,30 @@ public:
 
     PitchCorrector::Settings settings;
     float formantSemis = 0;
+    HarmonySettings harmony;
     NoteStore* notes = nullptr;
     PitchCapture* capture = nullptr;
 
+    // Notas MIDI para o modo MIDI das harmonias (chamar na thread de áudio).
+    void noteOn (int n) { planner.noteOn (n); }
+    void noteOff (int n) { planner.noteOff (n); }
+    void allNotesOff() { planner.allNotesOff(); }
+
     std::atomic<float> detectedMidi { -1 }, targetMidi { -1 }, shiftSemis { 0 };
+    std::array<std::atomic<float>, kHarmony> harmonyMidi { -1.f, -1.f, -1.f };
 
     // Chame uma vez por bloco antes de process(): tempo da DAW no início do bloco.
     void setHostTime (std::optional<double> t, bool playing) { blockHostTime = t; hostPlaying = playing; samplesInBlock = 0; }
 
     // Processa um canal mono no lugar (saída atrasada em getLatency() amostras).
-    void process (float* x, int n)
+    // harm: se não for nulo, recebe as 3 vozes extras (mono, alinhadas com a voz principal).
+    void process (float* x, int n, float* const* harm = nullptr)
     {
-        const float ff = std::pow (2.0f, formantSemis / 12.0f);
+        harmonyRunning = harm != nullptr && harmony.enabled;
+        std::array<float, 1 + kHarmony> ff {};
+        ff[0] = std::pow (2.0f, formantSemis / 12.0f);
+        for (int k = 0; k < kHarmony; ++k) ff[(size_t) k + 1] = std::pow (2.0f, harmony.voices[(size_t) k].formantSemis / 12.0f);
+
         for (int i = 0; i < n; ++i)
         {
             const float s = x[i];
@@ -377,29 +538,51 @@ public:
             if ((tIn % yin.decimation()) == 0) pushDecimated (a);
             ++tIn; ++samplesInBlock;
 
-            if (++hopCount >= hop) { hopCount = 0; analyseHop(); synthesise (ff); }
+            if (++hopCount >= hop)
+            {
+                hopCount = 0;
+                analyseHop();
+                synthesise (0, ff[0]);
+                for (int k = 1; k <= kHarmony; ++k)
+                {
+                    if (voiceSounding (k)) synthesise (k, ff[(size_t) k]);
+                    else voices[(size_t) k].head = voices[0].head; // parada: não segura marcas antigas
+                }
+            }
 
             const int64_t tOut = tIn - 1 - latency; // atraso exato de "latency" amostras
+            const size_t idx = (size_t) (tOut & ringMask);
             float y = 0;
             if (tOut >= 0)
             {
-                const size_t idx = (size_t) (tOut & ringMask);
-                const float w = wRing[idx];
-                y = w > 1e-4f ? outRing[idx] / std::max (w, 0.35f) : inRing[idx];
-                outRing[idx] = 0; wRing[idx] = 0;
+                const float w = voices[0].w[idx];
+                y = w > 1e-4f ? voices[0].out[idx] / std::max (w, 0.35f) : inRing[idx];
             }
-            else
-            {
-                // Antes do início: limpa a posição mesmo assim, para nada sobrar até a volta do buffer.
-                const size_t idx = (size_t) (tOut & ringMask);
-                outRing[idx] = 0; wRing[idx] = 0;
-            }
+            voices[0].out[idx] = 0; voices[0].w[idx] = 0; // limpa mesmo antes do início, para nada sobrar até a volta
             x[i] = y;
+            for (int k = 1; k <= kHarmony; ++k)
+            {
+                auto& v = voices[(size_t) k];
+                const float w = v.w[idx];
+                const float h = (tOut >= 0 && w > 1e-4f) ? v.out[idx] / std::max (w, 0.35f) : 0.0f;
+                v.out[idx] = 0; v.w[idx] = 0;
+                if (harm != nullptr) harm[k - 1][i] = harmonyRunning ? h : 0.0f;
+            }
         }
     }
 
 private:
-    struct Mark { int64_t t; float period; float ratio; };
+    struct Mark
+    {
+        int64_t t; float period; float ratio;
+        std::array<float, kHarmony> hRatio, hGain; // razão e volume de cada voz extra neste ponto
+    };
+    struct Voice { std::vector<float> out, w; double next = 0; size_t head = 0; bool synced = false; };
+
+    bool voiceSounding (int k) const
+    {
+        return harmonyRunning && (harmony.voices[(size_t) k - 1].on || hGain[(size_t) k - 1] > 1e-3f);
+    }
 
     void pushDecimated (float a)
     {
@@ -426,6 +609,26 @@ private:
         shiftSemis.store (semis);
         detectedMidi.store (corrector.lastDetected);
         targetMidi.store (corrector.lastTarget);
+
+        if (harmonyRunning)
+        {
+            planner.update (r.voiced ? hzToMidi (r.hz) : -1.0f, semis, dt, harmony);
+            for (int k = 0; k < kHarmony; ++k)
+            {
+                const size_t kk = (size_t) k;
+                hRatio[kk] = std::clamp (std::pow (2.0f, planner.shift[kk] / 12.0f), 0.45f, 2.2f);
+                // Volume: some nas pausas e diminui nas consoantes (que soam artificiais quando deslocadas).
+                const float want = planner.active[kk] ? (r.voiced ? 1.0f : 0.25f) : 0.0f;
+                const float tau = want > hGain[kk] ? 0.02f : 0.06f;
+                hGain[kk] += (want - hGain[kk]) * (1.0f - std::exp (-dt / tau));
+                harmonyMidi[kk].store (planner.active[kk] ? planner.targetMidi[kk] : -1.0f);
+            }
+        }
+        else
+        {
+            hGain.fill (0);
+            for (auto& h : harmonyMidi) h.store (-1);
+        }
 
         if (capture != nullptr && capture->armed.load() && ht)
         {
@@ -456,68 +659,81 @@ private:
                 }
                 if (bt - lastMark >= (int64_t) (period * 0.7f)) cand = bt;
             }
-            marks.push_back ({ cand, period, ratio });
+            marks.push_back ({ cand, period, ratio, hRatio, hGain });
             lastMark = cand;
         }
-        // Descarta marcas muito antigas.
-        if (markHead > 2048) { marks.erase (marks.begin(), marks.begin() + (long) markHead); markHead = 0; }
+        // Descarta marcas muito antigas (as que nenhuma voz usa mais).
+        size_t minHead = voices[0].head;
+        for (auto& v : voices) minHead = std::min (minHead, v.head);
+        if (minHead > 2048)
+        {
+            marks.erase (marks.begin(), marks.begin() + (long) minHead);
+            for (auto& v : voices) v.head -= minHead;
+        }
     }
 
-    void synthesise (float ff)
+    // voice 0 = voz principal; 1..3 = harmonias.
+    void synthesise (int voice, float ff)
     {
         if (marks.empty()) return;
+        auto& v = voices[(size_t) voice];
         const int64_t limit = tIn - yin.windowFullRate() / 2;
-        if (! synthSynced || (int64_t) nextSynth < tIn - latency + maxPeriod)
+        if (! v.synced || (int64_t) v.next < tIn - latency + maxPeriod)
         {
             // (Re)sincroniza a síntese numa marca de análise: com razão 1 a saída fica idêntica à entrada.
             const int64_t want = tIn - latency + maxPeriod;
-            while (markHead + 1 < marks.size() && marks[markHead].t < want) ++markHead;
-            nextSynth = (double) marks[markHead].t;
-            synthSynced = true; // logo após o reset "want" pode ser negativo: sem isso a síntese começaria fora das marcas
+            v.head = std::min (v.head, marks.size() - 1);
+            while (v.head + 1 < marks.size() && marks[v.head].t < want) ++v.head;
+            v.next = (double) marks[v.head].t;
+            v.synced = true; // logo após o reset "want" pode ser negativo: sem isso a síntese começaria fora das marcas
         }
 
         while (true)
         {
             // Marca de análise mais próxima do instante de síntese.
-            while (markHead + 1 < marks.size() && std::abs ((double) marks[markHead + 1].t - nextSynth) <= std::abs ((double) marks[markHead].t - nextSynth))
-                ++markHead;
-            if (markHead + 1 >= marks.size()) break; // espera a próxima marca para saber o passo exato
-            const Mark& m = marks[markHead];
+            while (v.head + 1 < marks.size() && std::abs ((double) marks[v.head + 1].t - v.next) <= std::abs ((double) marks[v.head].t - v.next))
+                ++v.head;
+            if (v.head + 1 >= marks.size()) break; // espera a próxima marca para saber o passo exato
+            const Mark& m = marks[v.head];
             const int P = std::max (16, (int) std::lround (m.period));
-            if (m.t + (int64_t) (P * std::max (1.0f, ff)) + 2 > limit || (int64_t) nextSynth + P > limit) break;
+            if (m.t + (int64_t) (P * std::max (1.0f, ff)) + 2 > limit || (int64_t) v.next + P > limit) break;
 
-            const int64_t ts = (int64_t) std::lround (nextSynth);
+            const float r = voice == 0 ? m.ratio : m.hRatio[(size_t) voice - 1];
+            const float g = voice == 0 ? 1.0f : m.hGain[(size_t) voice - 1];
+            const int64_t ts = (int64_t) std::lround (v.next);
             for (int k = -P; k <= P; ++k)
             {
                 const float w = 0.5f + 0.5f * std::cos ((float) kPi * (float) k / (float) P);
                 const double src = (double) m.t + (double) k * ff;
                 const int64_t i0 = (int64_t) std::floor (src);
                 const float frac = (float) (src - (double) i0);
-                const float v = inRing[(size_t) (i0 & ringMask)] * (1 - frac) + inRing[(size_t) ((i0 + 1) & ringMask)] * frac;
+                const float val = inRing[(size_t) (i0 & ringMask)] * (1 - frac) + inRing[(size_t) ((i0 + 1) & ringMask)] * frac;
                 if (ts + k < 0 || ts + k <= tIn - 1 - latency) continue; // posição já tocada (ou antes do início): não deixar resto
                 const size_t o = (size_t) ((ts + k) & ringMask);
-                outRing[o] += w * v;
-                wRing[o] += w;
+                v.out[o] += w * val * g;
+                v.w[o] += w;
             }
             // Avança pela distância real até a próxima marca (com razão 1, a síntese cai exatamente nas marcas).
-            const double step = std::max (1.0, (double) (marks[markHead + 1].t - m.t));
-            nextSynth += step / (double) m.ratio;
+            const double step = std::max (1.0, (double) (marks[v.head + 1].t - m.t));
+            v.next += step / (double) r;
         }
     }
 
     double sr = 44100;
     YinDetector yin;
     PitchCorrector corrector;
+    HarmonyPlanner planner;
     StereoBiquad aaf, smooth;
-    std::vector<float> inRing, outRing, wRing, lpRing, decBuf, decRing;
+    std::vector<float> inRing, lpRing, decBuf, decRing;
+    std::array<Voice, 1 + kHarmony> voices;
     int64_t decPos = 0;
     std::vector<Mark> marks;
-    size_t markHead = 0;
     int hop = 256, maxPeriod = 630, latency = 2400, hopCount = 0, samplesInBlock = 0;
     int64_t tIn = 0, lastMark = 0;
-    double nextSynth = 0;
     float ratio = 1, currentPeriod = 220;
+    std::array<float, kHarmony> hRatio { 1, 1, 1 }, hGain { 0, 0, 0 };
+    bool harmonyRunning = false;
     std::optional<double> blockHostTime;
-    bool hostPlaying = false, lowLatency = false, synthSynced = false;
+    bool hostPlaying = false, lowLatency = false;
 };
 } // namespace milion::dsp

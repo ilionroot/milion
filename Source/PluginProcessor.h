@@ -9,6 +9,7 @@
 #include "dsp/Amp.h"
 #include "dsp/Preview.h"
 #include "dsp/Match.h"
+#include "dsp/Harmony.h"
 #include "dsp/Macros.h"
 
 class MilionProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
@@ -26,7 +27,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "Milion"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; } // modo MIDI das harmonias
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 6.0; }
@@ -91,14 +92,17 @@ public:
     juce::String refName;
     float pitchDetectedMidi() const { return activePitch().detectedMidi.load(); }
     float pitchTargetMidi() const { return activePitch().targetMidi.load(); }
+    float pitchShiftSemis() const { return activePitch().shiftSemis.load(); }
+    float harmonyMidi (int voice) const { return activePitch().harmonyMidi[(size_t) voice].load(); }
 
     // Modo de baixa latência (para gravar ouvindo o efeito): afinação com janela menor e sem a
-    // redução de ruído espectral. Sem afinação, a latência vai a zero. Fica fora dos presets e dos
-    // ajustes de cada modo (Voz/Violão), mas é salvo com o projeto.
+    // redução de ruído espectral. Sem afinação (e sem harmonias), a latência vai a zero. Fica fora
+    // dos presets e dos ajustes de cada modo (Voz/Violão), mas é salvo com o projeto.
     void setLowLatency (bool shouldBeOn) { lowLatency.store (shouldBeOn); }
     bool isLowLatency() const { return lowLatency.load(); }
     // Latência (em amostras) que o plugin terá com estas opções, na taxa atual.
-    int latencyFor (bool lowLatencyMode, bool pitchOn) const;
+    // engineInPath: a afinação ou as harmonias estão ligadas (o motor de afinação entra no som).
+    int latencyFor (bool lowLatencyMode, bool engineInPath) const;
     int currentLatencySamples() const { return activeLatency.load(); }
     double getSampleRateSafe() const { return currentSr; }
 
@@ -108,6 +112,7 @@ private:
     int choice (const char* pid) const { return (int) std::lround (p (pid)); }
     void updateModules();
     void handleAsyncUpdate() override { setLatencySamples (activeLatency.load()); }
+    bool engineFeedsOutput() const { return on (milion::id::pitchOn) || (on (milion::id::harmOn) && choice (milion::id::source) != 1); }
     const milion::dsp::PitchEngine& activePitch() const { return lastLowLatency ? pitchLow : pitch; }
 
     std::unordered_map<std::string, std::atomic<float>*> params;
@@ -135,6 +140,7 @@ private:
     milion::dsp::AdaptiveGate gate;
     milion::dsp::ProfileEq micEq, gtrEq;
     milion::dsp::PitchEngine pitch, pitchLow; // normal e baixa latência (as duas prontas, troca sem alocar)
+    milion::dsp::HarmonyMixer harmMixer;
     std::array<milion::dsp::DelayLine, 2> pitchBypassDelay, dryDelay;
     milion::dsp::Compressor comp, punchComp;
     milion::dsp::DeEsser deEsser;
@@ -147,10 +153,10 @@ private:
     milion::dsp::Limiter limiter;
     milion::dsp::EnvelopeFollower duckEnv;
 
-    juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet;
+    juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet, harmBuf;
     std::vector<float> mono, duckGainDly, duckGainRvb;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
-    bool lastPitchOn = false, lastLowLatency = false;
+    bool lastEngineRan = false, lastLowLatency = false;
     // Estado efetivo depois das macros do modo "um botão" (calculado em updateModules).
     milion::dsp::Macros macros;
     bool compActive = false, gritActive = false, rvbActive = false;
