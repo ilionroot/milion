@@ -233,6 +233,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.b (limOn, "Limitador", true);
     p.f (limCeiling, "Teto", -12.f, 0.f, -1.f, dB(), 0.1f);
 
+    // EQ visual (aba EQ)
+    p.b (veqOn, "EQ visual", true);
+    for (int b = 0; b < kVeqBands; ++b)
+    {
+        const auto& d = veqDefaults()[(size_t) b];
+        const juce::String n = "EQ " + juce::String (b + 1) + " - ";
+        p.b (veqId (b, VeqField::On), n + "ligada", d.on);
+        p.c (veqId (b, VeqField::Type), n + "tipo", veqTypeNames(), d.type);
+        p.f (veqId (b, VeqField::Freq), n + "freq", freqRange (20.f, 20000.f), d.freq, hz());
+        p.f (veqId (b, VeqField::Gain), n + "ganho", -18.f, 18.f, 0.f, dB(), 0.1f);
+        p.f (veqId (b, VeqField::Q), n + "Q", skewed (0.1f, 18.f, 1.f), d.q, qf());
+    }
+
     return std::move (p.layout);
 }
 } // namespace milion
