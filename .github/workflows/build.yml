@@ -35,8 +35,11 @@ jobs:
       - name: Rodar os testes
         run: ctest --test-dir build --output-on-failure
 
+  # Os builds (e instaladores) rodam só depois do merge, na main, em tags v*
+  # ou manualmente. Em pull requests roda só o job "Testes".
   build:
     name: Build (AU, VST3, App)
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +75,7 @@ jobs:
 
   build-windows:
     name: Build Windows (VST3, App)
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -130,6 +134,7 @@ jobs:
 
   build-linux:
     name: Build Linux (VST3, App)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

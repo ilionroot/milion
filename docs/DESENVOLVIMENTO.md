@@ -154,12 +154,13 @@ ctest --test-dir build --output-on-failure
 
 - **Fluxo de trabalho:** a `main` é protegida por rulesets do GitHub:
   - todo código entra por **pull request** (sem aprovação obrigatória por enquanto), com merge só por **squash** e histórico linear;
-  - o merge só é liberado quando os checks **Testes** e **Build (AU, VST3, App)** passam, com o branch atualizado com a `main`;
+  - o merge só é liberado quando o check **Testes** passa, com o branch atualizado com a `main`;
   - a `main` não pode ser apagada nem receber force push, e ninguém tem exceção (nem administradores);
   - tags de versão (`v*`) são **imutáveis**: não podem ser apagadas nem movidas, para o instalador de uma release nunca mudar;
   - o branch do PR é apagado automaticamente depois do merge.
-- **CI** (`.github/workflows/build.yml`), em cada push e PR:
-  - **Testes:** compila e roda o `MilionTests` (ctest).
+- **CI** (`.github/workflows/build.yml`):
+  - **Testes** (em cada PR e na `main`): compila e roda o `MilionTests` (ctest). É o único job que roda em pull requests.
+  - Os builds abaixo rodam só depois do merge: na `main`, em tags `v*` ou disparados à mão em *Run workflow*.
   - **Build (AU, VST3, App):** compila universal (arm64 + x86_64), roda o `auval`, gera o `.pkg` e publica como artefato.
   - **Build Windows (VST3, App):** compila com MSVC (x64), roda os testes e o [pluginval](https://github.com/Tracktion/pluginval) no VST3, gera o instalador `.exe` (Inno Setup) e um `.zip`.
   - **Build Linux (VST3, App):** compila no Ubuntu 22.04 (para rodar em distribuições mais antigas também), roda os testes e o pluginval, gera o `.tar.gz` com `scripts/package_linux.sh`.
