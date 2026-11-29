@@ -217,7 +217,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     auto& s = proc.apvts;
 
     // ---------------- Cabeçalho
-    for (auto* b : { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &simpleTab, &mixTab, &eqTab, &pitchTab })
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &simpleTab, &mixTab, &eqTab, &pitchTab })
         addAndMakeVisible (*b);
     presetButton.onClick = [this] { showPresetMenu(); };
     prevButton.onClick = [this] { stepPreset (-1); };
@@ -225,7 +225,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     saveButton.onClick = [this] { savePreset(); };
     voiceButton.onClick = [this] { setSource (0); };
     guitarButton.onClick = [this] { setSource (1); };
-    for (auto* b : { &voiceButton, &guitarButton, &simpleTab, &mixTab, &eqTab, &pitchTab }) b->setClickingTogglesState (false);
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &voiceButton, &guitarButton, &simpleTab, &mixTab, &eqTab, &pitchTab }) b->setClickingTogglesState (false);
     analyseButton.setTooltip ("Ouve 10 segundos de canto/toque e ajusta filtro, ressonâncias, de-esser, compressor, ruído e tom da afinação."_u);
     analyseButton.onClick = [this]
     {
@@ -234,7 +234,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         analysisSummary = "Ouvindo... toque ou cante normalmente (com a DAW tocando).";
     };
     addAndMakeVisible (undoAnalysisButton);
-    undoAnalysisButton.setTooltip ("Volta os controles que o Analisar mudou para como estavam antes."_u);
+    undoAnalysisButton.setTooltip ("Desfaz o último ajuste automático (Analisar ou Referência): os controles voltam para como estavam antes."_u);
     undoAnalysisButton.onClick = [this]
     {
         if (! proc.canUndoAnalysis()) return;
@@ -256,6 +256,10 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     status.setColour (juce::Label::textColourId, colours::dim);
     status.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (status);
+    statusInfo.setColour (juce::Label::textColourId, colours::dim);
+    statusInfo.setFont (juce::FontOptions (12.5f));
+    statusInfo.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (statusInfo);
     lowLatencyButton.setClickingTogglesState (true);
     lowLatencyButton.setTooltip ("Para gravar ouvindo o efeito. A afinação usa uma janela menor (vozes a partir de ~100 Hz) "
                                  "e a redução de ruído fica pausada. Sem afinação, a latência vai a zero. "
@@ -558,6 +562,48 @@ void MilionEditor::updateDependentControls()
     en (*panels[Rider], { id::breathSens, id::breathGain, id::breathListen }, on (id::breathOn));
 }
 
+// As macros da aba Simples agem por cima dos botões sem mexer neles: na aba Mix, um arco verde
+// mostra o valor que realmente toca. Mesma conta do processador (dsp::Macros).
+void MilionEditor::updateMacroGhosts()
+{
+    auto p = [this] (const char* pid) { return proc.apvts.getRawParameterValue (pid)->load(); };
+    auto on = [&] (const char* pid) { return p (pid) > 0.5f; };
+    const auto mc = milion::dsp::Macros::fromPercent (p (id::macroPresence), p (id::macroRasp), p (id::macroSpace),
+                                                      p (id::macroBright), p (id::macroControl));
+    using Opt = std::optional<double>;
+    auto when = [] (bool active, double v) { return active ? Opt (v) : Opt(); };
+    enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider };
+    panels[EqCorretivo]->setGhost (id::mudGain, when (mc.presence > 0.f, mc.mudGainDb (p (id::mudGain))));
+    panels[Tom]->setGhost (id::presGain, when (mc.presence != 0.f, mc.presGainDb (on (id::toneOn) ? p (id::presGain) : 0.f)));
+    panels[Tom]->setGhost (id::airGain, when (mc.bright != 0.f, mc.airGainDb (on (id::toneOn) ? p (id::airGain) : 0.f)));
+    panels[DeEsser]->setGhost (id::dsThresh, when (mc.bright > 0.f, mc.dsThreshDb (p (id::dsThresh))));
+    const auto g = mc.grit (on (id::gritOn), p (id::gritDrive) / 100.f, p (id::gritBlend) / 100.f);
+    panels[Textura]->setGhost (id::gritDrive, when (mc.rasp > 0.f, 100.0 * g.drive01));
+    panels[Textura]->setGhost (id::gritBlend, when (mc.rasp > 0.f, 100.0 * g.blend01));
+    const auto c = mc.comp (on (id::compOn), p (id::compThresh), p (id::compRatio));
+    panels[Compressor]->setGhost (id::compThresh, when (mc.control > 0.f, c.threshDb));
+    panels[Compressor]->setGhost (id::compRatio, when (mc.control > 0.f, c.ratio));
+    const auto rv = mc.reverb (on (id::rvbOn), p (id::rvbMix) / 100.f, p (id::rvbDecay));
+    panels[Reverb]->setGhost (id::rvbMix, when (mc.space > 0.f, 100.0 * rv.mix01));
+    panels[Reverb]->setGhost (id::rvbDecay, when (mc.space > 0.f, rv.decayS));
+    panels[Delay]->setGhost (id::dlyMix, when (mc.space > 0.f && on (id::dlyOn), 100.0 * mc.delayMix01 (p (id::dlyMix) / 100.f)));
+}
+
+// Bandas do EQ visual com o nome do que fazem ("2 · Sino 250 Hz") e a cor do ponto no gráfico.
+void MilionEditor::updateEqBandTitles()
+{
+    const auto types = milion::veqTypeNames();
+    for (int b = 0; b < kVeqBands && b < (int) eqBandPanels.size(); ++b)
+    {
+        const int t = (int) proc.apvts.getRawParameterValue (veqId (b, VeqField::Type))->load();
+        const float hz = proc.apvts.getRawParameterValue (veqId (b, VeqField::Freq))->load();
+        const auto f = hz >= 1000.f ? juce::String (hz / 1000.f, hz >= 10000.f ? 0 : 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz";
+        auto& pnl = *eqBandPanels[(size_t) b];
+        pnl.setTitle (juce::String (b + 1) + " · "_u + types[juce::jlimit (0, types.size() - 1, t)] + " " + f);
+        pnl.setAccent (eqBandColour (b));
+    }
+}
+
 void MilionEditor::setSource (int sIdx)
 {
     proc.switchSource (sIdx);
@@ -576,28 +622,35 @@ void MilionEditor::paint (juce::Graphics& g)
     g.setColour (colours::dim);
     g.setFont (juce::FontOptions (11.f));
     g.drawText ("voz, violão e guitarra"_u, 20, 42, 150, 14, juce::Justification::centredLeft);
+    // Separadores entre os grupos de abas.
+    g.setColour (colours::panelEdge);
+    for (int x : tabSepX)
+        if (x >= 0) g.fillRect (x, 18, 1, 24);
 }
 
 void MilionEditor::resized()
 {
     auto r = getLocalBounds();
     auto head = r.removeFromTop (60).reduced (12, 14);
-    head.removeFromLeft (140);
-    prevButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (4);
-    presetButton.setBounds (head.removeFromLeft (150)); head.removeFromLeft (4);
-    nextButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (6);
-    saveButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (18);
-    voiceButton.setBounds (head.removeFromLeft (64));
+    // Esquerda: o que define o som (modo e preset). Centro: as abas. Direita: os assistentes e os medidores.
+    head.removeFromLeft (130);
+    voiceButton.setBounds (head.removeFromLeft (58));
     guitarButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (14);
-    analyseButton.setBounds (head.removeFromLeft (100)); head.removeFromLeft (4);
-    undoAnalysisButton.setBounds (head.removeFromLeft (76)); head.removeFromLeft (8);
-    simpleTab.setBounds (head.removeFromLeft (66));
-    mixTab.setBounds (head.removeFromLeft (62));
-    eqTab.setBounds (head.removeFromLeft (50));
-    if (pitchTab.isVisible()) pitchTab.setBounds (head.removeFromLeft (82));
+    prevButton.setBounds (head.removeFromLeft (26)); head.removeFromLeft (2);
+    presetButton.setBounds (head.removeFromLeft (140)); head.removeFromLeft (2);
+    nextButton.setBounds (head.removeFromLeft (26)); head.removeFromLeft (4);
+    saveButton.setBounds (head.removeFromLeft (62)); head.removeFromLeft (16);
+    simpleTab.setBounds (head.removeFromLeft (64));
+    mixTab.setBounds (head.removeFromLeft (46));
+    eqTab.setBounds (head.removeFromLeft (40));
+    tabSepX[0] = head.getX() + 6; head.removeFromLeft (12);
+    tabSepX[1] = -1;
+    if (pitchTab.isVisible()) pitchTab.setBounds (head.removeFromLeft (78));
     if (harmTab.isVisible()) harmTab.setBounds (head.removeFromLeft (88));
-    refTab.setBounds (head.removeFromLeft (92));
-    head.removeFromLeft (14);
+    if (pitchTab.isVisible() || harmTab.isVisible()) { tabSepX[1] = head.getX() + 6; head.removeFromLeft (12); }
+    refTab.setBounds (head.removeFromLeft (90)); head.removeFromLeft (6);
+    analyseButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (4);
+    undoAnalysisButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (10);
     auto meters = head;
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
     outMeter.setBounds (meters.reduced (0, 2));
@@ -605,6 +658,7 @@ void MilionEditor::resized()
     {
         auto bar = r.removeFromBottom (26).reduced (14, 2);
         lowLatencyButton.setBounds (bar.removeFromRight (130).reduced (0, 1));
+        statusInfo.setBounds (bar.removeFromRight (480).withTrimmedRight (8));
         status.setBounds (bar.withTrimmedRight (8));
     }
 
@@ -725,9 +779,11 @@ void MilionEditor::timerCallback()
     const int src = (int) proc.apvts.getRawParameterValue (id::source)->load();
     applyModeUi (src);
     updateDependentControls();
+    if (page == 0) updateMacroGhosts();
+    if (page == 5) updateEqBandTitles();
     voiceButton.setToggleState (src == 0, juce::dontSendNotification);
     guitarButton.setToggleState (src == 1, juce::dontSendNotification);
-    presetButton.setButtonText (proc.currentPresetName + "   v");
+    presetButton.setButtonText (proc.currentPresetName + "  ▾"_u);
     if (analyzerBox.getSelectedItemIndex() != eqGraph.analyzerMode())
         analyzerBox.setSelectedItemIndex (eqGraph.analyzerMode(), juce::dontSendNotification);
 
@@ -799,19 +855,30 @@ void MilionEditor::timerCallback()
     const double latMs = 1000.0 * proc.currentLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
     const bool listenS = proc.apvts.getRawParameterValue (id::dsListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::dsOn)->load() > 0.5f;
     const bool listenB = proc.apvts.getRawParameterValue (id::breathListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::breathOn)->load() > 0.5f && src == 0;
+    // Esquerda: a mensagem do momento (some depois de ~12 s). Direita: números fixos.
+    const auto now = juce::Time::getMillisecondCounter();
+    if (analysisSummary != lastSummary) { lastSummary = analysisSummary; summaryTime = now; }
+    const bool busy = proc.assistant.isCapturing() || proc.assistant.isAnalysing() || proc.isCapturingOwn();
+    const bool fresh = analysisSummary.isNotEmpty() && (busy || now - summaryTime < 12000);
     juce::String st = listenS ? juce::String (src == 1 ? "Ouvindo só o ruído das cordas: desligue \"Ouvir 's'\" para voltar ao som normal."_u
                                                        : "Ouvindo só o 's': desligue \"Ouvir 's'\" para voltar ao som normal."_u)
                     : listenB ? juce::String ("Ouvindo só as respirações: desligue \"Ouvir respiração\" para voltar ao som normal."_u)
-                    : analysisSummary.isNotEmpty() ? analysisSummary
-                                                  : juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u);
-    st << "     |     Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB"
-       << "   Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB"
-       << "   Latência "_u << juce::roundToInt (latMs) << " ms";
-    if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
-        st << " (redução de ruído pausada)"_u;
-    if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
-        st << "   Nivelador " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB";
+                    : fresh ? analysisSummary
+                    : analysisSummary.isEmpty() ? juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u)
+                                                : juce::String();
+    status.setColour (juce::Label::textColourId, listenS || listenB ? colours::amber : colours::dim);
     status.setText (st, juce::dontSendNotification);
+    status.setTooltip (analysisSummary);
+
+    juce::String info;
+    if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
+        info << "Nivelador " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB     ";
+    info << "Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB     "
+         << "Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB     "
+         << "Latência "_u << juce::roundToInt (latMs) << " ms";
+    if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
+        info << " (redução de ruído pausada)"_u;
+    statusInfo.setText (info, juce::dontSendNotification);
 }
 
 // Presets do modo atual (Voz ou Violão).

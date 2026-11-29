@@ -17,7 +17,7 @@ public:
             macros[i].knob = std::make_unique<Knob> (s, ids[i], juce::String());
             macros[i].pid = ids[i];
             addAndMakeVisible (*macros[i].knob);
-            for (auto* l : { &macros[i].name, &macros[i].hint })
+            for (auto* l : { &macros[i].name, &macros[i].hint, &macros[i].targets })
             {
                 l->setJustificationType (juce::Justification::centred);
                 l->setInterceptsMouseClicks (false, false);
@@ -27,6 +27,8 @@ public:
             macros[i].name.setColour (juce::Label::textColourId, colours::text);
             macros[i].hint.setFont (juce::FontOptions (12.f));
             macros[i].hint.setColour (juce::Label::textColourId, colours::dim);
+            macros[i].targets.setFont (juce::FontOptions (11.f));
+            macros[i].targets.setColour (juce::Label::textColourId, colours::dim.withAlpha (0.75f));
         }
         intro.setFont (juce::FontOptions (13.f));
         intro.setColour (juce::Label::textColourId, colours::dim);
@@ -51,10 +53,18 @@ public:
             "seco  ·  ambiente"_u,
             "escuro  ·  brilhante"_u,
             g ? "solto  ·  constante"_u : "solta  ·  constante"_u };
+        // Onde cada macro mexe na aba Mix (lá, um arco verde mostra o valor que realmente toca).
+        const juce::String targets[] = {
+            "mexe em: Timbre (Presença), EQ corretivo"_u,
+            g ? "mexe em: Saturação"_u : "mexe em: Rouquidão"_u,
+            "mexe em: Reverb, Delay"_u,
+            "mexe em: Timbre (Brilho), De-esser"_u,
+            "mexe em: Compressor" };
         for (size_t i = 0; i < macros.size(); ++i)
         {
             macros[i].name.setText (upperPt (names[i]), juce::dontSendNotification);
             macros[i].hint.setText (hints[i], juce::dontSendNotification);
+            macros[i].targets.setText (targets[i], juce::dontSendNotification);
         }
     }
 
@@ -92,13 +102,14 @@ public:
         // Cinco botões grandes lado a lado, centralizados na vertical.
         const int n = (int) macros.size();
         const int cw = r.getWidth() / n;
-        const int size = juce::jlimit (110, 220, std::min (cw - 30, r.getHeight() - 120));
-        auto row = r.withSizeKeepingCentre (r.getWidth(), size + 70);
+        const int size = juce::jlimit (110, 220, std::min (cw - 30, r.getHeight() - 138));
+        auto row = r.withSizeKeepingCentre (r.getWidth(), size + 88);
         for (int i = 0; i < n; ++i)
         {
             auto c = row.removeFromLeft (cw);
             auto& m = macros[(size_t) i];
             m.name.setBounds (c.removeFromTop (26));
+            m.targets.setBounds (c.removeFromBottom (18));
             m.hint.setBounds (c.removeFromBottom (20));
             m.knob->setBounds (c.withSizeKeepingCentre (size, c.getHeight()));
         }
@@ -108,7 +119,7 @@ private:
     struct Macro
     {
         std::unique_ptr<Knob> knob;
-        juce::Label name, hint;
+        juce::Label name, hint, targets;
         const char* pid = nullptr;
     };
     juce::AudioProcessorValueTreeState& state;

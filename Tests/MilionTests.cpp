@@ -1438,6 +1438,21 @@ public:
                         "Delay", "Reverb", "Saída", "Nivelador e respiração", "Nivelador" })
             expect (milion::help::module (juce::String::fromUTF8 (t)).isNotEmpty(), juce::String ("sem ajuda: ") + juce::String::fromUTF8 (t));
 
+        beginTest ("O \"mexe em\" da aba Simples bate com o que cada macro faz"_u);
+        {
+            using milion::dsp::Macros;
+            const auto pres = Macros::fromPercent (100, 0, 0, 0, 0), bright = Macros::fromPercent (0, 0, 0, 100, 0);
+            const auto space = Macros::fromPercent (0, 0, 100, 0, 0), rasp = Macros::fromPercent (0, 100, 0, 0, 0);
+            const auto ctrl = Macros::fromPercent (0, 0, 0, 0, 100), zero = Macros::fromPercent (0, 0, 0, 0, 0);
+            expect (pres.presGainDb (2.f) > 2.f && pres.mudGainDb (-3.f) < -3.f, "Presença: Timbre e EQ corretivo");
+            expect (pres.airGainDb (2.f) == 2.f && pres.dsThreshDb (-12.f) == -12.f, "Presença não mexe no Brilho");
+            expect (bright.airGainDb (2.f) > 2.f && bright.dsThreshDb (-12.f) < -12.f, "Brilho: Timbre e De-esser");
+            expect (space.reverb (false, 0.f, 1.f).on && space.delayMix01 (0.2f) > 0.2f, "Espaço: Reverb e Delay");
+            expect (rasp.grit (false, 0.3f, 0.f).on, "Rouquidão: Textura");
+            expect (ctrl.comp (false, -20.f, 2.f).on, "Controle: Compressor");
+            expect (zero.presGainDb (2.f) == 2.f && ! zero.comp (false, -20.f, 2.f).on, "macros no zero não mudam nada");
+        }
+
         beginTest ("A janela abre nos dois modos"_u);
         {
             juce::ScopedJuceInitialiser_GUI gui;

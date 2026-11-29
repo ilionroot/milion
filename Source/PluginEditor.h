@@ -39,9 +39,15 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
 
     // Cabeçalho
-    juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
-    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
-    juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
+    juce::TextButton presetButton, prevButton { "◀"_u }, nextButton { "▶"_u }, saveButton { "Salvar" };
+    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer ajuste" };
+    milion::ui::TabButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
+    int tabSepX[2] { -1, -1 }; // separadores entre os grupos de abas (desenhados no paint)
+    juce::Label statusInfo;    // números fixos à direita da barra de baixo
+    juce::String lastSummary;  // para a mensagem sumir sozinha depois de um tempo
+    juce::uint32 summaryTime = 0;
+    void updateMacroGhosts();
+    void updateEqBandTitles();
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
     juce::TextButton lowLatencyButton { "Baixa latência"_u };
