@@ -224,6 +224,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (rvbDuck, "Reverb - ducking", 0.f, 100.f, 30.f, pct(), 1.f);
     p.f (rvbMix, "Reverb - mistura", 0.f, 100.f, 15.f, pct(), 1.f);
 
+    // Referência (correspondência de sonoridade)
+    p.b (matchOn, "EQ de referência"_u, false);
+    p.f (matchAmount, "Intensidade da referência"_u, 0.f, 100.f, 100.f, pct(), 1.f);
+
     // Saída
     p.f (width, "Abertura estéreo"_u, 0.f, 200.f, 100.f, pct(), 1.f);
     p.b (limOn, "Limitador", true);

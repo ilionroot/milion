@@ -78,6 +78,27 @@ int main (int argc, char** argv)
     std::cout << "\n";
     proc.prepareToPlay (sr, 512);
     const int lat = proc.getLatencySamples();
+
+    // Teste da Referência: MILION_REF=arquivo.wav -> carrega, ouve a entrada uma vez e iguala.
+    const auto refPath = juce::SystemStats::getEnvironmentVariable ("MILION_REF", "");
+    if (refPath.isNotEmpty())
+    {
+        juce::String err;
+        if (! proc.loadReference (juce::File (refPath), err)) { std::cerr << err << "\n"; return 1; }
+        std::cout << "referencia: " << proc.refProfile.describe() << "\n";
+        proc.startOwnCapture();
+        juce::AudioBuffer<float> blk (2, 512); juce::MidiBuffer m;
+        for (int pos = 0; pos < len && ! proc.ownCaptureReady(); pos += 512)
+        {
+            const int k = std::min (512, len - pos);
+            blk.setSize (2, k, false, false, true);
+            for (int c = 0; c < 2; ++c) blk.copyFrom (c, 0, in, c, pos, k);
+            proc.processBlock (blk, m);
+        }
+        std::cout << "resultado: " << proc.applyMatch() << "\n";
+        std::cout << "sua faixa: " << proc.ownProfile.describe() << "\n";
+        proc.prepareToPlay (sr, 512); // zera os estados antes de renderizar
+    }
     std::cout << "latencia=" << lat << " amostras\n";
 
     const int tail = (int) (2.0 * sr);

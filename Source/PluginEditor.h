@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "ui/Widgets.h"
 #include "ui/PitchEditor.h"
+#include "ui/MatchGraph.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -27,7 +28,7 @@ private:
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
     juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
-    juce::TextButton mixTab { "Mix" }, pitchTab { "Afinação"_u };
+    juce::TextButton mixTab { "Mix" }, pitchTab { "Afinação"_u }, refTab { "Referência"_u };
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
 
@@ -45,6 +46,15 @@ private:
                      resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" };
     juce::Slider flattenSlider;
     juce::Label flattenLabel, liveLabel, flattenHintL, flattenHintR;
+
+    // Página Referência
+    juce::Component refPage;
+    std::unique_ptr<milion::ui::ModulePanel> refPanel;
+    milion::ui::MatchGraph matchGraph;
+    juce::TextButton loadRefButton { "Carregar referência..."_u }, matchButton { "Igualar minha faixa" };
+    juce::Label refInfo, ownInfo, refHelp;
+    std::unique_ptr<juce::FileChooser> chooser;
+    void chooseReference();
 
     juce::String analysisSummary;
     int page = 0;

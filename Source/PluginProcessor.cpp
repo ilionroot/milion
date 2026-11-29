@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginEditor.h"
 #include "Presets.h"
 
@@ -49,6 +50,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     grit.prepare (sampleRate);
     doubler.prepare (sampleRate);
     amp.prepare (sampleRate, maxBlock);
+    matchEq.prepare (sampleRate);
+    matchCap.setSize (2, (int) (20.0 * sampleRate));
     chorus.prepare (sampleRate);
     delay.prepare (sampleRate);
     reverb.prepare (sampleRate);
@@ -131,6 +134,11 @@ void MilionProcessor::updateModules()
     as.type = choice (id::ampType); as.drive01 = p (id::ampDrive) / 100.f; as.tone01 = p (id::ampTone) / 100.f;
     as.midDb = p (id::ampMid); as.levelDb = p (id::ampLevel); as.mix01 = p (id::ampMix) / 100.f; as.cab = choice (id::ampCab);
     amp.set (as);
+    {
+        std::array<float, milion::dsp::kMatchBands> g {};
+        for (size_t k = 0; k < g.size(); ++k) g[k] = matchGains[k].load();
+        matchEq.set (g, on (id::matchOn) ? p (id::matchAmount) / 100.f : 0.f);
+    }
     chorus.set (p (id::chRate), p (id::chDepth) / 100.f, p (id::chMix) / 100.f, p (id::chWidth) / 100.f, choice (id::chMode));
     doubler.set (on (id::dblOn) ? p (id::dblAmount) / 100.f : 0.f, p (id::dblWidth) / 100.f, p (id::dblDetune), p (id::dblDelay));
 
@@ -291,6 +299,24 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             for (int c = 0; c < 2; ++c) work.addFrom (c, 0, punchBuf, c, 0, n, amt);
         }
 
+        // Referência: ouve a própria faixa aqui (antes de modulação, delay e reverb) e aplica o EQ de correspondência.
+        if (matchCapArmed.load())
+        {
+            int pos = matchCapPos.load();
+            const int len = matchCap.getNumSamples();
+            float pk = 0;
+            for (int i = 0; i < n; ++i) pk = std::max (pk, std::abs (w[0][i]) + std::abs (w[1][i]));
+            if (pk > 1.0e-4f) // só conta enquanto há som
+            {
+                const int k = std::min (n, len - pos);
+                for (int c = 0; c < 2; ++c) matchCap.copyFrom (c, pos, w[c], k);
+                pos += k;
+                matchCapPos.store (pos);
+                if (pos >= len) { matchCapArmed.store (false); matchCapDone.store (true); }
+            }
+        }
+        matchEq.process (w, 2, n);
+
         if (on (id::chOn)) chorus.process (w, n);
         if (on (id::dblOn)) doubler.process (w, n);
 
@@ -358,6 +384,7 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
 {
     if (! r.valid) return;
     analysisUndo.clear();
+    matchUndoPending = false;
     auto set = [this] (const char* pid, float v)
     {
         if (auto* prm = apvts.getParameter (pid))
@@ -413,8 +440,100 @@ bool MilionProcessor::startPreview (double t)
     return preview.start (t, pitch.settings, p (milion::id::pitchFormant));
 }
 
+void MilionProcessor::setWithUndo (const char* pid, float v)
+{
+    if (auto* prm = apvts.getParameter (pid))
+    {
+        const float before = prm->getValue(), after = prm->convertTo0to1 (v);
+        if (std::abs (before - after) < 1.0e-6f) return;
+        const juce::String key (pid);
+        if (std::none_of (analysisUndo.begin(), analysisUndo.end(), [&] (auto& e) { return e.first == key; }))
+            analysisUndo.push_back ({ key, before });
+        prm->beginChangeGesture(); prm->setValueNotifyingHost (after); prm->endChangeGesture();
+    }
+}
+
+bool MilionProcessor::loadReference (const juce::File& f, juce::String& error)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+    if (r == nullptr) { error = "Não consegui abrir esse arquivo de áudio."_u; return false; }
+    const int len = (int) std::min<juce::int64> (r->lengthInSamples, (juce::int64) (r->sampleRate * 180.0));
+    juce::AudioBuffer<float> b ((int) std::min (2u, r->numChannels), len);
+    r->read (&b, 0, len, 0, true, b.getNumChannels() > 1);
+    auto prof = milion::dsp::SoundProfile::analyse (b, r->sampleRate);
+    if (! prof.valid) { error = "O áudio é curto ou baixo demais para analisar (use pelo menos 5 s com som)."_u; return false; }
+    refProfile = prof;
+    refName = f.getFileName();
+    return true;
+}
+
+void MilionProcessor::startOwnCapture()
+{
+    matchCapDone.store (false);
+    matchCapPos.store (0);
+    matchCap.clear();
+    matchCapArmed.store (true);
+}
+
+juce::String MilionProcessor::applyMatch()
+{
+    using namespace milion::dsp;
+    if (! refProfile.valid) return "Carregue uma referência primeiro."_u;
+    ownProfile = SoundProfile::analyse (matchCap, currentSr);
+    matchCapDone.store (false);
+    if (! ownProfile.valid) return "Não deu para ouvir sua faixa direito: toque um trecho com som por 20 s."_u;
+
+    analysisUndo.clear();
+    for (size_t k = 0; k < matchGains.size(); ++k) matchGainsBefore[k] = matchGains[k].load();
+    matchUndoPending = true;
+
+    const auto curve = matchCurve (refProfile, ownProfile);
+    for (size_t k = 0; k < curve.size(); ++k) matchGains[k].store (curve[k]);
+    setWithUndo (id::matchOn, 1.f);
+
+    juce::StringArray done { "EQ de referência (27 faixas)"_u };
+    const float dyn = ownProfile.dynRangeDb - refProfile.dynRangeDb;
+    if (std::abs (dyn) > 1.5f)
+    {
+        setWithUndo (id::compOn, 1.f);
+        setWithUndo (id::compThresh, juce::jlimit (-50.f, -6.f, p (id::compThresh) - dyn * 1.5f));
+        setWithUndo (id::compRatio, juce::jlimit (1.5f, 8.f, p (id::compRatio) + dyn * 0.3f));
+        done.add (dyn > 0 ? "mais compressão"_u : "menos compressão"_u);
+    }
+    const float wet = refProfile.wetness - ownProfile.wetness;
+    if (std::abs (wet) > 0.06f)
+    {
+        const float mixNow = on (id::rvbOn) ? p (id::rvbMix) : 0.f;
+        const float mixNew = juce::jlimit (0.f, 40.f, mixNow + wet * 45.f);
+        setWithUndo (id::rvbOn, mixNew > 2.f ? 1.f : 0.f);
+        setWithUndo (id::rvbMix, mixNew);
+        done.add (wet > 0 ? "mais ambiente" : "menos ambiente");
+    }
+    const float corr = ownProfile.correlation - refProfile.correlation;
+    if (corr > 0.12f)
+    {
+        setWithUndo (id::width, juce::jlimit (60.f, 180.f, p (id::width) + corr * 100.f));
+        if (refProfile.correlation < 0.7f) { setWithUndo (id::dblOn, 1.f); setWithUndo (id::dblAmount, 20.f); }
+        done.add ("mais aberto no estéreo"_u);
+    }
+    const float sib = ownProfile.sibilanceDb - refProfile.sibilanceDb;
+    if (sib > 2.f)
+    {
+        setWithUndo (id::dsOn, 1.f);
+        setWithUndo (id::dsRange, juce::jlimit (0.f, 14.f, p (id::dsRange) + std::min (4.f, sib)));
+        done.add ("'S' mais controlado");
+    }
+    return "Igualado a "_u + refName + ": " + done.joinIntoString (", ") + ".";
+}
+
 void MilionProcessor::undoAnalysis()
 {
+    if (matchUndoPending)
+    {
+        for (size_t k = 0; k < matchGains.size(); ++k) matchGains[k].store (matchGainsBefore[k]);
+        matchUndoPending = false;
+    }
     for (auto& [pid, value] : analysisUndo)
         if (auto* prm = apvts.getParameter (pid))
         {
@@ -460,6 +579,13 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             e->setAttribute ("f", n.flatten); e->setAttribute ("on", n.enabled);
         }
     }
+    // Referência: curva aplicada e retratos (para o gráfico).
+    auto* mx = xml->createNewChildElement ("Match");
+    mx->setAttribute ("ref", refName);
+    auto join = [] (auto&& get) { juce::StringArray a; for (int k = 0; k < milion::dsp::kMatchBands; ++k) a.add (juce::String (get (k), 3)); return a.joinIntoString (","); };
+    mx->setAttribute ("gains", join ([this] (int k) { return matchGains[(size_t) k].load(); }));
+    if (refProfile.valid) mx->setAttribute ("refBands", join ([this] (int k) { return refProfile.bandDb[(size_t) k]; }));
+    if (ownProfile.valid) mx->setAttribute ("ownBands", join ([this] (int k) { return ownProfile.bandDb[(size_t) k]; }));
     copyXmlToBinary (*xml, destData);
 }
 
@@ -484,6 +610,20 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         const juce::SpinLock::ScopedLockType sl (notes.lock);
         notes.notes = std::move (loaded);
+    }
+    if (auto* mx = xml->getChildByName ("Match"))
+    {
+        auto parse = [] (const juce::String& s, auto&& put)
+        {
+            auto a = juce::StringArray::fromTokens (s, ",", "");
+            for (int k = 0; k < std::min (a.size(), milion::dsp::kMatchBands); ++k) put (k, a[k].getFloatValue());
+            return a.size() >= milion::dsp::kMatchBands;
+        };
+        refName = mx->getStringAttribute ("ref");
+        parse (mx->getStringAttribute ("gains"), [this] (int k, float v) { matchGains[(size_t) k].store (v); });
+        refProfile.valid = parse (mx->getStringAttribute ("refBands"), [this] (int k, float v) { refProfile.bandDb[(size_t) k] = v; });
+        ownProfile.valid = parse (mx->getStringAttribute ("ownBands"), [this] (int k, float v) { ownProfile.bandDb[(size_t) k] = v; });
+        xml->removeChildElement (mx, true);
     }
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
 }

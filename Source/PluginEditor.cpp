@@ -5,7 +5,7 @@ using namespace milion;
 using namespace milion::ui;
 
 MilionEditor::MilionEditor (MilionProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), pitchEditor (p)
+    : AudioProcessorEditor (&p), proc (p), pitchEditor (p), matchGraph (p)
 {
     setLookAndFeel (&lnf);
     auto& s = proc.apvts;
@@ -35,6 +35,8 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         proc.undoAnalysis();
         analysisSummary = "Análise desfeita: os controles voltaram para como estavam antes."_u;
     };
+    addAndMakeVisible (refTab);
+    refTab.onClick = [this] { showPage (2); };
     mixTab.onClick = [this] { showPage (0); };
     pitchTab.onClick = [this] { showPage (1); };
     addAndMakeVisible (inMeter); addAndMakeVisible (outMeter);
@@ -163,6 +165,35 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &flattenSlider, &flattenLabel, &liveLabel }) pitchPage.addAndMakeVisible (*c);
     addChildComponent (pitchPage);
 
+    // ---------------- Página Referência
+    refPanel = std::make_unique<ModulePanel> (s, "Referência"_u, id::matchOn);
+    refPanel->knob (id::matchAmount, "Intensidade");
+    refPage.addAndMakeVisible (*refPanel);
+    refPage.addAndMakeVisible (matchGraph);
+    for (auto* b : { &loadRefButton, &matchButton }) refPage.addAndMakeVisible (*b);
+    for (auto* l : { &refInfo, &ownInfo, &refHelp })
+    {
+        l->setFont (juce::FontOptions (12.5f));
+        l->setColour (juce::Label::textColourId, colours::text);
+        l->setJustificationType (juce::Justification::topLeft);
+        refPage.addAndMakeVisible (*l);
+    }
+    refHelp.setColour (juce::Label::textColourId, colours::dim);
+    refHelp.setText ("1. Carregue um áudio de voz ou violão com o som que você quer (WAV, AIFF, MP3, M4A).\n"
+                     "2. Clique em \"Igualar minha faixa\" e dê play num trecho com som: o Milion ouve 20 s.\n"
+                     "3. Ele ajusta o EQ de referência, a compressão, o ambiente, a largura e o 'S'.\n"
+                     "Use a Intensidade para dosar. \"Desfazer\" (no topo) volta tudo.\n\n"
+                     "A referência aproxima a sonoridade (brilho, corpo, compressão, espaço). "
+                     "O timbre e o jeito de cantar continuam sendo os seus."_u, juce::dontSendNotification);
+    loadRefButton.onClick = [this] { chooseReference(); };
+    matchButton.onClick = [this]
+    {
+        if (! proc.refProfile.valid) { analysisSummary = "Carregue uma referência primeiro."_u; return; }
+        proc.startOwnCapture();
+        analysisSummary = "Ouvindo a sua faixa: dê play num trecho com som (20 s)."_u;
+    };
+    addChildComponent (refPage);
+
     setResizable (true, true);
     setResizeLimits (1300, 760, 2400, 1500);
     setSize (1420, 820);
@@ -181,8 +212,10 @@ void MilionEditor::showPage (int pg)
     page = pg;
     mixPage.setVisible (pg == 0);
     pitchPage.setVisible (pg == 1);
+    refPage.setVisible (pg == 2);
     mixTab.setToggleState (pg == 0, juce::dontSendNotification);
     pitchTab.setToggleState (pg == 1, juce::dontSendNotification);
+    refTab.setToggleState (pg == 2, juce::dontSendNotification);
     if (pg == 1) pitchEditor.grabKeyboardFocus();
 }
 
@@ -220,8 +253,9 @@ void MilionEditor::resized()
     guitarButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (14);
     analyseButton.setBounds (head.removeFromLeft (124)); head.removeFromLeft (4);
     undoAnalysisButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (14);
-    mixTab.setBounds (head.removeFromLeft (70));
-    pitchTab.setBounds (head.removeFromLeft (90)); head.removeFromLeft (16);
+    mixTab.setBounds (head.removeFromLeft (62));
+    pitchTab.setBounds (head.removeFromLeft (86));
+    refTab.setBounds (head.removeFromLeft (96)); head.removeFromLeft (14);
     auto meters = head;
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
     outMeter.setBounds (meters.reduced (0, 2));
@@ -231,6 +265,19 @@ void MilionEditor::resized()
     auto body = r.reduced (8, 2);
     mixPage.setBounds (body);
     pitchPage.setBounds (body);
+    refPage.setBounds (body);
+    {
+        auto rb = refPage.getLocalBounds();
+        auto side = rb.removeFromLeft (360);
+        refPanel->setBounds (side.removeFromTop (140));
+        side.reduce (12, 6);
+        loadRefButton.setBounds (side.removeFromTop (32)); side.removeFromTop (6);
+        refInfo.setBounds (side.removeFromTop (78)); side.removeFromTop (8);
+        matchButton.setBounds (side.removeFromTop (32)); side.removeFromTop (6);
+        ownInfo.setBounds (side.removeFromTop (78)); side.removeFromTop (10);
+        refHelp.setBounds (side);
+        matchGraph.setBounds (rb.reduced (6));
+    }
 
     // Grade de 5 colunas x 3 linhas; o Reverb ocupa duas colunas na última linha.
     auto mb = mixPage.getLocalBounds();
@@ -278,6 +325,18 @@ void MilionEditor::timerCallback()
     voiceButton.setToggleState (src == 0, juce::dontSendNotification);
     guitarButton.setToggleState (src == 1, juce::dontSendNotification);
     presetButton.setButtonText (proc.currentPresetName + "   v");
+
+    // Referência
+    if (proc.isCapturingOwn())
+        matchButton.setButtonText ("Ouvindo " + juce::String (juce::roundToInt (proc.ownCaptureProgress() * 100)) + "%");
+    else
+        matchButton.setButtonText ("Igualar minha faixa");
+    if (proc.ownCaptureReady()) analysisSummary = proc.applyMatch();
+    matchButton.setEnabled (proc.refProfile.valid);
+    refInfo.setText (proc.refProfile.valid ? "Referência: "_u + proc.refName + "\n" + proc.refProfile.describe().replace ("  |  ", "\n")
+                                           : "Nenhuma referência carregada."_u, juce::dontSendNotification);
+    ownInfo.setText (proc.ownProfile.valid ? "Sua faixa:\n"_u + proc.ownProfile.describe().replace ("  |  ", "\n") : juce::String(),
+                     juce::dontSendNotification);
 
     // Assistente
     undoAnalysisButton.setEnabled (proc.canUndoAnalysis());
@@ -439,4 +498,22 @@ void MilionEditor::savePreset()
             safe->analysisSummary = "Preset salvo em " + userPresetFolder().getFullPathName();
         }
     }), true);
+}
+
+void MilionEditor::chooseReference()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Escolha o áudio de referência"_u, juce::File(), "*.wav;*.aif;*.aiff;*.mp3;*.m4a;*.flac;*.caf");
+    juce::Component::SafePointer<MilionEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [safe] (const juce::FileChooser& fc)
+                          {
+                              if (safe == nullptr) return;
+                              const auto f = fc.getResult();
+                              if (! f.existsAsFile()) return;
+                              juce::String err;
+                              if (safe->proc.loadReference (f, err))
+                                  safe->analysisSummary = "Referência carregada: "_u + f.getFileName() + ". Agora clique em \"Igualar minha faixa\".";
+                              else
+                                  safe->analysisSummary = err;
+                          });
 }

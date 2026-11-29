@@ -23,6 +23,7 @@
 |---|---|
 | 🎙️ **Feito para voz e violão** | Chave **Voz / Violão** no topo. Cada modo tem seus presets e sua análise automática. |
 | 🧠 **Botão Analisar** | Ouve 10 s da faixa e ajusta sozinho filtro de graves, ressonâncias (abafado, nasal, boom), de-esser, compressor, ruído e até o tom da afinação. Tem **Desfazer**. |
+| 🎚️ **Referência** | Carregue o áudio de uma voz ou violão com o som que você quer: o Milion compara com a sua faixa e cria um EQ de 27 faixas, além de ajustar compressão, ambiente, largura e "S" para chegar perto. |
 | 🎯 **Afinação automática e manual** | Tom e escala, velocidade, humanizar, tolerância, vibrato, formante. No modo manual você grava a melodia e arrasta as notas num piano-roll, com **prévia** que toca direto na saída do computador. |
 | 🔥 **Textura / rouquidão** | Saturação só na faixa da aspereza vocal: realça a voz rouca sem distorcer o resto. |
 | 🧹 **Limpeza inteligente** | Filtro de graves, anti-pop, anti-zumbido, redução de ruído espectral que aprende sozinha e gate adaptativo. |

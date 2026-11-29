@@ -6,6 +6,7 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 - [Fluxo recomendado](#fluxo-recomendado)
 - [Os blocos da aba Mix](#os-blocos-da-aba-mix)
 - [Aba Afinação](#aba-afinação)
+- [Aba Referência](#aba-referência)
 - [Presets](#presets)
 - [Dicas por microfone](#dicas-por-microfone)
 - [Perguntas frequentes](#perguntas-frequentes)
@@ -74,6 +75,17 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 4. **Prévia**: com a DAW parada, **clique na régua de tempo** para ouvir dali; **Espaço** pausa. A prévia toca direto na saída de som do computador (só a afinação, sem os outros efeitos).
 
 Atalhos: Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
+
+## Aba Referência
+
+Para deixar a sua faixa com a sonoridade de outra gravação (uma voz ou violão de que você gosta):
+
+1. Clique em **Carregar referência…** e escolha o arquivo (WAV, AIFF, MP3, M4A, FLAC). O Milion analisa até 3 minutos: equilíbrio tonal, dinâmica, ambiente, largura e sibilância.
+2. Clique em **Igualar minha faixa** e dê play num trecho com som. Ele ouve 20 s da sua faixa **já processada** pela cadeia.
+3. Ele cria o **EQ de referência** (27 faixas) e ajusta compressor, reverb, largura e de-esser. O gráfico mostra a referência (laranja), a sua faixa (verde tracejado) e o EQ aplicado.
+4. Use **Intensidade** para dosar e **Desfazer** (no topo) para voltar.
+
+Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com violão) e, de preferência, só a voz/violão isolados. A referência aproxima brilho, corpo, compressão e espaço; o timbre e o jeito de cantar continuam sendo os seus.
 
 ## Presets
 

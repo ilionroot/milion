@@ -131,6 +131,7 @@ namespace id
     MILION_ID (ampOn) MILION_ID (ampType) MILION_ID (ampDrive) MILION_ID (ampTone) MILION_ID (ampMid)
     MILION_ID (ampLevel) MILION_ID (ampMix) MILION_ID (ampCab)
     MILION_ID (chMode) MILION_ID (dlyMode)
+    MILION_ID (matchOn) MILION_ID (matchAmount)
     MILION_ID (chOn) MILION_ID (chRate) MILION_ID (chDepth) MILION_ID (chMix) MILION_ID (chWidth)
 
     MILION_ID (dblOn) MILION_ID (dblAmount) MILION_ID (dblWidth) MILION_ID (dblDetune) MILION_ID (dblDelay)

@@ -8,6 +8,7 @@
 #include "dsp/Assistant.h"
 #include "dsp/Amp.h"
 #include "dsp/Preview.h"
+#include "dsp/Match.h"
 
 class MilionProcessor : public juce::AudioProcessor
 {
@@ -68,8 +69,20 @@ public:
     juce::String currentPresetName { "Padrão"_u };
     void applyAnalysis (const milion::dsp::AnalysisResult& r);
     // Desfazer a análise: volta só os controles que ela mudou.
-    bool canUndoAnalysis() const { return ! analysisUndo.empty(); }
+    bool canUndoAnalysis() const { return ! analysisUndo.empty() || matchUndoPending; }
     void undoAnalysis();
+
+    // Referência: carregar um áudio, ouvir a própria faixa e igualar a sonoridade.
+    bool loadReference (const juce::File& f, juce::String& error);
+    void startOwnCapture();
+    float ownCaptureProgress() const { return matchCap.getNumSamples() > 0 ? (float) matchCapPos.load() / (float) matchCap.getNumSamples() : 0.f; }
+    bool isCapturingOwn() const { return matchCapArmed.load(); }
+    bool ownCaptureReady() const { return matchCapDone.load(); }
+    juce::String applyMatch();             // devolve um resumo do que foi ajustado
+    float matchGain (int band) const { return matchGains[(size_t) band].load(); }
+    float matchResponseDb (float hz) const { return matchEq.responseDb (hz); }
+    milion::dsp::SoundProfile refProfile, ownProfile;
+    juce::String refName;
     float pitchDetectedMidi() const { return pitch.detectedMidi.load(); }
     float pitchTargetMidi() const { return pitch.targetMidi.load(); }
     double getSampleRateSafe() const { return currentSr; }
@@ -83,6 +96,14 @@ private:
     std::unordered_map<std::string, std::atomic<float>*> params;
     std::vector<std::pair<juce::String, float>> analysisUndo; // id e valor normalizado anterior
     milion::dsp::PreviewPlayer preview { capture, notes };
+    milion::dsp::MatchEq matchEq;
+    std::array<std::atomic<float>, milion::dsp::kMatchBands> matchGains {};
+    std::array<float, milion::dsp::kMatchBands> matchGainsBefore {};
+    bool matchUndoPending = false;
+    juce::AudioBuffer<float> matchCap;
+    std::atomic<int> matchCapPos { 0 };
+    std::atomic<bool> matchCapArmed { false }, matchCapDone { false };
+    void setWithUndo (const char* pid, float value);
     int currentProgram = 0;
     double currentSr = 44100;
     int maxBlock = 512;

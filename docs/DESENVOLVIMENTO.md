@@ -42,10 +42,12 @@ Source/
     Effects.h             # textura (ADAA), doubler, modulação, delay, reverb FDN, EQs de perfil, anti-zumbido
     Amp.h                 # simulador de amp (oversampling 4x) e gabinete
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
+    Match.h               # Referência: retrato sonoro, curva de correspondência e EQ de 27 faixas
   ui/
     Widgets.h             # look & feel, botões giratórios, painéis, ⓘ
     Help.h                # textos de ajuda (blocos e controles)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
+    MatchGraph.h          # gráfico da aba Referência
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
 installer/                # distribution.xml e recursos do instalador
@@ -70,6 +72,7 @@ flowchart LR
 - **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
 - **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
 - **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
+- **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.
 - **Afinação**: `YinDetector` (detecção), `PitchCorrector` (decide o deslocamento: escala, tolerância, humanizar, vibrato ou notas manuais) e `PitchEngine` (PSOLA com marcas alinhadas aos pulsos glotais). Com intensidade 0 a saída é idêntica à entrada (teste nulo).
 - **Edição manual**: `PitchCapture` guarda altura e áudio durante a gravação; `NoteStore` (protegido por `SpinLock`, o áudio só usa `try-lock`) guarda as notas; `PreviewPlayer` toca a prévia por um `AudioDeviceManager` próprio, independente da DAW.
 
@@ -137,4 +140,4 @@ build/MilionRender_artefacts/Release/MilionRender entrada.wav saida.wav "Rouco P
 - **Prévia da afinação manual** toca só a afinação (sem o resto da cadeia).
 - **Detecção de tom** usa só a melodia; pode errar entre tons relativos.
 - **Windows/Linux**: o código é JUCE puro e deve compilar, mas ainda não foi testado nem está no CI.
-- Ideias: correspondência com áudio de referência ("match"), assinatura/notarização, modo de baixa latência, mais perfis de microfone, presets em JSON.
+- Ideias: assinatura/notarização, modo de baixa latência, mais perfis de microfone, presets em JSON.

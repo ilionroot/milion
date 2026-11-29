@@ -116,6 +116,14 @@ inline juce::String module (const juce::String& title)
           "• Mix geral: mistura a voz original (0%) com a processada (100%).\n"
           "• Estéreo: abre (mais de 100%) ou fecha (menos de 100%) a imagem entre esquerda e direita.\n"
           "• Limitador / Teto: impedem que o som passe do máximo e distorça (clipe)."_u },
+        { "Referência"_u,
+          "Iguala a sonoridade da sua faixa à de um áudio de referência (uma voz ou violão com o som que você quer).\n\n"
+          "1. Carregue o áudio de referência.\n"
+          "2. Clique em 'Igualar minha faixa' e dê play num trecho com som; o Milion ouve 20 s.\n"
+          "3. Ele cria um EQ de 27 faixas que leva o seu timbre para o da referência e ajusta compressão, ambiente, largura e 'S'.\n\n"
+          "• Intensidade: quanto do EQ de referência aplicar.\n"
+          "• O botão Desfazer (no topo) volta tudo o que a referência mudou.\n\n"
+          "Ele aproxima o brilho, o corpo, a compressão e o espaço. O timbre e o jeito de cantar continuam sendo os seus."_u },
         { "Afinação"_u,
           "Corrige notas fora do tom.\n\n"
           "• Automático: puxa cada nota para a nota mais próxima da escala escolhida, em tempo real.\n"
