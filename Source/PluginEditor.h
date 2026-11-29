@@ -6,6 +6,7 @@
 #include "ui/ModuleGraphs.h"
 #include "ui/EqGraph.h"
 #include "ui/HarmonyView.h"
+#include "ui/HarmonySections.h"
 #include "ui/OneKnobPage.h"
 #include "ui/Protection.h"
 
@@ -61,6 +62,7 @@ private:
     juce::TextButton lowLatencyButton { "Baixa latência"_u };
 public:
     milion::ui::ProtectionButton& getProtectionButton() { return protection; } // para os testes
+    milion::ui::HarmonySectionsView& getHarmonySections() { return harmSections; } // para os testes
 private:
     milion::ui::ProtectionButton protection;
 
@@ -93,6 +95,7 @@ private:
     std::unique_ptr<milion::ui::ModulePanel> harmPanel;
     std::array<std::unique_ptr<milion::ui::ModulePanel>, 3> voicePanels;
     milion::ui::HarmonyView harmView;
+    milion::ui::HarmonySectionsView harmSections;
     juce::Label harmLive, harmHelp;
 
     // Página Referência
