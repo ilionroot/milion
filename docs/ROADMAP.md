@@ -9,7 +9,7 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **Vozes extras automáticas (harmonias)** | Gera 2ª, 3ª e 4ª vozes a partir da voz principal: intervalos **diatônicos** no tom (3ª acima/abaixo, 5ª, oitava), cada voz com volume, pan, formante, leve atraso e desafinação próprios para soar como outra pessoa cantando. Modo **MIDI** opcional (as notas do teclado definem as vozes). | 🔴 | G |
+| **Vozes extras automáticas (harmonias)** | Gera 2ª, 3ª e 4ª vozes a partir da voz principal: intervalos **diatônicos** no tom (3ª acima/abaixo, 5ª, oitava), cada voz com volume, pan, formante, leve atraso e desafinação próprios para soar como outra pessoa cantando. Modo **MIDI** opcional (as notas do teclado definem as vozes). | ✅ feito | G |
 | **Tempo das notas** (Melodyne: posição e duração) | Arrastar a nota no tempo, esticar/encurtar, cortar e unir notas no piano-roll. Requer time-stretch por nota. | 🔴 | G |
 | **Ferramentas por nota** | Ajustar por nota: **deriva de afinação** (pitch drift), **vibrato** (mais/menos), **formante**, **volume** e **transição** entre notas. | 🔴 | M |
 | **Macros de correção** | "Corrigir centro" e "Corrigir deriva" em todas as notas de uma vez, com porcentagem. | 🟠 | P |
@@ -74,7 +74,7 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 ## Próximos passos sugeridos
 
-1. **Vozes extras automáticas** (harmonias): o pedido mais forte e o maior diferencial.
+1. ~~**Vozes extras automáticas** (harmonias)~~: feito (aba Harmonias).
 2. **Desfazer/Refazer no piano-roll** e **macros de correção**: rápidos e muito úteis.
 3. **Modo de baixa latência**: para gravar ouvindo o efeito.
 4. **Vocal rider + de-breath**: o "mixador automático" de voz.

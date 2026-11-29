@@ -234,6 +234,37 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.b (limOn, "Limitador", true);
     p.f (limCeiling, "Teto", -12.f, 0.f, -1.f, dB(), 0.1f);
 
+    // Harmonias (vozes extras geradas a partir da voz principal)
+    p.b (harmOn, "Harmonias", false);
+    p.c (harmMode, "Modo das harmonias", { "Escala (automático)"_u, "MIDI (teclado)" }, 0);
+    const Attr panFmt = Attr().withLabel ("pan")
+        .withStringFromValueFunction ([] (float v, int)
+        {
+            const int i = juce::roundToInt (v);
+            return i == 0 ? juce::String ("C") : (i < 0 ? "E " : "D ") + juce::String (std::abs (i));
+        })
+        .withValueFromStringFunction ([] (const juce::String& t)
+        {
+            const float v = std::abs (parseNumber (t));
+            return t.trimStart().startsWithIgnoreCase ("E") || t.contains ("-") ? -v : v;
+        });
+    struct VoiceDefault { const char* name; bool on; int interval; float level, pan, formant, humanize; };
+    const VoiceDefault defs[] = { { "2ª voz", true, 6, -6.f, -45.f, 0.6f, 40.f },     // 3ª acima, à esquerda
+                                  { "3ª voz", true, 8, -8.f, 45.f, -0.4f, 45.f },     // 5ª acima, à direita
+                                  { "4ª voz", false, 4, -9.f, 0.f, -1.0f, 50.f } };   // 3ª abaixo, no centro
+    for (size_t k = 0; k < 3; ++k)
+    {
+        const auto& ids = harmonyVoices()[k];
+        const auto& d = defs[k];
+        const juce::String n = juce::String::fromUTF8 (d.name);
+        p.b (ids.on, n + " - ligada", d.on);
+        p.c (ids.interval, n + " - intervalo", harmonyIntervals(), d.interval);
+        p.f (ids.level, n + " - volume", -30.f, 6.f, d.level, dB(), 0.1f);
+        p.f (ids.pan, n + " - pan", -100.f, 100.f, d.pan, panFmt, 1.f);
+        p.f (ids.formant, n + " - formante", -6.f, 6.f, d.formant, semis(), 0.1f);
+        p.f (ids.humanize, n + " - humanizar", 0.f, 100.f, d.humanize, pct(), 1.f);
+    }
+
     // Modo "um botão": macros que agem por cima de tudo. No zero, o som é o do preset.
     p.f (macroPresence, "Macro: Presença"_u, -100.f, 100.f, 0.f, signedPct(), 1.f);
     p.f (macroRasp, "Macro: Rouquidão"_u, 0.f, 100.f, 0.f, pct(), 1.f);
