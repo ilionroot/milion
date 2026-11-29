@@ -43,12 +43,15 @@ Source/
     Amp.h                 # simulador de amp (oversampling 4x) e gabinete
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
     Match.h               # Referência: retrato sonoro, curva de correspondência e EQ de 27 faixas
+    VisualEq.h            # EQ visual: bandas livres com transições suaves (arrastar sem estalos)
+    Spectrum.h            # analisador: ponto de escuta sem travas (áudio -> interface) e FFT em escala log
     Macros.h              # modo "um botão": como as 5 macros somam por cima dos parâmetros
   ui/
     Widgets.h             # look & feel, botões giratórios, painéis, ⓘ
     Help.h                # textos de ajuda (blocos e controles)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
+    EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
     OneKnobPage.h         # aba Simples (modo "um botão")
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
@@ -65,7 +68,7 @@ flowchart LR
   IN[Entrada + ganho] --> AL[Nível automático] --> HPF[Corte de graves] --> POP[Anti-pop] --> HUM[Anti-zumbido]
   HUM --> DN[Redução de ruído<br/>latência fixa] --> GATE[Gate] --> MIC[Perfil mic/violão]
   MIC --> PITCH[Afinação PSOLA + harmonias<br/>latência fixa] --> EQC[EQ corretivo] --> COMP[Compressor] --> DS[De-esser]
-  DS --> AMP[Amp] --> TONE[EQ de tom] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
+  DS --> AMP[Amp] --> TONE[EQ de tom] --> VEQ[EQ visual<br/>+ analisador] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
   DBL --> DLY[Delay] & RVB[Reverb]
   DLY --> OUT[Largura + saída + limitador + mix geral]
   RVB --> OUT
