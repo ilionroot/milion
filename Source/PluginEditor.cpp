@@ -50,6 +50,13 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     status.setColour (juce::Label::textColourId, colours::dim);
     status.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (status);
+    lowLatencyButton.setClickingTogglesState (true);
+    lowLatencyButton.setTooltip ("Para gravar ouvindo o efeito. A afinação usa uma janela menor (vozes a partir de ~100 Hz) "
+                                 "e a redução de ruído fica pausada. Sem afinação, a latência vai a zero. "
+                                 "Desligue de novo para mixar com a qualidade máxima."_u);
+    lowLatencyButton.setToggleState (proc.isLowLatency(), juce::dontSendNotification);
+    lowLatencyButton.onClick = [this] { proc.setLowLatency (lowLatencyButton.getToggleState()); };
+    addAndMakeVisible (lowLatencyButton);
 
     // ---------------- Página Mix
     auto panel = [&] (const juce::String& title, const juce::String& power = {}) -> ModulePanel&
@@ -370,7 +377,11 @@ void MilionEditor::resized()
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
     outMeter.setBounds (meters.reduced (0, 2));
 
-    status.setBounds (r.removeFromBottom (26).reduced (14, 2));
+    {
+        auto bar = r.removeFromBottom (26).reduced (14, 2);
+        lowLatencyButton.setBounds (bar.removeFromRight (130).reduced (0, 1));
+        status.setBounds (bar.withTrimmedRight (8));
+    }
 
     auto body = r.reduced (8, 2);
     mixPage.setBounds (body);
@@ -537,12 +548,16 @@ void MilionEditor::timerCallback()
         c->setEnabled (hasNotes);
     recordButton.setToggleState (pitchEditor.isRecording(), juce::dontSendNotification);
 
-    const double latMs = 1000.0 * proc.getLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
+    const bool low = proc.isLowLatency();
+    lowLatencyButton.setToggleState (low, juce::dontSendNotification);
+    const double latMs = 1000.0 * proc.currentLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
     juce::String st = analysisSummary.isNotEmpty() ? analysisSummary
                                                   : juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u);
     st << "     |     Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB"
        << "   Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB"
        << "   Latência "_u << juce::roundToInt (latMs) << " ms";
+    if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
+        st << " (redução de ruído pausada)"_u;
     if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
         st << "   Rider " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB";
     status.setText (st, juce::dontSendNotification);
