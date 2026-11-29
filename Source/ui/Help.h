@@ -221,7 +221,7 @@ inline juce::String param (const juce::String& pid)
         { "inGain", "Volume que entra no plugin."_u },
         { "autoLevel", "Ajusta sozinho o volume médio da voz para o Alvo."_u },
         { "autoLevelTarget", "Volume médio desejado para o nível automático."_u },
-        { "micProfile", "Seu microfone: corrige os defeitos típicos dele."_u },
+        { "micProfile", "Seu microfone: corrige os defeitos típicos dele. Em \"Novo microfone...\" você cria o seu e desenha a curva no gráfico."_u },
         { "micAmount", "Quanto da correção do microfone usar."_u },
         { "gtrString", "Violão de cordas de aço ou de nylon (modo Violão)."_u },
         { "gtrPickup", "Violão gravado com microfone ou plugado no cabo (modo Violão)."_u },

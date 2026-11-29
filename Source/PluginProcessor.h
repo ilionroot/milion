@@ -14,12 +14,13 @@
 #include "dsp/Harmony.h"
 #include "dsp/Macros.h"
 #include "dsp/Rider.h"
+#include "MicLibrary.h"
 
-class MilionProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
+class MilionProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::ValueTree::Listener
 {
 public:
     MilionProcessor();
-    ~MilionProcessor() override { cancelPendingUpdate(); }
+    ~MilionProcessor() override { apvts.state.removeListener (this); cancelPendingUpdate(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -119,6 +120,17 @@ public:
     int currentLatencySamples() const { return activeLatency.load(); }
     double getSampleRateSafe() const { return currentSr; }
 
+    // Meu microfone: curva própria do usuário (opção "Meu microfone" do parâmetro micProfile).
+    // Fica dentro do estado do plugin, então vai junto com o projeto, os presets e cada modo.
+    milion::CustomMic getCustomMic() const;
+    void setCustomMic (const milion::CustomMic& m);  // só muda a curva guardada
+    void useCustomMic (const milion::CustomMic& m);  // guarda a curva e escolhe "Meu microfone"
+    bool isCustomMicSelected() const { return choice (milion::id::micProfile) == milion::kCustomMicIndex; }
+    bool hasCustomMic() const { return apvts.state.getChildWithName (milion::CustomMic::kType).isValid(); }
+    // Curva do microfone escolhido (pronto ou próprio), para os gráficos.
+    milion::CustomMic activeMicCurve() const;
+    float micNoiseHintDb() const;
+
     // EQ visual: o analisador só trabalha enquanto a aba EQ está aberta (a interface liga analyzerWanted).
     std::atomic<bool> analyzerWanted { false };
     milion::dsp::SpectrumTap tapBeforeEq, tapAfterEq;
@@ -130,6 +142,19 @@ private:
     int choice (const char* pid) const { return (int) std::lround (p (pid)); }
     void updateModules();
     void handleAsyncUpdate() override { setLatencySamples (activeLatency.load()); }
+    // Copia a curva do "Meu microfone" do estado para os valores lidos pelo áudio.
+    void syncCustomMic();
+    void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override { if (isCustomMicTree (t)) syncCustomMic(); }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& c) override { if (isCustomMicTree (c)) syncCustomMic(); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree& c, int) override { if (isCustomMicTree (c)) syncCustomMic(); }
+    void valueTreeRedirected (juce::ValueTree&) override { syncCustomMic(); }
+    static bool isCustomMicTree (const juce::ValueTree& t)
+    {
+        return t.hasType (milion::CustomMic::kType) || t.getParent().hasType (milion::CustomMic::kType);
+    }
+    // Bandas do "Meu microfone" para o áudio: tipo, frequência, ganho e Q de cada uma.
+    struct CustomBandsAtomic { std::atomic<int> type { 1 }; std::atomic<float> freq { 1000.f }, gainDb { 0.f }, q { 1.f }; };
+    std::array<CustomBandsAtomic, 5> customBands;
     bool engineFeedsOutput() const { return on (milion::id::pitchOn) || (on (milion::id::harmOn) && choice (milion::id::source) != 1); }
     const milion::dsp::PitchEngine& activePitch() const { return lastLowLatency ? pitchLow : pitch; }
 
