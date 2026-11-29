@@ -25,8 +25,8 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| ✅ **Vocal rider** (nivelador por sílaba) | Feito: bloco "Rider e respiração". Sobe e desce o volume antes do compressor, como um engenheiro no fader. | 🔴 | M |
-| ✅ **De-breath** | Feito: bloco "Rider e respiração". Detecta respirações e abaixa (ou realça) automaticamente. | 🔴 | M |
+| ✅ **Vocal rider** (nivelador por sílaba) | Feito: bloco "Nivelador e respiração". Sobe e desce o volume antes do compressor, como um engenheiro no fader. | 🔴 | M |
+| ✅ **De-breath** | Feito: bloco "Nivelador e respiração". Detecta respirações e abaixa (ou realça) automaticamente. | 🔴 | M |
 | **EQ dinâmico** | Bandas que só agem quando a frequência "salta" (ex.: estridência só nas notas altas). | 🟠 | M |
 | **Compressor multibanda** | 3–4 bandas com compressão independente. | 🟠 | M |
 | **Filtro no sidechain do compressor** (como no VOXA) | Compressor ignora graves ao detectar, para não "bombar" com o "p" e o grave. | 🟠 | P |

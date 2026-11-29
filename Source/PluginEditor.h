@@ -25,6 +25,7 @@ private:
     void setSource (int s);
     void showPage (int page);
     void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
+    void updateDependentControls(); // apaga controles sem efeito no momento
 public:
     // Abre a edição manual (gráfico) de um módulo da página Mix. Público para os testes.
     enum class Manual { Input, Cleanup, Compressor, Gate, DeEsser, Delay, Reverb, Modulation, Amp, Texture, PunchDoubler, Output, Rider };

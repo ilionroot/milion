@@ -79,7 +79,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.b (autoLevel, "Nível automático"_u, true);
     p.f (autoLevelTarget, "Alvo do nível"_u, -30.f, -10.f, -18.f, dB(), 0.5f);
     p.f (outGain, "Ganho de saída"_u, -24.f, 24.f, 0.f, dB(), 0.1f);
-    p.f (mix, "Mix geral", 0.f, 100.f, 100.f, pct(), 1.f);
+    p.f (mix, "Processado", 0.f, 100.f, 100.f, pct(), 1.f);
 
     // Microfone / violão
     juce::StringArray mics;
@@ -158,14 +158,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (presFreq, "Presença - freq"_u, freqRange (1000.f, 6000.f), 3000.f, hz());
     p.f (presGain, "Presença"_u, -12.f, 12.f, 2.f, dB(), 0.1f);
     p.f (presQ, "Presença - Q"_u, skewed (0.3f, 3.f, 1.f), 1.0f, qf());
-    p.f (airFreq, "Ar - freq", freqRange (6000.f, 18000.f), 10000.f, hz());
-    p.f (airGain, "Ar", -12.f, 12.f, 2.f, dB(), 0.1f);
+    p.f (airFreq, "Brilho - freq", freqRange (6000.f, 18000.f), 10000.f, hz());
+    p.f (airGain, "Brilho", -12.f, 12.f, 2.f, dB(), 0.1f);
 
     // Textura / rouquidão
     p.b (gritOn, "Textura", false);
     p.f (gritDrive, "Rouquidão"_u, 0.f, 100.f, 35.f, pct(), 1.f);
     p.f (gritFreq, "Textura - freq", freqRange (800.f, 6000.f), 2500.f, hz());
-    p.f (gritWidth, "Textura - largura", skewed (0.3f, 3.f, 1.f), 1.f, qf());
+    p.f (gritWidth, "Textura - Q", skewed (0.3f, 3.f, 1.f), 1.f, qf());
     p.f (gritCharacter, "Caráter"_u, 0.f, 100.f, 40.f, pct(), 1.f);
     p.f (gritDynamic, "Dinâmica"_u, 0.f, 100.f, 50.f, pct(), 1.f);
     p.f (gritBlend, "Textura - mistura", 0.f, 100.f, 30.f, pct(), 1.f);
@@ -179,7 +179,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.b (ampOn, "Amp", false);
     p.c (ampType, "Tipo de amp", { "Limpo", "Crunch", "Overdrive", "Distorção"_u, "Fuzz" }, 1);
     p.f (ampDrive, "Drive", 0.f, 100.f, 50.f, pct(), 1.f);
-    p.f (ampTone, "Tom do amp", 0.f, 100.f, 50.f, pct(), 1.f);
+    p.f (ampTone, "Amp - agudos", 0.f, 100.f, 50.f, pct(), 1.f);
     p.f (ampMid, "Médios do amp"_u, -12.f, 12.f, 0.f, dB(), 0.1f);
     p.f (ampLevel, "Volume do amp", -24.f, 12.f, 0.f, dB(), 0.1f);
     p.f (ampMix, "Mistura do amp", 0.f, 100.f, 100.f, pct(), 1.f);
@@ -196,7 +196,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     // Doubler
     p.b (dblOn, "Doubler", false);
     p.f (dblAmount, "Doubler - mistura", 0.f, 100.f, 25.f, pct(), 1.f);
-    p.f (dblWidth, "Doubler - abertura", 0.f, 100.f, 80.f, pct(), 1.f);
+    p.f (dblWidth, "Doubler - estéreo"_u, 0.f, 100.f, 80.f, pct(), 1.f);
     p.f (dblDetune, "Doubler - desafinação"_u, 0.f, 30.f, 8.f, cents(), 0.1f);
     p.f (dblDelay, "Doubler - atraso", 5.f, 40.f, 18.f, ms(), 0.1f);
 

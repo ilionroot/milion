@@ -12,38 +12,38 @@ inline juce::String module (const juce::String& title)
           "Prepara o som antes de tudo.\n\n"
           "• Ganho: volume que entra no plugin.\n"
           "• Nível auto: ajusta sozinho o volume médio para o Alvo. Assim os presets soam iguais com gravação alta ou baixa.\n"
-          "• Microfone: escolha o seu (BM-800, lapela, celular) para corrigir os defeitos típicos dele. Corr. mic = quanto dessa correção usar.\n"
-          "• Cordas / Captação / Corr. violão: só no modo Violão. Compensam aço ou nylon e violão microfonado ou plugado (no cabo)."_u },
+          "• Microfone: escolha o seu (BM-800, lapela, celular) para corrigir os defeitos típicos dele. Correção mic = quanto dessa correção usar.\n"
+          "• Cordas / Captação / Correção violão: só no modo Violão. Compensam aço ou nylon e violão microfonado ou plugado (no cabo)."_u },
         { "Entrada e captação"_u,
           "Prepara o som do violão antes de tudo.\n\n"
           "• Ganho: volume que entra no plugin.\n"
           "• Nível auto: ajusta sozinho o volume médio para o Alvo.\n"
           "• Microfone: se o violão foi gravado com microfone, escolha o seu para corrigir os defeitos dele.\n"
           "• Cordas: aço ou nylon. Captação: microfonado ou plugado (no cabo, captador piezo).\n"
-          "• Corr. violão: quanto da correção do tipo de violão usar. Ela tira o 'boom' do corpo e, no plugado, o som fanhoso do piezo."_u },
+          "• Correção violão: quanto da correção do tipo de violão usar. Ela tira o 'boom' do corpo e, no plugado, o som fanhoso do piezo."_u },
         { "Ruído de cordas"_u,
           "No violão, este bloco abaixa o chiado agudo dos dedos deslizando nas cordas (o 'squeak' das trocas de acorde) e o excesso de brilho da palheta.\n\n"
           "• Frequência: onde está o chiado (normalmente 2,5–5 kHz no aço).\n"
           "• Limiar: sensibilidade.\n"
-          "• Redução: quanto no máximo ele abaixa.\n"
+          "• Redução máx.: quanto no máximo ele abaixa.\n"
           "• Ouvir 's': toca só o que ele está pegando, para você achar a frequência certa."_u },
-        { "Textura / saturação"_u,
+        { "Saturação"_u,
           "Satura (esquenta) só uma faixa do som, dando mais 'pegada' e harmônicos ao violão sem distorcer tudo. Para distorção de guitarra, use o bloco Amp.\n\n"
-          "• Rouquidão: intensidade.\n"
+          "• Intensidade: quanto satura.\n"
           "• Mistura: quanto do efeito entra.\n"
-          "• Faixa Hz / Largura: onde ele age.\n"
+          "• Frequência / Q: onde ele age (Q alto = faixa estreita).\n"
           "• Caráter: mais redondo ou mais áspero.\n"
           "• Dinâmica: mais saturação quando você toca forte."_u },
         { "Limpeza"_u,
           "Tira sons que não são a voz.\n\n"
-          "• Corte de graves: remove ronco, vento e batidas no pedestal, que ficam abaixo da voz e só embolam. 24 dB/oit corta mais firme que 12.\n"
+          "• Corta graves: remove ronco, vento e batidas no pedestal, que ficam abaixo da voz e só embolam. 24 dB/oit corta mais firme que 12.\n"
           "• Anti-pop: o 'p' e o 'b' sopram o microfone e geram um estouro grave. Ele percebe e abaixa só esse estouro.\n"
           "• Anti-zumbido: tira o 'hummm' da rede elétrica (60 Hz no Brasil)."_u },
-        { "Ruído e chiado"_u,
-          "• Redução de ruído: aprende o chiado de fundo (ventilador, ar-condicionado, chiado do microfone) nos momentos em que você não canta, e tira só isso.\n"
-          "   Redução = quanto tirar (exagerar deixa a voz 'metálica'). Sensib. = quão agressivo. Chiado = foca nos agudos, no 'ssshhh' de fundo.\n\n"
+        { "Ruído e gate"_u,
+          "• Redutor de ruído: aprende o chiado de fundo (ventilador, ar-condicionado, chiado do microfone) nos momentos em que você não canta, e tira só isso.\n"
+          "   Ruído = quanto tirar (exagerar deixa a voz 'metálica'). Sensibilidade = quão agressivo. Chiado = foca nos agudos, no 'ssshhh' de fundo.\n\n"
           "• Gate: abaixa o som quando você não está cantando, para o ruído não aparecer nas pausas.\n"
-          "   Gate adaptativo = descobre sozinho o nível do ruído. Limiar = abaixo de que volume fecha. Atenua = quanto abaixa."_u },
+          "   Gate adaptativo = descobre sozinho o nível do ruído. Gate limiar = abaixo de que volume fecha. Gate atenuação = quanto abaixa."_u },
         { "EQ corretivo"_u,
           "EQ (equalizador) sobe ou desce faixas de frequência, do grave ao agudo. Aqui ele TIRA problemas:\n\n"
           "• Abafado (~200–400 Hz): som de 'caixa', embolado. Sua voz tem bastante energia aqui.\n"
@@ -53,16 +53,16 @@ inline juce::String module (const juce::String& title)
           "Liga ou desliga as 6 bandas livres da aba EQ.\n\n"
           "• Arraste os pontos no gráfico: para os lados muda a frequência, para cima e para baixo o ganho (Shift = só frequência).\n"
           "• Roda do mouse = Q (largura). Duplo clique = zera o ganho. Botão direito = tipo e liga/desliga.\n"
-          "• Os pontos quadrados são os EQs dos blocos da aba Mix (corte de graves, Abafado, Nasal, Calor, Presença, Ar).\n"
+          "• Os pontos quadrados são os EQs dos blocos da aba Mix (corta graves, Abafado, Nasal, Calor, Presença, Brilho).\n"
           "• Analisador: mostra o espectro antes e depois do EQ visual, ao vivo."_u },
         { "Compressor"_u,
           "Diminui a diferença entre as partes fortes e fracas. A voz fica mais constante, presente e 'na cara'.\n\n"
           "• Limiar: a partir de que volume ele começa a agir.\n"
           "• Razão: quão forte. 4:1 = a cada 4 dB acima do limiar, só 1 dB passa.\n"
           "• Ataque: quão rápido segura. Rápido demais tira a vida das sílabas.\n"
-          "• Relax.: quão rápido solta.\n"
+          "• Relaxamento: quão rápido solta. Relaxamento auto = solta devagar depois de reduções longas e rápido depois de picos.\n"
           "• Joelho: transição mais suave no começo da compressão.\n"
-          "• Ganho / Compens. auto: devolve o volume que a compressão tirou.\n"
+          "• Ganho auto: devolve sozinho o volume que a compressão tirou. Ganho: soma por cima disso.\n"
           "• Estilos:\n"
           "   Limpo: transparente, não muda a cor.\n"
           "   Óptico: suave e musical, ótimo para voz.\n"
@@ -71,18 +71,18 @@ inline juce::String module (const juce::String& title)
           "   Bus / Glue: compressão leve que 'cola' e encorpa sem aparecer.\n"
           "   Limitador: segura tudo num teto, não deixa passar nenhum pico.\n"
           "• GR (no topo): quanto ele está abaixando agora."_u },
-        { "Rider e respiração"_u,
+        { "Nivelador e respiração"_u,
           "Dois ajudantes que trabalham antes do compressor, como um engenheiro com a mão no fader.\n\n"
-          "• Vocal rider: sobe as sílabas e palavras que saíram fracas e desce as que saíram fortes, em volta do nível médio do seu canto. "
+          "• Nivelador (vocal rider): sobe as sílabas e palavras que saíram fracas e desce as que saíram fortes, em volta do nível médio do seu canto. "
           "O compressor passa a trabalhar menos e a voz fica constante sem perder a naturalidade. Ele não mexe nas pausas nem nas respirações.\n"
           "   Intensidade = quanto da diferença ele corrige. Alcance = o máximo que ele sobe ou desce. "
           "Velocidade = quão rápido reage (rápido segue cada sílaba; lento segue frases inteiras).\n\n"
-          "• De-breath: percebe as respirações entre as frases (som de sopro, bem mais baixo que o canto) e abaixa só elas.\n"
-          "   Resp. sens. = quão fácil ele considera um som como respiração. Resp. dB = volume da respiração: negativo abaixa, positivo realça (bom em baladas intimistas).\n"
+          "• Abaixar respiração (de-breath): percebe as respirações entre as frases (som de sopro, bem mais baixo que o canto) e abaixa só elas.\n"
+          "   Sensibilidade = quão fácil ele considera um som como respiração. Respiração dB = volume da respiração: negativo abaixa, positivo realça (bom em baladas intimistas).\n"
           "   Ouvir respiração = toca só o que ele está pegando, para você acertar a sensibilidade.\n"
           "• RESP (no topo): quanto ele está abaixando agora."_u },
-        { "Nivelador (rider)",
-          "No violão, o rider sobe as partes tocadas mais fraco e desce as mais fortes, em volta do nível médio, antes do compressor. "
+        { "Nivelador",
+          "No violão, o nivelador (rider) sobe as partes tocadas mais fraco e desce as mais fortes, em volta do nível médio, antes do compressor. "
           "Bom para dedilhados irregulares e para o violão não sumir no arranjo.\n\n"
           "• Intensidade: quanto da diferença ele corrige.\n"
           "• Alcance: o máximo que ele sobe ou desce.\n"
@@ -92,26 +92,26 @@ inline juce::String module (const juce::String& title)
           "O de-esser abaixa só esses momentos, sem deixar a voz abafada.\n"
           "• Frequência: onde está o seu 'S' (normalmente 5–8 kHz).\n"
           "• Limiar: sensibilidade.\n"
-          "• Redução: quanto no máximo ele abaixa.\n"
+          "• Redução máx.: quanto no máximo ele abaixa.\n"
           "• Ouvir 's': toca só o que ele está pegando, para você achar a frequência certa."_u },
-        { "Tom"_u,
+        { "Timbre"_u,
           "EQ de 'cor', para deixar a voz bonita:\n\n"
           "• Calor (~150–250 Hz): corpo, grave gostoso.\n"
           "• Presença (~2–5 kHz): deixa a voz à frente e fácil de entender. Ótimo para realçar a voz rouca.\n"
-          "• Ar (~10 kHz ou mais): brilho e sopro nos agudos.\n\n"
-          "Os botões de Hz escolhem a região. Pres. Q é a largura da presença."_u },
-        { "Textura / rouquidão"_u,
+          "• Brilho (~10 kHz ou mais): ar e sopro nos agudos.\n\n"
+          "Os botões de Hz escolhem a região. Presença Q é a largura da presença."_u },
+        { "Rouquidão"_u,
           "Satura (esquenta, distorce de leve) só a faixa onde mora a rouquidão. Isso realça o 'rasgado' da sua voz sem distorcer o resto.\n\n"
-          "• Rouquidão: intensidade.\n"
+          "• Intensidade: quanto satura.\n"
           "• Mistura: quanto do efeito entra.\n"
-          "• Faixa Hz / Largura: onde ele age.\n"
+          "• Frequência / Q: onde ele age (Q alto = faixa estreita).\n"
           "• Caráter: mais redondo ou mais áspero.\n"
           "• Dinâmica: mais rouquidão quando você canta forte, como numa voz real."_u },
-        { "Amp / guitarra"_u,
+        { "Amp"_u,
           "Simula um amplificador de guitarra e a caixa do alto-falante, para o violão ganhar som de guitarra elétrica.\n\n"
           "• Tipo: Limpo (sem distorção), Crunch (leve rasgado, blues), Overdrive (rock clássico), Distorção (rock pesado), Fuzz (anos 70, bem sujo).\n"
           "• Drive: quanto o amp satura.\n"
-          "• Tom: mais escuro ou mais brilhante.\n"
+          "• Agudos: mais escuro ou mais brilhante.\n"
           "• Médios: realça ou tira o 'miolo' do som (médios altos = guitarra mais à frente).\n"
           "• Volume: o nível já é ajustado sozinho; aqui você acerta por cima.\n"
           "• Mistura: 100% = só o amp; menos = mistura com o violão limpo.\n"
@@ -124,14 +124,14 @@ inline juce::String module (const juce::String& title)
           "• Phaser: 'redemoinho' suave, clássico em guitarra funk e psicodélica.\n"
           "• Vibrato: a afinação inteira balança, como alavanca de guitarra ou fita velha.\n\n"
           "• Velocidade: quão rápido ondula.\n"
-          "• Profund.: quão forte é a ondulação.\n"
+          "• Profundidade: quão forte é a ondulação.\n"
           "• Mistura: quanto do efeito entra.\n"
-          "• Abertura: quanto o efeito se espalha para esquerda e direita."_u },
-        { "Punch e doubler"_u,
+          "• Estéreo: quanto o efeito se espalha para esquerda e direita."_u },
+        { "Punch e dobra"_u,
           "• Punch (compressão paralela): uma cópia da voz é comprimida com força e misturada por baixo da original. A voz fica mais firme e cheia sem perder a naturalidade.\n"
           "   Pressão = quanto a cópia é 'esmagada'. Punch = quanto dela entra.\n\n"
-          "• Doubler (dobra): imita você ter gravado a mesma voz duas vezes. Cria cópias levemente atrasadas e desafinadas, abertas para os lados, e a voz fica mais larga. Bom em refrões.\n"
-          "   Dobra = volume das cópias. Abertura = quanto vão para os lados. Desafinar = diferença de afinação. Atraso = distância entre elas."_u },
+          "• Dobra (doubler): imita você ter gravado a mesma voz duas vezes. Cria cópias levemente atrasadas e desafinadas, abertas para os lados, e a voz fica mais larga. Bom em refrões.\n"
+          "   Dobra = volume das cópias. Estéreo = quanto vão para os lados. Desafinar = diferença de afinação. Atraso = distância entre elas."_u },
         { "Delay"_u,
           "Eco: repetições da sua voz.\n\n"
           "• Tipo: Digital (limpo e fiel), Fita (oscila e satura, as repetições vão 'envelhecendo'), Analógico (repetições escuras e quentes), Reverso (cada repetição toca de trás para frente; lindo em finais de frase).\n"
@@ -140,7 +140,7 @@ inline juce::String module (const juce::String& title)
           "• Mistura: volume do eco.\n"
           "• Ducking: abaixa o eco enquanto você canta e solta nas pausas, para não embolar.\n"
           "• Ping-pong: alterna as repetições entre esquerda e direita.\n"
-          "• Corta grave / agudo: deixa o eco mais fino e discreto."_u },
+          "• Corta graves / agudos: deixa o eco mais fino e discreto."_u },
         { "Reverb"_u,
           "Simula o som de um ambiente: sala, salão, placa metálica.\n\n"
           "• Tipo: Plate (brilhante, clássico em voz), Sala, Hall (grande), Câmara (vintage), Ambiente (bem curto), "
@@ -150,12 +150,12 @@ inline juce::String module (const juce::String& title)
           "• Decaimento: quanto tempo o som demora para sumir.\n"
           "• Pré-atraso: um intervalo antes do reverb entrar, que mantém a voz clara.\n"
           "• Tamanho: tamanho do espaço.\n"
-          "• Corta agudo / grave: reverb mais escuro e limpo.\n"
+          "• Corta agudos / graves: reverb mais escuro e limpo.\n"
           "• Modulação: movimento suave na cauda.\n"
           "• Ducking: abaixa o reverb enquanto você canta."_u },
         { "Saída"_u,
           "• Saída: volume final do plugin.\n"
-          "• Mix geral: mistura a voz original (0%) com a processada (100%).\n"
+          "• Processado: mistura a voz original (0%) com a processada (100%).\n"
           "• Estéreo: abre (mais de 100%) ou fecha (menos de 100%) a imagem entre esquerda e direita.\n"
           "• Limitador / Teto: impedem que o som passe do máximo e distorça (clipe)."_u },
         { "Referência"_u,
