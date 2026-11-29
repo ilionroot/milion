@@ -144,6 +144,9 @@ namespace id
 
     MILION_ID (width) MILION_ID (limOn) MILION_ID (limCeiling)
     MILION_ID (veqOn)
+
+    // Modo "um botão" (macros por cima da cadeia; 0 = sem efeito)
+    MILION_ID (macroPresence) MILION_ID (macroRasp) MILION_ID (macroSpace) MILION_ID (macroBright) MILION_ID (macroControl)
 #undef MILION_ID
 }
 

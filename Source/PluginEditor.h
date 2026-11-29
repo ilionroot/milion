@@ -4,6 +4,7 @@
 #include "ui/PitchEditor.h"
 #include "ui/MatchGraph.h"
 #include "ui/EqGraph.h"
+#include "ui/OneKnobPage.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -31,9 +32,12 @@ private:
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
     juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
-    juce::TextButton mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, refTab { "Referência"_u };
+    juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, refTab { "Referência"_u };
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
+
+    // Página Simples (modo "um botão")
+    milion::ui::OneKnobPage simplePage;
 
     // Página Mix
     juce::Component mixPage;
