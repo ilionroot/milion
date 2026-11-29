@@ -159,6 +159,24 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     snapButton.onClick = [this] { pitchEditor.snapToScale(); };
     resetButton.onClick = [this] { pitchEditor.resetTargets(); };
     clearButton.onClick = [this] { pitchEditor.clearAll(); };
+
+    // Desfazer/Refazer das edições de notas e macro "Corrigir centro".
+    for (auto* b : { &undoEditButton, &redoEditButton, &centerButton }) pitchPage.addAndMakeVisible (*b);
+    undoEditButton.setTooltip ("Desfaz a última edição das notas (Cmd+Z)."_u);
+    redoEditButton.setTooltip ("Refaz a edição desfeita (Cmd+Shift+Z)."_u);
+    undoEditButton.onClick = [this] { pitchEditor.undo(); };
+    redoEditButton.onClick = [this] { pitchEditor.redo(); };
+    pitchEditor.onHistoryChanged = [this] { updateEditHistoryButtons(); };
+    updateEditHistoryButtons();
+    centerSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    centerSlider.setRange (0, 100, 1);
+    centerSlider.setTextValueSuffix (" %");
+    centerSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 18);
+    centerSlider.setValue (100, juce::dontSendNotification);
+    centerSlider.setTooltip ("Quanto aproximar o centro das notas da nota da escala: 100% = no centro, 50% = metade do caminho."_u);
+    pitchPage.addAndMakeVisible (centerSlider);
+    centerButton.setTooltip ("Aproxima o centro de cada nota (selecionadas ou todas) da nota da escala mais próxima, na porcentagem ao lado."_u);
+    centerButton.onClick = [this] { pitchEditor.correctCenter ((float) centerSlider.getValue() / 100.f); };
     flattenSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     flattenSlider.setRange (0, 100, 1);
     flattenSlider.setTextValueSuffix (" %");
@@ -452,13 +470,32 @@ void MilionEditor::resized()
     auto row = m.removeFromTop (28);
     snapButton.setBounds (row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (4));
     resetButton.setBounds (row.withTrimmedLeft (4)); m.removeFromTop (8);
-    clearButton.setBounds (m.removeFromTop (24)); m.removeFromTop (14);
+    {
+        auto r3 = m.removeFromTop (24);
+        const int w3 = r3.getWidth() / 3;
+        undoEditButton.setBounds (r3.removeFromLeft (w3).withTrimmedRight (4));
+        redoEditButton.setBounds (r3.removeFromLeft (w3).withTrimmedLeft (2).withTrimmedRight (2));
+        clearButton.setBounds (r3.withTrimmedLeft (4));
+    }
+    m.removeFromTop (8);
+    {
+        auto rc = m.removeFromTop (26);
+        centerButton.setBounds (rc.removeFromLeft (rc.getWidth() / 2).withTrimmedRight (4));
+        centerSlider.setBounds (rc.withTrimmedLeft (4));
+    }
+    m.removeFromTop (14);
     flattenLabel.setBounds (m.removeFromTop (18));
     flattenSlider.setBounds (m.removeFromTop (26));
     auto hints = m.removeFromTop (16).withTrimmedRight (60);
     flattenHintL.setBounds (hints.removeFromLeft (hints.getWidth() / 2));
     flattenHintR.setBounds (hints);
     pitchEditor.setBounds (pb.reduced (4));
+}
+
+void MilionEditor::updateEditHistoryButtons()
+{
+    undoEditButton.setEnabled (pitchEditor.canUndo());
+    redoEditButton.setEnabled (pitchEditor.canRedo());
 }
 
 void MilionEditor::timerCallback()

@@ -29,10 +29,26 @@ public:
     float selectionFlatten() const;
     int numSelected() const { return (int) selected.size(); }
 
+    // Desfazer/Refazer das edições de notas (Cmd+Z / Cmd+Shift+Z ou botões).
+    bool undo();
+    bool redo();
+    bool canUndo() const { return history.canUndo(); }
+    bool canRedo() const { return history.canRedo(); }
+
+    // Macro "Corrigir centro": aproxima o centro das notas (selecionadas ou todas) da nota
+    // da escala mais próxima, na porcentagem pedida (0 = como cantou, 1 = no centro).
+    void correctCenter (float amount);
+
+    std::function<void()> onHistoryChanged;
+
     std::function<void()> onSelectionChanged;
 
     // Divide a gravação em notas (estática para poder testar fora da interface).
     static std::vector<dsp::PitchNote> segment (const std::vector<dsp::CaptureFrame>& frames);
+
+    // Lógica da macro (estática para os testes). `selection` vazia = todas as notas.
+    static void applyCenterCorrection (std::vector<dsp::PitchNote>& notes, const std::vector<int>& selection,
+                                       float amount, int key, int scaleMask);
 
 private:
     void timerCallback() override;
@@ -46,6 +62,10 @@ private:
     std::vector<dsp::PitchNote> notesCopy() const;
     int keyIndex() const;
     int scaleMask() const;
+    void pushUndo (int tag = 0);  // guarda o estado atual das notas antes de uma edição
+    void historyChanged();
+
+    enum UndoTag { tagNone = 0, tagFlatten, tagCenter };
 
     MilionProcessor& proc;
     std::vector<dsp::CaptureFrame> trace;      // melodia captada, ordenada no tempo
@@ -61,6 +81,9 @@ private:
     bool dragging = false;
     float dragStartMidi = 0;
     std::vector<float> dragOrigTargets;
+    std::vector<dsp::PitchNote> dragBefore; // estado antes do arraste (vai para o histórico no 1º movimento)
+    bool dragPushed = false;
+    dsp::NoteHistory history;
     bool followPlayhead = true;
     // Prévia interna
     double lastPreviewTime = -1, resumeTime = -1;
