@@ -57,12 +57,17 @@ struct Macros
 
     // ---- Controle: limiar mais baixo e razão maior; liga o compressor se estiver desligado.
     struct Comp { bool on; float threshDb, ratio; };
-    Comp comp (bool on, float threshDb, float ratio) const
+    // Com o vocal rider ligado, o nível já chega quase constante: apertar muito o compressor só
+    // faz a voz "bombear". Aí o Controle empurra o rider e mexe pouco no compressor.
+    Comp comp (bool on, float threshDb, float ratio, bool riderOn = false) const
     {
-        if (control <= 0.f) return { on, threshDb, ratio };
-        const float thresh = std::clamp (threshDb - 14.f * control, -60.f, 0.f);
-        if (on) return { true, thresh, std::clamp (ratio * (1.f + 2.f * control), 1.f, 20.f) };
-        return { true, thresh, 1.f + 7.f * control }; // razão parte de 1:1, sem salto
+        const float c = riderOn ? 0.3f * control : control;
+        if (c <= 0.f) return { on, threshDb, ratio };
+        const float thresh = std::clamp (threshDb - 14.f * c, -60.f, 0.f);
+        if (on) return { true, thresh, std::clamp (ratio * (1.f + 2.f * c), 1.f, 20.f) };
+        return { true, thresh, 1.f + 7.f * c }; // razão parte de 1:1, sem salto
     }
+    // Intensidade do rider (0..1), só quando o preset já usa o rider.
+    float riderAmount01 (float base01) const { return std::clamp (base01 + (1.f - base01) * control, 0.f, 1.f); }
 };
 } // namespace milion::dsp

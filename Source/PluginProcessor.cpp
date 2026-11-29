@@ -157,7 +157,7 @@ void MilionProcessor::updateModules()
 
     // Compressores
     Compressor::Settings cs;
-    const auto mc = macros.comp (on (id::compOn), p (id::compThresh), p (id::compRatio));
+    const auto mc = macros.comp (on (id::compOn), p (id::compThresh), p (id::compRatio), on (id::riderOn));
     compActive = mc.on;
     cs.threshDb = mc.threshDb; cs.ratio = mc.ratio; cs.attackMs = p (id::compAttack);
     cs.releaseMs = p (id::compRelease); cs.kneeDb = p (id::compKnee); cs.makeupDb = p (id::compMakeup);
@@ -167,7 +167,7 @@ void MilionProcessor::updateModules()
     punchComp.set (punchSettings (p (id::punchDrive) / 100.f));
 
     deBreath.set (p (id::breathSens) / 100.f, p (id::breathGain), on (id::breathListen));
-    rider.set (p (id::riderAmount) / 100.f, p (id::riderRange), p (id::riderSpeed));
+    rider.set (macros.riderAmount01 (p (id::riderAmount) / 100.f), p (id::riderRange), p (id::riderSpeed));
     deEsser.set (p (id::dsFreq), macros.dsThreshDb (p (id::dsThresh)), p (id::dsRange), on (id::dsListen));
     const auto mg = macros.grit (on (id::gritOn), p (id::gritDrive) / 100.f, p (id::gritBlend) / 100.f);
     gritActive = mg.on;
