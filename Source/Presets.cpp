@@ -80,153 +80,212 @@ const V hiGainGate { { gateOn, 1 }, { gateAuto, 1 }, { gateRange, 30 } };
 V punch (float amount, float drive = 45) { return { { punchOn, 1 }, { punchAmount, amount }, { punchDrive, drive } }; }
 V dbl (float amount, float width = 80, float detune = 8) { return { { dblOn, 1 }, { dblAmount, amount }, { dblWidth, width }, { dblDetune, detune } }; }
 
+// Vocal rider: nivela sílabas e frases antes do compressor. Baladas e fala pedem mais; estilos
+// em que a dinâmica faz parte do som (bossa, roda, rock) pedem pouco.
+V ride (float amount, float range = 6, float speedMs = 60)
+{
+    return { { riderOn, 1 }, { riderAmount, amount }, { riderRange, range }, { riderSpeed, speedMs } };
+}
+// No violão o rider é mais lento: segue a frase do dedilhado, não cada nota.
+V gtrRide (float amount, float range = 4, float speedMs = 150) { return ride (amount, range, speedMs); }
+// De-breath: abaixa as respirações (dB). Quanto mais compressão, efeito ou vozes extras, mais elas aparecem.
+V breath (float gainDb, float sens = 50) { return { { breathOn, 1 }, { breathGain, gainDb }, { breathSens, sens } }; }
+// Banda livre do EQ visual (1 a 6). Nos cortes o ganho não conta.
+V veq (int band, int type, float freq, float gainDb, float q = 0.71f)
+{
+    const int b = band - 1;
+    return { { veqId (b, VeqField::On), 1 }, { veqId (b, VeqField::Type), (float) type }, { veqId (b, VeqField::Freq), freq },
+             { veqId (b, VeqField::Gain), gainDb }, { veqId (b, VeqField::Q), q } };
+}
+
 std::vector<Preset> build()
 {
     std::vector<Preset> l;
     auto add = [&] (const juce::String& cat, const juce::String& name, const juce::String& desc, V v) { l.push_back ({ cat, name, desc, std::move (v) }); };
 
-    add ("Padrão"_u, "Padrão"_u, "Ponto de partida neutro para voz.", voice + tone (0, 2, 3000, 2));
+    add ("Padrão"_u, "Padrão"_u, "Ponto de partida neutro para voz.", voice + tone (0, 2, 3000, 2)
+             + ride (60) + breath (-8));
 
     // ---------------- Rouco presente (foco na voz rouca com presença)
     add ("Rouco Presente", "Rouco Presente", "Presença em 3 kHz e textura que destaca a rouquidão sem endurecer."_u,
          voice + tone (0.5f, 4, 3200, 2.5f, 11000, 0.9f) + rasp (35, 30) + punch (20, 40)
-             + comp (Opto, -22, 3.5f, 12, 90) + verb (Plate, 1.1f, 12, 30) + echo (D8, 7, 20, 65) + V { { mudGain, -3 } });
+             + comp (Opto, -22, 3.5f, 12, 90) + verb (Plate, 1.1f, 12, 30) + echo (D8, 7, 20, 65) + V { { mudGain, -3 } }
+             + ride (55) + breath (-8));
     add ("Rouco Presente", "Rasgado na Frente", "Rouquidão em evidência, voz bem à frente do arranjo."_u,
          voice + tone (1, 5, 2600, 2, 11000, 0.9f) + rasp (55, 45, 2400, 70, 50) + punch (30, 55)
-             + comp (Vintage, -22, 4, 8, 80) + verb (Plate, 1.0f, 10, 25) + echo (D8, 6, 15, 70));
+             + comp (Vintage, -22, 4, 8, 80) + verb (Plate, 1.0f, 10, 25) + echo (D8, 6, 15, 70)
+             + ride (50, 5) + breath (-6));
     add ("Rouco Presente", "Rouquidão Suave"_u, "Textura delicada que aparece mais nas frases fortes.",
          voice + tone (1, 3, 3000, 3) + rasp (25, 20, 3000, 85, 30) + comp (Opto, -21, 3, 14, 110)
-             + verb (Plate, 1.4f, 15, 32) + echo (D4, 6, 20, 70));
+             + verb (Plate, 1.4f, 15, 32) + echo (D4, 6, 20, 70)
+             + breath (-6));
     add ("Rouco Presente", "Rouco Íntimo (perto do mic)"_u, "Para cantar perto do microfone: controla o grave do efeito proximidade.",
          voice + tone (2, 3, 3300, 2.5f) + rasp (30, 25) + comp (Opto, -22, 3, 12, 100)
-             + verb (Sala, 0.7f, 10, 15) + V { { mudGain, -3.5f }, { mudFreq, 230 }, { hpfFreq, 95 } });
+             + verb (Sala, 0.7f, 10, 15) + V { { mudGain, -3.5f }, { mudFreq, 230 }, { hpfFreq, 95 } }
+             + ride (50, 5, 90) + breath (-6));
     add ("Rouco Presente", "Rouco com Brilho", "Rouquidão com bastante ar em cima, estilo produção pop atual."_u,
          voice + tone (1, 3.5f, 3000, 5, 12500) + rasp (35, 28, 3200) + comp (Clean, -22, 4, 6, 70) + punch (20)
-             + verb (Hall, 1.7f, 13, 40) + echo (D4p, 8, 25, 65) + V { { dsRange, 8 } });
+             + verb (Hall, 1.7f, 13, 40) + echo (D4p, 8, 25, 65) + V { { dsRange, 8 } }
+             + ride (65) + breath (-10));
 
     // ---------------- MPB
     add ("MPB", "MPB Clássica"_u, "Natural e quente, com plate de estúdio."_u,
-         voice + tone (1, 2, 3000, 2) + comp (Opto, -20, 3, 12, 110) + verb (Plate, 1.6f, 16, 25));
+         voice + tone (1, 2, 3000, 2) + comp (Opto, -20, 3, 12, 110) + verb (Plate, 1.6f, 16, 25)
+             + ride (45, 4, 100) + breath (-5));
     add ("MPB", "MPB Moderna", "Mais presença e brilho, com dobra sutil e delay de semínima."_u,
          voice + tone (1, 3, 3000, 3) + rasp (20, 15) + comp (Clean, -21, 4, 8, 80) + dbl (15)
-             + verb (Hall, 1.8f, 14, 35) + echo (D4, 8, 22, 65));
+             + verb (Hall, 1.8f, 14, 35) + echo (D4, 8, 22, 65)
+             + ride (60) + breath (-8));
     add ("MPB", "MPB Voz e Violão"_u, "Voz próxima e acolhedora para formação voz e violão."_u,
-         voice + tone (1.5f, 2.5f, 3200, 2) + rasp (20, 15) + comp (Opto, -21, 3, 14, 120) + verb (Sala, 1.0f, 12, 20));
+         voice + tone (1.5f, 2.5f, 3200, 2) + rasp (20, 15) + comp (Opto, -21, 3, 14, 120) + verb (Sala, 1.0f, 12, 20)
+             + ride (45, 4, 100) + breath (-5));
 
     // ---------------- Intimista / Indie BR
     add ("Intimista", "Intimista Quarto", "Voz perto, quente e aerada, como gravada no quarto com capricho.",
          voice + tone (2, 2.5f, 3500, 3.5f, 12000) + rasp (20, 18) + comp (Opto, -23, 3, 15, 130)
-             + verb (Plate, 1.2f, 14, 35) + echo (D8, 6, 18, 70));
+             + verb (Plate, 1.2f, 14, 35) + echo (D8, 6, 18, 70)
+             + ride (50, 5, 90) + breath (-3));
     add ("Intimista", "Intimista Sussurrado", "Para cantar baixinho: compressão segura e muito ar, com 's' controlados."_u,
          voice + tone (1.5f, 2, 3500, 4.5f, 12500) + comp (Opto, -26, 5, 10, 120) + verb (Ambiente, 0.6f, 12, 10)
-             + V { { dsRange, 8 }, { dnOn, 1 }, { dnReduction, 8 } });
+             + V { { dsRange, 8 }, { dnOn, 1 }, { dnReduction, 8 } }
+             + ride (65, 6, 80));
     add ("Intimista", "Indie Soul BR", "Soul brasileiro moderno: rouco, quente, com dobra discreta e delay pontuado.",
          voice + tone (2, 3.5f, 2800, 3) + rasp (30, 25, 2600) + comp (Vintage, -22, 4, 10, 90) + punch (25)
-             + dbl (12) + verb (Plate, 1.5f, 15, 30) + echo (D4p, 9, 25, 60));
+             + dbl (12) + verb (Plate, 1.5f, 15, 30) + echo (D4p, 9, 25, 60)
+             + ride (55) + breath (-6));
     add ("Intimista", "Pop Romântico BR"_u, "Voz lisa e brilhante com afinação natural, para baladas pop atuais."_u,
          voice + tone (1, 3, 3200, 4, 12000) + comp (Opto, -22, 4, 8, 90) + tune (30, 50)
-             + verb (Hall, 1.9f, 16, 40) + echo (D4, 10, 25, 65) + V { { dsRange, 7 } });
+             + verb (Hall, 1.9f, 16, 40) + echo (D4, 10, 25, 65) + V { { dsRange, 7 } }
+             + ride (65) + breath (-10));
     add ("Intimista", "Acústico Indie"_u, "Leve e orgânico, com sala curta, para sessões acústicas."_u,
-         voice + tone (1.5f, 2.5f, 3000, 2.5f) + rasp (18, 15) + comp (Opto, -21, 3, 15, 120) + verb (Sala, 0.9f, 12, 18));
+         voice + tone (1.5f, 2.5f, 3000, 2.5f) + rasp (18, 15) + comp (Opto, -21, 3, 15, 120) + verb (Sala, 0.9f, 12, 18)
+             + ride (45, 4, 100) + breath (-5));
 
     // ---------------- R&B
     add ("R&B", "R&B Moderno", "Lisa, brilhante e afinada, com dobra e delay pontuado em ping-pong.",
          voice + tone (1, 3, 3000, 4.5f, 13000) + comp (Clean, -23, 5, 5, 70) + tune (15, 40) + dbl (18) + punch (20)
-             + verb (Hall, 2.2f, 16, 40) + echo (D8p, 10, 28, 60) + V { { dsRange, 8 } });
+             + verb (Hall, 2.2f, 16, 40) + echo (D8p, 10, 28, 60) + V { { dsRange, 8 } }
+             + ride (70) + breath (-12));
     add ("R&B", "R&B Anos 90", "Mais quente e encorpada, com plate generoso.",
-         voice + tone (2.5f, 2, 2500, 2) + comp (Vintage, -21, 4, 10, 100) + verb (Plate, 1.8f, 18, 30) + echo (D4, 8, 22, 60));
+         voice + tone (2.5f, 2, 2500, 2) + comp (Vintage, -21, 4, 10, 100) + verb (Plate, 1.8f, 18, 30) + echo (D4, 8, 22, 60)
+             + ride (55) + breath (-8));
     add ("R&B", "R&B Lead Agudo", "Para agudos e melismas: ar extra e afinação rápida que preserva o vibrato."_u,
          voice + tone (0.5f, 2.5f, 3500, 5, 13000) + comp (Clean, -22, 4, 6, 80) + tune (10, 30, 5, 80)
-             + verb (Hall, 2.0f, 15, 45) + echo (D8p, 9, 25, 60) + V { { dsRange, 8 } });
+             + verb (Hall, 2.0f, 15, 45) + echo (D8p, 9, 25, 60) + V { { dsRange, 8 } }
+             + ride (60, 6, 50) + breath (-10));
 
     // ---------------- Soul
     add ("Soul", "Soul Vintage", "Compressão de válvula, rouquidão saturada e câmara analógica."_u,
          voice + tone (2, 3, 2200, 1) + rasp (40, 35, 2200, 60, 60) + comp (Vintage, -22, 6, 15, 150)
-             + verb (Camara, 1.4f, 16, 20, 5000) + echo (D8, 7, 20, 60, 3500));
+             + verb (Camara, 1.4f, 16, 20, 5000) + echo (D8, 7, 20, 60, 3500)
+             + breath (-6));
     // Inspirado na estética do soul brasileiro atual (ex.: Os Garotin): compressão rápida de válvula,
     // fita saturando os médios-altos, agudo extremo contido, câmara, slapback e afinação quase invisível.
     add ("Soul", "Soul Carioca (estilo Os Garotin)", "Soul brasileiro setentista com acabamento moderno: médios na frente, rasgado de fita, câmara e slapback."_u,
          voice + tone (1.5f, 3.5f, 2400, 1, 10000, 0.9f) + rasp (40, 32, 2200, 65, 55) + comp (Vintage, -23, 5, 6, 90)
              + punch (25, 50) + dbl (12, 70, 6) + tune (45, 60, 15, 80) + verb (Camara, 1.5f, 15, 22, 5000, 220)
              + V { { dlyOn, 1 }, { dlySync, 0 }, { dlyTime, 120 }, { dlyFeedback, 10 }, { dlyMix, 9 }, { dlyPingPong, 0 },
-                   { dlyLP, 3500 }, { dlyHP, 400 }, { dlyDuck, 30 }, { dsRange, 7 } });
+                   { dlyLP, 3500 }, { dlyHP, 400 }, { dlyDuck, 30 }, { dsRange, 7 } }
+             + ride (45, 4, 90) + breath (-6) + veq (4, VeqBell, 1200, 1.5f, 0.8f) + veq (6, VeqHighShelf, 14000, -1.5f));
     add ("Soul", "Soul Carioca Falsete (estilo Os Garotin)", "Variação para falsete: mais ar, menos rasgado, afinação que segura os agudos."_u,
          voice + tone (1.5f, 3, 2800, 3, 11000) + rasp (25, 20, 2600, 70, 45) + comp (Vintage, -23, 5, 6, 90) + dbl (15, 80, 7)
              + tune (30, 50, 10, 85) + verb (Camara, 1.7f, 17, 25, 5500, 250)
              + V { { dlyOn, 1 }, { dlySync, 0 }, { dlyTime, 120 }, { dlyFeedback, 10 }, { dlyMix, 8 }, { dlyPingPong, 0 },
-                   { dlyLP, 3500 }, { dlyHP, 400 }, { dlyDuck, 30 }, { dsRange, 8 } });
+                   { dlyLP, 3500 }, { dlyHP, 400 }, { dlyDuck, 30 }, { dsRange, 8 } }
+             + ride (50, 5, 90) + breath (-6) + veq (4, VeqBell, 1200, 1.0f, 0.8f));
     add ("Soul", "Neo Soul", "Quente e macio, com textura leve e espaço elegante."_u,
          voice + tone (2.5f, 2.5f, 2800, 3) + rasp (25, 20) + comp (Opto, -22, 4, 12, 110) + dbl (10)
-             + verb (Plate, 1.6f, 15, 30) + echo (D4p, 8, 25, 60));
+             + verb (Plate, 1.6f, 15, 30) + echo (D4p, 8, 25, 60)
+             + ride (50) + breath (-8));
 
     // ---------------- Brasileiros
     add ("Bossa Nova", "Bossa Sussurrada", "Natural e suave, quase sem efeito, como a bossa pede.",
-         voice + tone (1, 1.5f, 3000, 2.5f) + comp (Opto, -20, 2.5f, 15, 130) + verb (Sala, 0.9f, 10, 15));
+         voice + tone (1, 1.5f, 3000, 2.5f) + comp (Opto, -20, 2.5f, 15, 130) + verb (Sala, 0.9f, 10, 15)
+             + ride (35, 3, 150));
     add ("Samba e Pagode", "Pagode Romântico"_u, "Voz presente e afinada para pagode romântico."_u,
          voice + tone (1, 3, 3000, 3) + comp (Clean, -21, 4, 8, 80) + tune (25, 40)
-             + verb (Hall, 1.6f, 14, 35) + echo (D4, 8, 22, 65));
+             + verb (Hall, 1.6f, 14, 35) + echo (D4, 8, 22, 65)
+             + ride (60) + breath (-10));
     add ("Samba e Pagode", "Samba de Roda", "Ambiente de roda: natural, com sala curta.",
-         voice + tone (1, 2.5f, 3000, 2) + rasp (20, 15) + comp (Opto, -20, 3, 12, 100) + verb (Sala, 1.0f, 12, 15));
+         voice + tone (1, 2.5f, 3000, 2) + rasp (20, 15) + comp (Opto, -20, 3, 12, 100) + verb (Sala, 1.0f, 12, 15)
+             + ride (40, 4, 120));
     add ("Sertanejo", "Sertanejo Atual", "Bem afinada, presente e larga, com dobra e hall.",
          voice + tone (1, 4, 3500, 3) + comp (Clean, -22, 5, 6, 70) + tune (10, 30) + dbl (15)
-             + verb (Hall, 2.0f, 15, 40) + echo (D4, 10, 25, 65));
+             + verb (Hall, 2.0f, 15, 40) + echo (D4, 10, 25, 65)
+             + ride (70) + breath (-12));
     add ("Gospel", "Gospel Worship", "Grande e aberta, com hall longo e delay pontuado.",
          voice + tone (1, 3, 3000, 3.5f) + comp (Opto, -22, 4, 10, 100) + tune (30, 50)
-             + verb (Hall, 2.8f, 20, 45) + echo (D4p, 12, 30, 55));
+             + verb (Hall, 2.8f, 20, 45) + echo (D4p, 12, 30, 55)
+             + ride (60) + breath (-10));
 
     // ---------------- Pop / Rock / Urbano
     add ("Pop", "Pop Brilhante", "Brilhante e firme, pronta para competir com o arranjo.",
          voice + tone (0.5f, 3.5f, 3200, 5, 12500) + comp (Clean, -22, 4, 6, 70) + punch (25) + tune (20, 40) + dbl (15)
-             + verb (Plate, 1.4f, 12, 35) + echo (D8, 8, 20, 65) + V { { dsRange, 8 } });
+             + verb (Plate, 1.4f, 12, 35) + echo (D8, 8, 20, 65) + V { { dsRange, 8 } }
+             + ride (70) + breath (-12));
     add ("Rock", "Rock Rasgado", "Rouquidão saturada, compressão agressiva e slapback."_u,
          voice + tone (1, 4, 2500, 2) + rasp (60, 50, 2400, 50, 60) + comp (Vintage, -24, 6, 5, 70) + punch (35, 60)
              + verb (Sala, 1.0f, 10, 15)
-             + V { { dlyOn, 1 }, { dlySync, 0 }, { dlyTime, 110 }, { dlyFeedback, 8 }, { dlyMix, 12 }, { dlyPingPong, 0 }, { dlyDuck, 20 } });
+             + V { { dlyOn, 1 }, { dlySync, 0 }, { dlyTime, 110 }, { dlyFeedback, 8 }, { dlyMix, 12 }, { dlyPingPong, 0 }, { dlyDuck, 20 } }
+             + ride (40, 4) + breath (-6));
     add ("Rap e Trap", "Rap Seco na Cara", "Seca, firme e muito presente.",
          voice + tone (1, 4, 3000, 3) + comp (Clean, -24, 6, 3, 60) + punch (35, 60) + dbl (10, 60)
-             + verb (Ambiente, 0.5f, 6, 5) + V { { dsRange, 8 } });
+             + verb (Ambiente, 0.5f, 6, 5) + V { { dsRange, 8 } }
+             + ride (70, 6, 35) + breath (-14) + veq (2, VeqLowShelf, 120, 1.5f));
     add ("Rap e Trap", "Trap Melódico"_u, "Afinação dura característica, ar alto e delay pontuado."_u,
          voice + tone (0.5f, 3, 3200, 5, 13000) + comp (Clean, -23, 5, 4, 60) + tune (0, 0, 0, 0)
-             + verb (Hall, 2.4f, 16, 40) + echo (D4p, 14, 30, 55) + V { { dsRange, 8 } });
+             + verb (Hall, 2.4f, 16, 40) + echo (D4p, 14, 30, 55) + V { { dsRange, 8 } }
+             + ride (65) + breath (-12));
     add ("Lo-fi", "Lo-fi Quarto", "Faixa estreita, saturada e nostálgica."_u,
          voice + tone (2, 2, 2000, -3) + rasp (35, 30, 1800, 40, 50) + comp (Vintage, -22, 5, 10, 100)
-             + verb (Sala, 1.0f, 18, 20, 3500) + echo (D4, 12, 30, 40, 2500) + V { { hpfFreq, 150 } });
+             + verb (Sala, 1.0f, 18, 20, 3500) + echo (D4, 12, 30, 40, 2500) + V { { hpfFreq, 150 } }
+             + veq (6, VeqHighCut, 6500, 0, 0.71f));
 
     // ---------------- Efeitos e apoio
     add ("Efeitos", "Afinação Robótica"_u, "Efeito de afinação dura e instantânea."_u,
-         voice + tone (0, 3, 3000, 3) + tune (0, 0, 0, 0));
+         voice + tone (0, 3, 3000, 3) + tune (0, 0, 0, 0)
+             + ride (60) + breath (-12));
     add ("Efeitos", "Vocal de Fundo", "Para backing vocals: mais fino, largo e afastado.",
          voice + tone (-2, 1, 3000, 3) + comp (Clean, -25, 6, 6, 80) + dbl (35, 100, 12) + verb (Hall, 2.0f, 22, 40)
-             + V { { hpfFreq, 150 }, { width, 160 } });
+             + V { { hpfFreq, 150 }, { width, 160 } }
+             + ride (70) + breath (-14) + veq (2, VeqLowShelf, 250, -3));
     add ("Efeitos", "Dobra Larga (Refrão)"_u, "Abre a voz no refrão com dobra larga."_u,
-         voice + tone (1, 3, 3000, 3.5f) + rasp (20, 15) + dbl (40, 100, 12) + verb (Plate, 1.5f, 14, 30) + V { { width, 150 } });
+         voice + tone (1, 3, 3000, 3.5f) + rasp (20, 15) + dbl (40, 100, 12) + verb (Plate, 1.5f, 14, 30) + V { { width, 150 } }
+             + ride (60) + breath (-10));
 
     add ("Efeitos", "Shimmer Etéreo"_u, "Cauda brilhante com oitava acima, para pontes e finais atmosféricos (worship, ambient)."_u,
          voice + tone (0.5f, 2.5f, 3000, 4, 12000) + comp (Opto, -22, 4, 10, 100) + verb (7, 4.5f, 26, 40, 9000, 400)
-             + echo (D4p, 10, 30, 60, 4500));
+             + echo (D4p, 10, 30, 60, 4500)
+             + ride (55) + breath (-12));
     add ("Efeitos", "Eco de Fita Vintage", "Delay de fita que oscila e envelhece a cada repetição, com plate curto.",
          voice + tone (1.5f, 3, 2800, 1) + comp (Vintage, -22, 4, 10, 90) + verb (Plate, 1.0f, 10)
-             + echo (D8p, 16, 40, 45, 4000) + V { { dlyMode, 1 } });
+             + echo (D8p, 16, 40, 45, 4000) + V { { dlyMode, 1 } }
+             + ride (50) + breath (-10));
     add ("Efeitos", "Delay Reverso (fim de frase)", "Repetições de trás para frente que 'puxam' a próxima frase.",
          voice + tone (1, 3, 3000, 3) + comp (Opto, -22, 4, 10, 100) + verb (Hall, 2.0f, 14)
-             + echo (D4, 18, 25, 70, 6000) + V { { dlyMode, 3 } });
+             + echo (D4, 18, 25, 70, 6000) + V { { dlyMode, 3 } }
+             + ride (50) + breath (-12));
     add ("Efeitos", "Voz Anos 80 (Gated)", "Reverb grande que corta de repente, com compressor FET na cara.",
-         voice + tone (0.5f, 3.5f, 3000, 3) + comp (3, -24, 6, 2, 60) + verb (8, 3.0f, 30, 10, 8000, 300));
+         voice + tone (0.5f, 3.5f, 3000, 3) + comp (3, -24, 6, 2, 60) + verb (8, 3.0f, 30, 10, 8000, 300)
+             + breath (-10));
 
     // ---------------- Harmonias (vozes extras; ajuste o Tom e a Escala da música)
     add ("Harmonias", "Coro em 3ª e 5ª"_u, "Duas vozes extras (3ª e 5ª acima) abertas no estéreo, como um coro de apoio."_u,
          voice + tone (1, 2.5f, 3000, 3) + comp (Opto, -21, 3.5f, 10, 90) + verb (Hall, 1.8f, 16, 35)
              + V { { harmOn, 1 }, { hv1On, 1 }, { hv1Interval, 6 }, { hv1Level, -7 }, { hv1Pan, -55 },
-                   { hv2On, 1 }, { hv2Interval, 8 }, { hv2Level, -9 }, { hv2Pan, 55 } });
+                   { hv2On, 1 }, { hv2Interval, 8 }, { hv2Level, -9 }, { hv2Pan, 55 } }
+             + ride (60) + breath (-12));
     add ("Harmonias", "Gospel em Bloco", "Três vozes (3ª acima, 5ª acima e 3ª abaixo) para refrões cheios."_u,
          voice + tone (1, 3, 3000, 3) + comp (Opto, -22, 4, 10, 90) + verb (Hall, 2.2f, 18, 35)
              + V { { harmOn, 1 }, { hv1On, 1 }, { hv1Interval, 6 }, { hv1Level, -7 }, { hv1Pan, -60 },
                    { hv2On, 1 }, { hv2Interval, 8 }, { hv2Level, -9 }, { hv2Pan, 60 },
-                   { hv3On, 1 }, { hv3Interval, 4 }, { hv3Level, -9 }, { hv3Pan, 0 } });
+                   { hv3On, 1 }, { hv3Interval, 4 }, { hv3Level, -9 }, { hv3Pan, 0 } }
+             + ride (60) + breath (-12));
     add ("Harmonias", "Oitava Abaixo (grave)", "Uma voz uma oitava abaixo, discreta, para dar corpo."_u,
          voice + tone (1.5f, 2, 3000, 2) + comp (Opto, -21, 3.5f, 10, 90) + verb (Plate, 1.3f, 13, 28)
              + V { { harmOn, 1 }, { hv1On, 1 }, { hv1Interval, 0 }, { hv1Level, -10 }, { hv1Pan, 0 }, { hv1Formant, -0.5f },
-                   { hv2On, 0 }, { hv3On, 0 } });
+                   { hv2On, 0 }, { hv3On, 0 } }
+             + ride (60) + breath (-12));
 
     // ---------------- Fala
     add ("Fala", "Podcast / Fala", "Voz falada limpa, nivelada e sem reverb.",
@@ -237,47 +296,59 @@ std::vector<Preset> build()
     // ---------------- Microfones
     add ("Microfones", "BM-800 Ajustado", "Compensa o agudo áspero e o grave magro do BM-800."_u,
          voice + tone (1.5f, 3, 3200, 1.5f) + rasp (30, 25) + comp (Opto, -22, 3.5f, 12, 90) + verb (Plate, 1.2f, 13, 30)
-             + V { { micProfile, MicBM800 }, { micAmount, 100 }, { dnOn, 1 }, { dnReduction, 8 }, { dnHiss, 80 } });
+             + V { { micProfile, MicBM800 }, { micAmount, 100 }, { dnOn, 1 }, { dnReduction, 8 }, { dnHiss, 80 } }
+             + ride (55) + breath (-8));
     add ("Microfones", "Lapela Lark A1", "Tira a ressonância do peito e devolve presença à lapela."_u,
          voice + tone (1, 2, 3200, 1.5f) + comp (Opto, -22, 4, 10, 100) + verb (Sala, 0.8f, 10, 15)
-             + V { { micProfile, MicLark }, { micAmount, 100 }, { dnOn, 1 }, { dnReduction, 12 }, { gateOn, 1 } });
+             + V { { micProfile, MicLark }, { micAmount, 100 }, { dnOn, 1 }, { dnReduction, 12 }, { gateOn, 1 } }
+             + ride (70, 6, 100) + breath (-10));
     add ("Microfones", "Celular S25 Ultra", "Devolve corpo e suaviza o processamento do celular.",
          voice + tone (1, 1.5f, 3200, 1.5f) + comp (Opto, -22, 4, 10, 100) + verb (Sala, 0.8f, 10, 15)
-             + V { { micProfile, MicS25 }, { micAmount, 100 }, { dnOn, 1 }, { dnReduction, 14 }, { gateOn, 1 } });
+             + V { { micProfile, MicS25 }, { micAmount, 100 }, { dnOn, 1 }, { dnReduction, 14 }, { gateOn, 1 } }
+             + ride (70, 6, 100) + breath (-10));
 
     // ---------------- Violão
     add ("Violão"_u, "Aço - Dedilhado"_u, "Violão de aço microfonado, dedilhado: definido e com ar."_u,
          guitar + tone (1, 1.5f, 4000, 2.5f, 12000) + verb (Plate, 1.4f, 12)
-             + V { { gtrString, 0 }, { gtrPickup, 0 }, { gtrAmount, 100 } });
+             + V { { gtrString, 0 }, { gtrPickup, 0 }, { gtrAmount, 100 } }
+             + gtrRide (45) + veq (3, VeqBell, 700, -1.5f, 1.2f));
     add ("Violão"_u, "Aço - Batida"_u, "Violão de aço em batida: grave controlado e punch."_u,
          guitar + tone (0.5f, 2, 3500, 2) + comp (Clean, -22, 4, 15, 100) + punch (20) + verb (Sala, 0.9f, 10)
              + V { { gtrString, 0 }, { gtrPickup, 0 }, { mudGain, -3 }, { mudFreq, 220 }, { width, 130 } });
     add ("Violão"_u, "Aço Plugado"_u, "Violão de aço na linha (piezo): tira o fanhoso e devolve corpo."_u,
          guitar + tone (1, 1.5f, 3500, 2) + verb (Sala, 1.0f, 14)
-             + V { { gtrString, 0 }, { gtrPickup, 1 }, { gtrAmount, 100 } });
+             + V { { gtrString, 0 }, { gtrPickup, 1 }, { gtrAmount, 100 } }
+             + gtrRide (40));
     add ("Violão"_u, "Nylon Bossa", "Nylon microfonado, macio e natural.",
          guitar + tone (1, 1, 3500, 2) + comp (Opto, -20, 2.5f, 20, 130) + verb (Sala, 1.1f, 12)
-             + V { { gtrString, 1 }, { gtrPickup, 0 }, { mudFreq, 200 } });
+             + V { { gtrString, 1 }, { gtrPickup, 0 }, { mudFreq, 200 } }
+             + gtrRide (40));
     add ("Violão"_u, "Nylon MPB Intimista", "Nylon próximo e aerado para MPB intimista."_u,
-         guitar + tone (1, 1.5f, 3500, 2.5f) + verb (Plate, 1.4f, 14) + V { { gtrString, 1 }, { gtrPickup, 0 } });
+         guitar + tone (1, 1.5f, 3500, 2.5f) + verb (Plate, 1.4f, 14) + V { { gtrString, 1 }, { gtrPickup, 0 } }
+             + gtrRide (45));
     add ("Violão"_u, "Nylon Plugado", "Nylon na linha: menos fanhoso, mais madeira.",
-         guitar + tone (1.5f, 1, 3000, 2) + verb (Plate, 1.3f, 15) + V { { gtrString, 1 }, { gtrPickup, 1 } });
+         guitar + tone (1.5f, 1, 3000, 2) + verb (Plate, 1.3f, 15) + V { { gtrString, 1 }, { gtrPickup, 1 } }
+             + gtrRide (40));
     add ("Violão"_u, "Violão R&B / Soul"_u, "Quente e redondo, com delay pontuado discreto.",
          guitar + tone (2, 1, 3000, 1.5f) + comp (Vintage, -22, 3, 20, 120) + verb (Plate, 1.6f, 14) + echo (D8p, 6, 20, 40)
-             + V { { gtrString, 0 }, { gtrPickup, 0 }, { width, 120 } });
+             + V { { gtrString, 0 }, { gtrPickup, 0 }, { width, 120 } }
+             + gtrRide (40));
     add ("Violão"_u, "Violão Lo-fi"_u, "Abafado, saturado e nostálgico."_u,
          guitar + tone (2, 0, 3000, -4) + rasp (20, 20, 1500, 40, 50) + comp (Vintage, -22, 4, 15, 120) + verb (Sala, 1.0f, 16, 20, 3500)
-             + V { { gtrString, 0 }, { gtrPickup, 0 } });
+             + V { { gtrString, 0 }, { gtrPickup, 0 } }
+             + veq (6, VeqHighCut, 5500, 0, 0.71f));
     add ("Violão"_u, "Violão Indie Brilhante"_u, "Aço com bastante brilho e hall aberto."_u,
          guitar + tone (0, 2, 4000, 4, 12000) + comp (Clean, -22, 3, 15, 100) + verb (Hall, 1.8f, 14)
-             + V { { gtrString, 0 }, { gtrPickup, 0 }, { width, 130 } });
+             + V { { gtrString, 0 }, { gtrPickup, 0 }, { width, 130 } }
+             + gtrRide (40));
 
     // ---------------- Som de guitarra (violão com amp, gabinete, chorus...)
     enum { AClean = 0, ACrunch, AOD, ADist, AFuzz };
     enum { Combo = 0, Stack = 1 };
     add ("Violão"_u, "Guitarra · Acústico de Palco"_u, "Violão grande de show: brilhante, comprimido, com chorus leve e hall."_u,
          guitar + tone (0.5f, 2.5f, 3500, 4, 12000) + comp (Clean, -24, 4, 10, 90) + chorus (0.5f, 30, 20) + verb (Hall, 1.8f, 14)
-             + V { { gtrAmount, 100 }, { width, 130 } });
+             + V { { gtrAmount, 100 }, { width, 130 } }
+             + gtrRide (50, 5, 120));
     add ("Violão"_u, "Guitarra · Violão Elétrico"_u, "Violão plugado num amp limpo: mais médio, firme, com um toque de chorus."_u,
          guitar + amp (AClean, 20, 55, 2, Combo, 60) + tone (0, 1.5f, 3000, 1.5f) + comp (Opto, -22, 3.5f, 12, 100)
              + chorus (0.6f, 25, 15) + verb (Plate, 1.4f, 12));
@@ -311,7 +382,8 @@ std::vector<Preset> build()
              + V { { chOn, 1 }, { chMode, 1 }, { chRate, 0.2f }, { chDepth, 70 }, { chMix, 50 } });
     add ("Violão"_u, "Guitarra · Solo com Delay"_u, "Para solos: overdrive com sustain, delay pontuado e hall.",
          guitar + amp (AOD, 65, 60, 4, Stack) + comp (Opto, -24, 4, 15, 150) + echo (D8p, 18, 32, 50, 4500) + verb (Hall, 2.2f, 16)
-             + hiGainGate);
+             + hiGainGate
+             + gtrRide (40, 4, 120));
     return l;
 }
 } // namespace
