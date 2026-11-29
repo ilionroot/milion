@@ -13,6 +13,7 @@
 #include "dsp/Spectrum.h"
 #include "dsp/Harmony.h"
 #include "dsp/Macros.h"
+#include "dsp/Rider.h"
 
 class MilionProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
@@ -52,7 +53,8 @@ public:
     struct Meters
     {
         std::atomic<float> inDb { -100 }, outDb { -100 }, compGr { 0 }, dsGr { 0 }, popGr { 0 }, limGr { 0 },
-                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 };
+                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 },
+                           riderDb { 0 }, breathDb { 0 };
         std::atomic<bool> gateOpen { false };
     } meters;
 
@@ -158,11 +160,14 @@ private:
     milion::dsp::StereoDelay delay;
     milion::dsp::FdnReverb reverb;
     milion::dsp::Limiter limiter;
+    milion::dsp::DeBreath deBreath;
+    milion::dsp::VocalRider rider;
     milion::dsp::EnvelopeFollower duckEnv;
     milion::dsp::VisualEq<milion::kVeqBands> visualEq;
 
     juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet, harmBuf;
     std::vector<float> mono, duckGainDly, duckGainRvb;
+    std::unique_ptr<bool[]> breathMask;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
     bool lastEngineRan = false, lastLowLatency = false;
     // Estado efetivo depois das macros do modo "um botão" (calculado em updateModules).
