@@ -39,10 +39,10 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 
 | Botão | Para a esquerda | Para a direita | O que ele mexe |
 |---|---|---|---|
-| **Presença** | voz recuada | voz à frente | Presença do Tom (±6 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
+| **Presença** | voz recuada | voz à frente | Presença do Tom (±9 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
 | **Rouquidão** (no violão, **Saturação**) | (zero = como está) | mais rouca / com pegada | Liga a Textura e aumenta Rouquidão e Mistura. |
-| **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento; aumenta o Delay se ele estiver ligado. |
-| **Brilho** | mais escuro | mais ar e brilho | Ar do Tom (±6 dB). Para a direita o de-esser trabalha mais, para o "s" não estourar. |
+| **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento e diminui o ducking (o reverb não some enquanto você canta); aumenta o Delay se ele estiver ligado. |
+| **Brilho** | mais escuro | mais ar e brilho | Agudos a partir de 4,5 kHz (±8 dB) e um pouco do Ar do Tom. Para a direita o de-esser trabalha mais, para o "s" não estourar. |
 | **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. |
 
 **Zerar macros** volta os cinco para o zero. Trocar de preset também zera. As macros ficam salvas no projeto e no preset do usuário, e cada modo (Voz e Violão) guarda as suas. Dá para automatizar na DAW (aparecem como "Macro: …").
