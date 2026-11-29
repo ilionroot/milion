@@ -19,6 +19,7 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 | **Edição manual com gráficos** | Botão **Editar** nos blocos da aba Mix: gráficos arrastáveis (curva do compressor, gate, de-esser, delay, reverb, amp...). | #14 |
 | **Modo de baixa latência** | Botão **Baixa latência** na barra de baixo: ~32 ms com afinação, 0 ms sem (era ~72 ms). | #15 |
 | **Presets com as novidades** | Presets de voz já usam o Nivelador e o Abaixar respiração na medida do estilo; alguns usam o EQ visual. | #20 |
+| **Meu microfone** | Menu do microfone na Entrada: **Novo microfone...** cria o seu, com a curva de 5 bandas arrastável no gráfico; renomear, excluir e reaproveitar em qualquer projeto. | #26 |
 | **Interface reorganizada** | Mix em 5 colunas na ordem do sinal, nomes mais claros (Timbre, Rouquidão, Nivelador, Processado...), Amp só no Violão/Guitarra, cabeçalho em grupos e macros visíveis na Mix. | #19, #21, #22, #23 |
 
 ## 1. Afinação e voz (inspirado no Melodyne e em harmonizadores)
