@@ -41,6 +41,25 @@ static void buildReverbPanel (ModulePanel& m)
      .knob (id::rvbDamp, "Corta agudo").knob (id::rvbLowCut, "Corta grave").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
 }
 
+static void buildTexturePanel (ModulePanel& m)
+{
+    m.knob (id::gritDrive, "Rouquidão"_u).knob (id::gritBlend, "Mistura").knob (id::gritFreq, "Faixa Hz").knob (id::gritWidth, "Largura")
+     .knob (id::gritCharacter, "Caráter"_u).knob (id::gritDynamic, "Dinâmica"_u);
+}
+
+static void buildAmpPanel (ModulePanel& m)
+{
+    m.combo (id::ampType).combo (id::ampCab)
+     .knob (id::ampDrive, "Drive").knob (id::ampTone, "Tom").knob (id::ampMid, "Médios"_u).knob (id::ampLevel, "Volume")
+     .knob (id::ampMix, "Mistura");
+}
+
+static void buildModulationPanel (ModulePanel& m)
+{
+    m.combo (id::chMode, true)
+     .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profund.").knob (id::chMix, "Mistura").knob (id::chWidth, "Abertura");
+}
+
 void MilionEditor::openManual (Manual which)
 {
     auto& s = proc.apvts;
@@ -81,6 +100,28 @@ void MilionEditor::openManual (Manual which)
             auto pnl = std::make_unique<ModulePanel> (s, "Reverb", id::rvbOn);
             buildReverbPanel (*pnl);
             manual.open ("Reverb", std::make_unique<ReverbGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Modulation:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Modulação"_u, id::chOn);
+            buildModulationPanel (*pnl);
+            manual.open ("Modulação"_u, std::make_unique<ModulationGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Amp:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Amp / guitarra", id::ampOn);
+            buildAmpPanel (*pnl);
+            manual.open ("Amp / guitarra", std::make_unique<AmpGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Texture:
+        {
+            const auto title = (int) s.getRawParameterValue (id::source)->load() == 1 ? "Textura / saturação"_u : "Textura / rouquidão"_u;
+            auto pnl = std::make_unique<ModulePanel> (s, title, id::gritOn);
+            buildTexturePanel (*pnl);
+            manual.open (title, std::make_unique<TextureGraph> (proc), std::move (pnl));
             break;
         }
     }
@@ -158,17 +199,13 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panel ("Tom", id::toneOn)
         .knob (id::warmthGain, "Calor").knob (id::presGain, "Presença"_u).knob (id::airGain, "Ar").knob (id::presQ, "Pres. Q")
         .knob (id::warmthFreq, "Calor Hz").knob (id::presFreq, "Pres. Hz").knob (id::airFreq, "Ar Hz");
-    panel ("Textura / rouquidão"_u, id::gritOn)
-        .knob (id::gritDrive, "Rouquidão"_u).knob (id::gritBlend, "Mistura").knob (id::gritFreq, "Faixa Hz").knob (id::gritWidth, "Largura")
-        .knob (id::gritCharacter, "Caráter"_u).knob (id::gritDynamic, "Dinâmica"_u);
+    panel ("Textura / rouquidão"_u, id::gritOn).editable ([this] { openManual (Manual::Texture); });
+    buildTexturePanel (*panels.back());
 
-    panel ("Amp / guitarra", id::ampOn)
-        .combo (id::ampType).combo (id::ampCab)
-        .knob (id::ampDrive, "Drive").knob (id::ampTone, "Tom").knob (id::ampMid, "Médios"_u).knob (id::ampLevel, "Volume")
-        .knob (id::ampMix, "Mistura");
-    panel ("Modulação"_u, id::chOn)
-        .combo (id::chMode, true)
-        .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profund.").knob (id::chMix, "Mistura").knob (id::chWidth, "Abertura");
+    panel ("Amp / guitarra", id::ampOn).editable ([this] { openManual (Manual::Amp); });
+    buildAmpPanel (*panels.back());
+    panel ("Modulação"_u, id::chOn).editable ([this] { openManual (Manual::Modulation); });
+    buildModulationPanel (*panels.back());
     panel ("Punch e doubler")
         .toggle (id::punchOn, "Punch").toggle (id::dblOn, "Doubler")
         .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u).knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Abertura")

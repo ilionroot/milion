@@ -421,7 +421,7 @@ public:
             MilionEditor ed (p);
             setParam (p, "dlySync", 0); // tempo livre; o sincronizado tem teste próprio
             using M = MilionEditor::Manual;
-            for (auto which : { M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb })
+            for (auto which : { M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb, M::Modulation, M::Amp, M::Texture })
             {
                 ed.openManual (which);
                 auto* g = ed.getManualEditor().getGraph();
@@ -438,6 +438,21 @@ public:
                                                    h.label + " / " + h.links[k]->name());
                 }
             }
+        }
+
+        beginTest ("Curvas do amp e da textura usadas pelos gráficos"_u);
+        {
+            using milion::dsp::AmpSim;
+            expectEquals (AmpSim::driveGainDb (AmpSim::Crunch, 0.f), 8.f);
+            expectEquals (AmpSim::driveGainDb (AmpSim::Fuzz, 1.f), 62.f);
+            AmpSim::Settings bright, dark;
+            bright.tone01 = 1.f; dark.tone01 = 0.f;
+            expectGreaterThan ((float) AmpSim::design (48000.0, bright).magnitudeDb (48000.0, 4000.0),
+                               (float) AmpSim::design (48000.0, dark).magnitudeDb (48000.0, 4000.0) + 6.f);
+            // Pequeno sinal passa quase igual; sinal forte é achatado.
+            using milion::dsp::Grit;
+            expectWithinAbsoluteError (Grit::transfer (0.001f, 0.5f, 0.f), 0.001f, 0.0001f);
+            expectLessThan (Grit::transfer (0.3f, 1.f, 0.f), 0.1f);
         }
 
         beginTest ("Delay: tempo sincronizado e filtro do tipo Fita"_u);

@@ -39,9 +39,18 @@ public:
     void prepare (double sampleRate) { sr = sampleRate; reset(); }
     void reset() { for (auto& b : band) b.reset(); env.reset(); prevX.fill (0); prevF.fill (0); }
 
+    // Q do filtro da faixa a partir da "Largura".
+    static double bandQ (float width) { return 1.4 / std::max (0.3f, width); }
+    // Curva de saturação da faixa (sem anti-aliasing), com ganho de pequeno sinal 1. Para o gráfico.
+    static float transfer (float b, float drive01, float character01)
+    {
+        const float g = dbToGain (drive01 * 30.0f), bias = 0.35f * character01;
+        return (std::tanh (g * (b + bias)) - std::tanh (g * bias)) / g;
+    }
+
     void set (float freq, float width, float drive01, float character01, float dynamic01, float blend01)
     {
-        const double q = 1.4 / std::max (0.3f, width);
+        const double q = bandQ (width);
         for (auto& b : band) b.set (BiquadCoeffs::bandPass (sr, freq, q));
         drive = drive01; bias = 0.35f * character01; dyn = dynamic01; blend = blend01;
         env.setTimes (sr, 5.0, 120.0);

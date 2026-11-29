@@ -859,6 +859,352 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------
+// Acha o valor de um parâmetro (entre lo e hi) que leva f(valor) até o alvo. f deve ser monotônica.
+inline float solveMonotonic (float lo, float hi, float target, const std::function<float (float)>& f)
+{
+    const bool rising = f (hi) >= f (lo);
+    for (int i = 0; i < 40; ++i)
+    {
+        const float m = 0.5f * (lo + hi);
+        if ((f (m) < target) == rising) lo = m; else hi = m;
+    }
+    return 0.5f * (lo + hi);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Modulação: o LFO no tempo (velocidade e profundidade), os dois lados e a mistura.
+class ModulationGraph : public GraphView
+{
+public:
+    explicit ModulationGraph (MilionProcessor& p)
+        : proc (p), rate (p.apvts, id::chRate), depth (p.apvts, id::chDepth), mix (p.apvts, id::chMix)
+    {
+        addHandle ({ "Velocidade / profundidade", { &rate, &depth },
+                     [this] { return juce::Point<float> (tx.toPx (0.25f / rate.get()), yv.toPx (depth.get() / 100.f)); },
+                     [this] (juce::Point<float> m)
+                     {
+                         rate.set (0.25f / juce::jmax (0.001f, tx.fromPx (m.x)));
+                         depth.set (100.f * juce::jlimit (0.f, 1.f, yv.fromPx (m.y)));
+                     },
+                     [this] { return rate.text() + ", profundidade " + depth.text(); } });
+        addHandle ({ "Mistura", { &mix },
+                     [this] { return juce::Point<float> (mixX, ym.toPx (mix.get() / 100.f)); },
+                     [this] (juce::Point<float> m) { mix.set (100.f * ym.fromPx (m.y)); },
+                     [this] { return mix.text(); } });
+    }
+
+    void resized() override
+    {
+        area = getLocalBounds().toFloat().reduced (8);
+        auto plot = area.reduced (44, 30).withTrimmedTop (6);
+        auto mixBar = plot.removeFromRight (70);
+        plot.removeFromRight (20);
+        tx = { 0.f, 4.f, plot.getX(), plot.getRight() };
+        yv = { -1.f, 1.f, plot.getBottom(), plot.getY() };
+        ym = { 0.f, 1.f, mixBar.getBottom(), mixBar.getY() };
+        mixArea = mixBar;
+        mixX = mixBar.getCentreX();
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool on = raw (id::chOn) > 0.5f;
+        const int mode = (int) raw (id::chMode);
+        const float w = raw (id::chWidth) / 100.f;
+        drawFrame (g, area);
+        static const char* names[] = { "CHORUS", "FLANGER", "PHASER", "VIBRATO" };
+        caption (g, juce::String ("LFO DO ") + names[juce::jlimit (0, 3, mode)] + " (como o efeito oscila no tempo)",
+                 area.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float t : { 0.25f, 0.5f, 1.f, 1.5f, 2.f, 3.f, 4.f })
+        {
+            gridLine (g, tx.toPx (t), yv.p1, tx.toPx (t), yv.p0);
+            caption (g, juce::String (t, t < 1.f ? 2 : 0) + " s", { tx.toPx (t) - 20, yv.p0 + 4, 40, 12 }, juce::Justification::centred);
+        }
+        gridLine (g, tx.p0, yv.toPx (0.f), tx.p1, yv.toPx (0.f), true);
+
+        // Lado direito: defasado 1/4 de ciclo (vibrato igual nos dois; phaser pela abertura).
+        const float rOff = mode == 3 ? 0.f : mode == 2 ? 0.25f * w : 0.25f;
+        auto wave = [&] (float off)
+        {
+            juce::Path p;
+            for (int i = 0; i <= 400; ++i)
+            {
+                const float x = tx.p0 + (tx.p1 - tx.p0) * (float) i / 400.f, t = tx.fromPx (x);
+                const float v = depth.get() / 100.f * std::sin (juce::MathConstants<float>::twoPi * (rate.get() * t + off));
+                if (i == 0) p.startNewSubPath (x, yv.toPx (v)); else p.lineTo (x, yv.toPx (v));
+            }
+            return p;
+        };
+        if (rOff > 0.f)
+        {
+            g.setColour ((on ? colours::ok : colours::dim).withAlpha (0.6f));
+            g.strokePath (wave (rOff), juce::PathStrokeType (1.4f));
+        }
+        g.setColour (on ? colours::amber : colours::dim);
+        g.strokePath (wave (0.f), juce::PathStrokeType (2.f));
+        caption (g, rOff > 0.f ? "laranja = esquerda, verde = direita" : "igual nos dois lados", area.reduced (12, 8).removeFromTop (14),
+                 juce::Justification::centredRight);
+
+        // Barra de mistura
+        g.setColour (colours::track);
+        g.fillRoundedRectangle (mixArea.withSizeKeepingCentre (14, mixArea.getHeight()), 4);
+        auto fill = mixArea.withSizeKeepingCentre (14, mixArea.getHeight());
+        fill = fill.withTop (ym.toPx (mix.get() / 100.f));
+        g.setColour ((on ? colours::ember : colours::dim).withAlpha (0.7f));
+        g.fillRoundedRectangle (fill, 4);
+        caption (g, "mistura", { mixArea.getX() - 10, mixArea.getBottom() + 4, mixArea.getWidth() + 20, 12 }, juce::Justification::centred);
+    }
+
+private:
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+
+    MilionProcessor& proc;
+    ParamLink rate, depth, mix;
+    juce::Rectangle<float> area, mixArea;
+    Axis tx, yv, ym;
+    float mixX = 0;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Amp: curva de saturação do tipo escolhido (drive) e o timbre de tom + médios + gabinete.
+class AmpGraph : public GraphView
+{
+public:
+    explicit AmpGraph (MilionProcessor& p)
+        : proc (p), drive (p.apvts, id::ampDrive), tone (p.apvts, id::ampTone), mid (p.apvts, id::ampMid)
+    {
+        addHandle ({ "Drive", { &drive },
+                     [this] { return juce::Point<float> (xin.toPx (kProbe), yout.toPx (shapeAt (kProbe, drive.get()))); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float target = yout.fromPx (m.y);
+                         drive.set (solveMonotonic (0.f, 100.f, target, [this] (float d) { return shapeAt (kProbe, d); }));
+                     },
+                     [this] { return drive.text(); } });
+        addHandle ({ "Tom", { &tone },
+                     [this] { return juce::Point<float> (fx.toPx (5000.f), ydb.toPx (respAt (5000.f, settings()))); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float target = ydb.fromPx (m.y);
+                         tone.set (solveMonotonic (0.f, 100.f, target, [this] (float v) { auto s = settings(); s.tone01 = v / 100.f; return respAt (5000.f, s); }));
+                     },
+                     [this] { return tone.text() + " (mais escuro / mais brilhante)"; } });
+        addHandle ({ "Médios"_u, { &mid },
+                     [this] { return juce::Point<float> (fx.toPx (750.f), ydb.toPx (respAt (750.f, settings()))); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float target = ydb.fromPx (m.y);
+                         mid.set (solveMonotonic (-12.f, 12.f, target, [this] (float v) { auto s = settings(); s.midDb = v; return respAt (750.f, s); }));
+                     },
+                     [this] { return mid.text(); } });
+    }
+
+    dsp::AmpSim::Settings settings() const
+    {
+        dsp::AmpSim::Settings s;
+        s.type = (int) raw (id::ampType); s.drive01 = drive.get() / 100.f; s.tone01 = tone.get() / 100.f;
+        s.midDb = mid.get(); s.cab = (int) raw (id::ampCab);
+        return s;
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().toFloat().reduced (8);
+        satArea = r.removeFromLeft (juce::jmin (r.getHeight(), r.getWidth() * 0.45f));
+        r.removeFromLeft (12);
+        toneArea = r;
+        auto sp = satArea.reduced (40, 30).withTrimmedTop (6);
+        xin = { -0.5f, 0.5f, sp.getX(), sp.getRight() };
+        yout = { -1.1f, 1.1f, sp.getBottom(), sp.getY() };
+        auto tp = toneArea.reduced (44, 30).withTrimmedTop (6);
+        fx = { 40.f, 16000.f, tp.getX(), tp.getRight(), Axis::Log };
+        ydb = { -30.f, 18.f, tp.getBottom(), tp.getY() };
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool on = raw (id::ampOn) > 0.5f;
+        const auto s = settings();
+        static const char* types[] = { "Limpo", "Crunch", "Overdrive", "Distorção", "Fuzz" };
+
+        drawFrame (g, satArea);
+        caption (g, "SATURAÇÃO: "_u + upperPt (juce::String::fromUTF8 (types[juce::jlimit (0, 4, s.type)])),
+                 satArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float v : { -0.5f, -0.25f, 0.f, 0.25f, 0.5f }) gridLine (g, xin.toPx (v), yout.p1, xin.toPx (v), yout.p0, v == 0.f);
+        for (float v : { -1.f, -0.5f, 0.f, 0.5f, 1.f }) gridLine (g, xin.p0, yout.toPx (v), xin.p1, yout.toPx (v), v == 0.f);
+        caption (g, "entrada", { xin.p0, yout.p0 + 4, xin.p1 - xin.p0, 12 }, juce::Justification::centred);
+        caption (g, "quanto mais curva, mais distorção"_u, { xin.p0, yout.p0 + 16, xin.p1 - xin.p0, 12 }, juce::Justification::centred);
+        juce::Path c;
+        for (int i = 0; i <= 200; ++i)
+        {
+            const float x = -0.5f + (float) i / 200.f;
+            const auto q = juce::Point<float> (xin.toPx (x), yout.toPx (juce::jlimit (-1.1f, 1.1f, shapeAt (x, drive.get()))));
+            if (i == 0) c.startNewSubPath (q); else c.lineTo (q);
+        }
+        g.setColour (on ? colours::amber : colours::dim);
+        g.strokePath (c, juce::PathStrokeType (2.2f));
+
+        drawFrame (g, toneArea);
+        caption (g, s.cab == dsp::AmpSim::NoCab ? "TIMBRE (tom e médios, sem gabinete)"_u : "TIMBRE (tom, médios e gabinete)"_u,
+                 toneArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float hz : { 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f })
+        {
+            gridLine (g, fx.toPx (hz), ydb.p1, fx.toPx (hz), ydb.p0);
+            caption (g, hz >= 1000 ? juce::String ((int) (hz / 1000)) + "k" : juce::String ((int) hz), { fx.toPx (hz) - 16, ydb.p0 + 4, 32, 12 }, juce::Justification::centred);
+        }
+        for (float db = -24.f; db <= 12.f; db += 12.f)
+        {
+            gridLine (g, fx.p0, ydb.toPx (db), fx.p1, ydb.toPx (db), db == 0.f);
+            caption (g, juce::String ((int) db) + " dB", { fx.p0 - 42, ydb.toPx (db) - 6, 38, 12 }, juce::Justification::centredRight);
+        }
+        const auto f = dsp::AmpSim::design (kSr, s);
+        juce::Path t;
+        for (int i = 0; i <= 200; ++i)
+        {
+            const float x = fx.p0 + (fx.p1 - fx.p0) * (float) i / 200.f;
+            const float db = juce::jlimit (-30.f, 18.f, (float) f.magnitudeDb (kSr, fx.fromPx (x)));
+            if (i == 0) t.startNewSubPath (x, ydb.toPx (db)); else t.lineTo (x, ydb.toPx (db));
+        }
+        g.setColour (on ? colours::amber : colours::dim);
+        g.strokePath (t, juce::PathStrokeType (2.f));
+    }
+
+private:
+    static constexpr float kProbe = 0.08f; // nível de entrada onde fica o ponto do drive
+    static constexpr double kSr = 48000.0;
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    float shapeAt (float x, float drivePct) const
+    {
+        const int type = (int) raw (id::ampType);
+        return dsp::AmpSim::shape (type, x * dsp::dbToGain (dsp::AmpSim::driveGainDb (type, drivePct / 100.f)));
+    }
+    static float respAt (float hz, const dsp::AmpSim::Settings& s) { return (float) dsp::AmpSim::design (kSr, s).magnitudeDb (kSr, hz); }
+
+    MilionProcessor& proc;
+    ParamLink drive, tone, mid;
+    juce::Rectangle<float> satArea, toneArea;
+    Axis xin, yout, fx, ydb;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Textura: a faixa onde ela age (frequência, largura, mistura) e a curva de saturação (rouquidão).
+class TextureGraph : public GraphView
+{
+public:
+    explicit TextureGraph (MilionProcessor& p)
+        : proc (p), freq (p.apvts, id::gritFreq), width (p.apvts, id::gritWidth), blend (p.apvts, id::gritBlend), drive (p.apvts, id::gritDrive)
+    {
+        addHandle ({ "Faixa / mistura", { &freq, &blend },
+                     [this] { return juce::Point<float> (fx.toPx (freq.get()), yb.toPx (blend.get() / 100.f)); },
+                     [this] (juce::Point<float> m) { freq.set (fx.fromPx (m.x)); blend.set (100.f * yb.fromPx (m.y)); },
+                     [this] { return freq.text() + ", mistura " + blend.text(); } });
+        addHandle ({ "Largura", { &width },
+                     [this]
+                     {
+                         const float r = edgeRatio (width.get());
+                         return juce::Point<float> (fx.toPx (freq.get() * r), yb.toPx (blend.get() / 100.f * 0.7071f));
+                     },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float r = juce::jmax (1.01f, fx.fromPx (m.x) / freq.get());
+                         width.set (1.4f * (r - 1.f / r)); // borda de -3 dB do passa-faixa: r - 1/r = 1/Q
+                     },
+                     [this] { return width.text(); } });
+        addHandle ({ "Rouquidão"_u, { &drive },
+                     [this] { return juce::Point<float> (xs.toPx (kProbe), ys.toPx (curveAt (kProbe, drive.get()))); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float target = ys.fromPx (m.y);
+                         drive.set (solveMonotonic (0.f, 100.f, target, [this] (float d) { return curveAt (kProbe, d); }));
+                     },
+                     [this] { return drive.text(); } });
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().toFloat().reduced (8);
+        satArea = r.removeFromRight (juce::jmin (r.getHeight(), r.getWidth() * 0.4f));
+        r.removeFromRight (12);
+        bandArea = r;
+        auto bp = bandArea.reduced (44, 30).withTrimmedTop (6);
+        fx = { 300.f, 12000.f, bp.getX(), bp.getRight(), Axis::Log };
+        yb = { 0.f, 1.f, bp.getBottom(), bp.getY() };
+        auto sp = satArea.reduced (40, 30).withTrimmedTop (6);
+        xs = { -0.3f, 0.3f, sp.getX(), sp.getRight() };
+        ys = { -0.3f, 0.3f, sp.getBottom(), sp.getY() };
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool on = raw (id::gritOn) > 0.5f;
+        drawFrame (g, bandArea);
+        caption (g, "ONDE A TEXTURA AGE"_u, bandArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float hz : { 500.f, 1000.f, 2000.f, 3000.f, 5000.f, 8000.f })
+        {
+            gridLine (g, fx.toPx (hz), yb.p1, fx.toPx (hz), yb.p0);
+            caption (g, hz >= 1000 ? juce::String (hz / 1000.f, 0) + "k" : juce::String ((int) hz), { fx.toPx (hz) - 16, yb.p0 + 4, 32, 12 }, juce::Justification::centred);
+        }
+        for (float v : { 0.25f, 0.5f, 0.75f, 1.f })
+        {
+            gridLine (g, fx.p0, yb.toPx (v), fx.p1, yb.toPx (v));
+            caption (g, juce::String (juce::roundToInt (v * 100)) + "%", { fx.p0 - 40, yb.toPx (v) - 6, 36, 12 }, juce::Justification::centredRight);
+        }
+        caption (g, "mistura do efeito por frequência"_u, { fx.p0, yb.p0 + 16, fx.p1 - fx.p0, 12 }, juce::Justification::centred);
+        const auto bp = dsp::BiquadCoeffs::bandPass (kSr, freq.get(), dsp::Grit::bandQ (width.get()));
+        juce::Path c;
+        c.startNewSubPath (fx.p0, yb.p0);
+        for (int i = 0; i <= 200; ++i)
+        {
+            const float x = fx.p0 + (fx.p1 - fx.p0) * (float) i / 200.f;
+            const float a = std::pow (10.f, (float) bp.magnitudeDb (kSr, fx.fromPx (x)) / 20.f);
+            c.lineTo (x, yb.toPx (blend.get() / 100.f * a));
+        }
+        c.lineTo (fx.p1, yb.p0);
+        c.closeSubPath();
+        g.setColour ((on ? colours::ember : colours::dim).withAlpha (0.2f));
+        g.fillPath (c);
+        g.setColour (on ? colours::amber : colours::dim);
+        g.strokePath (c, juce::PathStrokeType (2.f));
+
+        drawFrame (g, satArea);
+        caption (g, "SATURAÇÃO DA FAIXA"_u, satArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        gridLine (g, xs.toPx (0.f), ys.p1, xs.toPx (0.f), ys.p0, true);
+        gridLine (g, xs.p0, ys.toPx (0.f), xs.p1, ys.toPx (0.f), true);
+        g.setColour (juce::Colour (0xff4a3c32));
+        g.drawLine (xs.p0, ys.p0, xs.p1, ys.p1, 1.f);
+        juce::Path s;
+        for (int i = 0; i <= 160; ++i)
+        {
+            const float x = -0.3f + 0.6f * (float) i / 160.f;
+            const auto q = juce::Point<float> (xs.toPx (x), ys.toPx (juce::jlimit (-0.3f, 0.3f, curveAt (x, drive.get()))));
+            if (i == 0) s.startNewSubPath (q); else s.lineTo (q);
+        }
+        g.setColour (on ? colours::amber : colours::dim);
+        g.strokePath (s, juce::PathStrokeType (2.2f));
+        caption (g, "Caráter deixa a curva torta (mais áspera)"_u, { xs.p0, ys.p0 + 4, xs.p1 - xs.p0, 12 }, juce::Justification::centred);
+    }
+
+private:
+    static constexpr float kProbe = 0.2f;
+    static constexpr double kSr = 48000.0;
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    float curveAt (float x, float drivePct) const { return dsp::Grit::transfer (x, drivePct / 100.f, raw (id::gritCharacter) / 100.f); }
+    static float edgeRatio (float w)
+    {
+        const float q = (float) dsp::Grit::bandQ (w), k = 1.f / (2.f * q);
+        return std::sqrt (1.f + k * k) + k;
+    }
+
+    MilionProcessor& proc;
+    ParamLink freq, width, blend, drive;
+    juce::Rectangle<float> bandArea, satArea;
+    Axis fx, yb, xs, ys;
+};
+
+// ---------------------------------------------------------------------------------------------
 // Tela de edição manual: gráfico grande à esquerda e os controles do módulo à direita.
 class ManualEditor : public juce::Component
 {
