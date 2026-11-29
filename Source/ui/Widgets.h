@@ -198,6 +198,7 @@ public:
         slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
         slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
         slider.setColour (juce::Slider::textBoxTextColourId, colours::amber);
+        slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         addAndMakeVisible (slider);
         name.setText (label, juce::dontSendNotification);
         name.setJustificationType (juce::Justification::centred);
@@ -232,8 +233,32 @@ public:
         setTooltip (help::param (pid));
         att = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, pid, *this);
     }
+    // Modos de escuta ("Ouvir 's'", "Ouvir respiração") silenciam o resto da mixagem: ligados, ficam destacados.
+    void setListenStyle (bool b)
+    {
+        listen = b;
+        normalText = findColour (juce::ToggleButton::textColourId);
+        onStateChange = [this]
+        {
+            const auto c = listen && getToggleState() ? colours::amber : normalText;
+            if (findColour (juce::ToggleButton::textColourId) != c) setColour (juce::ToggleButton::textColourId, c);
+        };
+        onStateChange();
+    }
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const bool alert = listen && getToggleState();
+        juce::ToggleButton::paintButton (g, highlighted, down);
+        if (alert)
+        {
+            g.setColour (colours::amber.withAlpha (0.8f));
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.f, 1.2f);
+        }
+    }
 private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
+    bool listen = false;
+    juce::Colour normalText;
 };
 
 class ParamCombo : public juce::ComboBox
@@ -302,6 +327,7 @@ public:
             power->setTooltip ("Liga ou desliga este bloco."_u);
             powerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, powerParam, *power);
             addAndMakeVisible (*power);
+            power->onStateChange = [this] { repaint(); };
         }
     }
 
@@ -349,6 +375,33 @@ public:
         resized();
         repaint();
     }
+    // Apaga um controle que, no momento, não tem efeito (por exemplo, o limiar do gate com o gate desligado).
+    void setControlEnabled (const juce::String& pid, bool enabled)
+    {
+        if (auto it = byId.find (pid); it != byId.end() && it->second->isEnabled() != enabled)
+        {
+            it->second->setEnabled (enabled);
+            it->second->setAlpha (enabled ? 1.f : 0.35f);
+        }
+    }
+    // Destaca um alternador de escuta quando ligado.
+    void setListenToggle (const juce::String& pid)
+    {
+        if (auto it = byId.find (pid); it != byId.end())
+            if (auto* t = dynamic_cast<ParamToggle*> (it->second)) t->setListenStyle (true);
+    }
+    bool isPoweredOff() const { return power != nullptr && ! power->getToggleState(); }
+
+    // Bloco desligado: os controles ficam acinzentados (continuam editáveis).
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (! isPoweredOff()) return;
+        auto r = getLocalBounds().toFloat().reduced (4);
+        r.removeFromTop (28);
+        g.setColour (colours::panel.withAlpha (0.6f));
+        g.fillRoundedRectangle (r, 6);
+    }
+
     // Esconde/mostra um controle; o painel se reorganiza.
     void setControlVisible (const juce::String& pid, bool visible)
     {

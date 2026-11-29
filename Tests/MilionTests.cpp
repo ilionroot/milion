@@ -6,6 +6,8 @@
 #include "../Source/PluginEditor.h"
 #include "../Source/ui/PitchEditor.h"
 #include "../Source/ui/EqGraph.h"
+#include "../Source/ui/Help.h"
+#include "../Source/PluginEditor.h"
 
 namespace
 {
@@ -1423,6 +1425,36 @@ public:
     }
 };
 
+// =================================================================================================
+class InterfaceTests : public juce::UnitTest
+{
+public:
+    InterfaceTests() : juce::UnitTest ("Interface", "Milion") {}
+    void runTest() override
+    {
+        beginTest ("Todo bloco da aba Mix tem explicação (ⓘ), com os nomes novos"_u);
+        for (auto t : { "Entrada e microfone", "Entrada e captação", "Limpeza", "Ruído e gate", "EQ corretivo", "Compressor",
+                        "De-esser", "Ruído de cordas", "Timbre", "Rouquidão", "Saturação", "Amp", "Modulação", "Punch e dobra",
+                        "Delay", "Reverb", "Saída", "Nivelador e respiração", "Nivelador" })
+            expect (milion::help::module (juce::String::fromUTF8 (t)).isNotEmpty(), juce::String ("sem ajuda: ") + juce::String::fromUTF8 (t));
+
+        beginTest ("A janela abre nos dois modos"_u);
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            MilionProcessor p;
+            for (int mode : { 0, 1, 0 })
+            {
+                p.switchSource (mode);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                expect (ed != nullptr);
+                ed->setSize (1340, 760);
+                ed->setSize (1420, 820);
+            }
+        }
+    }
+};
+
+// =================================================================================================
 class PresetFeatureTests : public juce::UnitTest
 {
 public:
@@ -1524,6 +1556,7 @@ public:
     }
 };
 
+static InterfaceTests interfaceTests;
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;

@@ -6,7 +6,7 @@ namespace milion::ui
 {
 // Gráfico do EQ: curva total arrastável e espectro ao vivo no fundo.
 // Mostra as bandas livres do EQ visual (1 a 6) e também os EQs dos blocos da aba Mix
-// (corte de graves, Abafado, Nasal, Calor, Presença e Ar), que podem ser arrastados aqui.
+// (corte de graves, Abafado, Nasal, Calor, Presença e Brilho), que podem ser arrastados aqui.
 class EqGraph : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
@@ -32,7 +32,7 @@ public:
         builtIn ("Nasal", "N", eqcOn, nasalFreq, nasalGain, nasalQ, Eq::Bell);
         builtIn ("Calor", "C", toneOn, warmthFreq, warmthGain, nullptr, Eq::LowShelf);
         builtIn ("Presença"_u, "P", toneOn, presFreq, presGain, presQ, Eq::Bell);
-        builtIn ("Ar", "Ar", toneOn, airFreq, airGain, nullptr, Eq::HighShelf);
+        builtIn ("Brilho", "B", toneOn, airFreq, airGain, nullptr, Eq::HighShelf);
         firstFree = (int) nodes.size();
         static const juce::uint32 palette[] = { 0xffff6a2b, 0xffffb347, 0xff7bd88f, 0xff5cc8ff, 0xffb48cff, 0xffff7eb6 };
         for (int b = 0; b < kVeqBands; ++b)

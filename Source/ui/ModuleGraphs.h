@@ -984,7 +984,7 @@ public:
                          drive.set (solveMonotonic (0.f, 100.f, target, [this] (float d) { return shapeAt (kProbe, d); }));
                      },
                      [this] { return drive.text(); } });
-        addHandle ({ "Tom", { &tone },
+        addHandle ({ "Agudos", { &tone },
                      [this] { return juce::Point<float> (fx.toPx (5000.f), ydb.toPx (respAt (5000.f, settings()))); },
                      [this] (juce::Point<float> m)
                      {
@@ -1102,7 +1102,7 @@ public:
                      [this] { return juce::Point<float> (fx.toPx (freq.get()), yb.toPx (blend.get() / 100.f)); },
                      [this] (juce::Point<float> m) { freq.set (fx.fromPx (m.x)); blend.set (100.f * yb.fromPx (m.y)); },
                      [this] { return freq.text() + ", mistura " + blend.text(); } });
-        addHandle ({ "Largura", { &width },
+        addHandle ({ "Q", { &width },
                      [this]
                      {
                          const float r = edgeRatio (width.get());
@@ -1483,7 +1483,7 @@ public:
                          amount.set (solveMonotonic (0.f, 100.f, t, [this] (float a) { return outDb (kProbe, a, drive.get()); }));
                      },
                      [this] { return amount.text(); } });
-        addHandle ({ "Doubler (abertura / atraso)"_u, { &dblWidth, &dblDelay },
+        addHandle ({ "Dobra (estéreo / atraso)"_u, { &dblWidth, &dblDelay },
                      [this] { return juce::Point<float> (xPan.toPx (-dblWidth.get() / 100.f), yDly.toPx (dblDelay.get())); },
                      [this] (juce::Point<float> m) { dblWidth.set (-100.f * xPan.fromPx (m.x)); dblDelay.set (yDly.fromPx (m.y)); },
                      [this] { return "abertura " + dblWidth.text() + ", atraso " + dblDelay.text(); } });
@@ -1604,7 +1604,7 @@ public:
                      [this] { return juce::Point<float> (stereoCx + stereoR * width.get() / 200.f, stereoMid); },
                      [this] (juce::Point<float> m) { width.set (200.f * (m.x - stereoCx) / juce::jmax (1.f, stereoR)); },
                      [this] { return width.text() + (width.get() < 1.f ? " (mono)" : width.get() > 100.f ? " (mais largo)" : ""); } });
-        addHandle ({ "Mix geral", { &mix },
+        addHandle ({ "Processado", { &mix },
                      [this] { return mixBar.handleAt (mix.get()); },
                      [this] (juce::Point<float> m) { mix.set (mixBar.y.fromPx (m.y)); },
                      [this] { return mix.text(); } });
