@@ -417,6 +417,7 @@ public:
     juce::Button* getEditButton() const { return edit.get(); }
 
     // Muda o título (e a explicação do ⓘ, que é procurada pelo título).
+    const juce::String& getModuleTitle() const { return title; }
     void setTitle (const juce::String& t)
     {
         if (t == title) return;

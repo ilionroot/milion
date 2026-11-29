@@ -61,6 +61,7 @@ Source/
     EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
     OneKnobPage.h         # aba Simples (modo "um botão")
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
+Tools/Shots.cpp           # MilionRender shots: gera as capturas de tela de docs/images
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
 installer/                # distribution.xml e recursos do instalador
 .github/workflows/        # CI
@@ -136,6 +137,13 @@ build/MilionRender_artefacts/Release/MilionRender entrada.wav saida.wav "Rouco P
 - `-` no lugar do preset usa os valores padrão.
 - `analisar` roda o Analisar no arquivo antes de processar (e imprime o resumo).
 - `MILION_DUMP=1` (variável de ambiente) lista todos os parâmetros antes de processar.
+
+### Capturas de tela (docs/images)
+As imagens do README e do guia saem da própria interface, com uma voz sintética tocando (medidores, analisador do EQ e afinação com notas gravadas):
+```bash
+build/MilionRender_artefacts/Release/MilionRender shots docs/images
+```
+Gera `mix`, `ajuda`, `editar`, `simples`, `eq-visual`, `afinacao`, `harmonias` e `violao` (PNG, 1420x820). No Linux sem tela, rode dentro de `xvfb-run -a -s "-screen 0 1920x1080x24"` com um gerenciador de janelas leve (ex.: `openbox &` antes); sem ele o X recusa a janela. Depois de mudar a interface, gere de novo e confira as imagens antes do PR.
 
 ### Testes automatizados (MilionTests)
 ```bash

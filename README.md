@@ -13,7 +13,7 @@
   <img alt="Formatos" src="https://img.shields.io/badge/formatos-AU%20%7C%20VST3%20%7C%20App-blue">
 </p>
 
-<p align="center"><img src="docs/images/mix.jpg" alt="Tela principal do Milion" width="900"></p>
+<p align="center"><img src="docs/images/mix.png" alt="Aba Mix do Milion: blocos em 5 colunas na ordem da cadeia" width="900"></p>
 
 ---
 
@@ -40,12 +40,12 @@
 
 <table>
   <tr>
-    <td><img src="docs/images/afinacao.jpg" alt="Afinação manual"></td>
-    <td><img src="docs/images/ajuda.jpg" alt="Ajuda em cada bloco"></td>
+    <td><img src="docs/images/simples.png" alt="Aba Simples com as cinco macros"></td>
+    <td><img src="docs/images/editar.png" alt="Edição manual do compressor"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Aba Afinação: automático ou nota por nota</sub></td>
-    <td align="center"><sub>Botão ⓘ: explicação de cada bloco</sub></td>
+    <td align="center"><sub>Aba Simples: cinco botões que mexem na cadeia inteira</sub></td>
+    <td align="center"><sub>Botão Editar: curva do compressor arrastável</sub></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/images/eq-visual.png" alt="EQ visual com analisador"></td>
@@ -54,10 +54,20 @@
     <td colspan="2" align="center"><sub>Aba EQ: pontos arrastáveis sobre o espectro ao vivo</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/presets-violao.jpg" alt="Presets de violão"></td>
+    <td><img src="docs/images/afinacao.png" alt="Afinação manual com as notas gravadas"></td>
+    <td><img src="docs/images/harmonias.png" alt="Aba Harmonias com três vozes"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Modo Violão/Guitarra: presets de aço, nylon e "som de guitarra"</sub></td>
+    <td align="center"><sub>Aba Afinação: automático ou nota por nota</sub></td>
+    <td align="center"><sub>Aba Harmonias: até 3 vozes extras no tom</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/violao.png" alt="Modo Violão/Guitarra com o bloco Amp"></td>
+    <td><img src="docs/images/ajuda.png" alt="Balão de ajuda de um bloco"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Modo Violão/Guitarra: aparece o Amp, presets de aço, nylon e guitarra</sub></td>
+    <td align="center"><sub>Botão ⓘ: explicação de cada bloco</sub></td>
   </tr>
 </table>
 
