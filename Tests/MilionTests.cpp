@@ -1272,6 +1272,33 @@ public:
             expectGreaterThan (r, -22.f);
         }
 
+        beginTest ("Controle num preset com rider deixa a voz mais constante, sem bombear"_u);
+        {
+            auto sig = voiceLike (3.0);
+            const int g0 = (int) (1.5 * kSr);
+            const auto& list = milion::factoryPresets();
+            int idx = -1;
+            for (int k = 0; k < (int) list.size(); ++k) if (list[(size_t) k].name == "Sertanejo Atual") { idx = k; break; }
+            expect (idx >= 0);
+            auto spread = [&] (float ctl)
+            {
+                MilionProcessor p; p.setCurrentProgram (juce::jmax (0, idx));
+                expect (p.apvts.getRawParameterValue ("riderOn")->load() > 0.5f);
+                setParam (p, "macroControl", ctl);
+                return levelSpreadDb (render (p, sig), g0);
+            };
+            float prev = spread (0);
+            const float s0 = prev;
+            for (float c : { 25.f, 50.f, 75.f, 100.f })
+            {
+                const float s = spread (c);
+                logMessage ("Controle " + juce::String (c) + ": " + juce::String (s, 2) + " dB");
+                expectLessOrEqual (s, prev + 0.1f, "subir o Controle não deve deixar o nível mais irregular");
+                prev = s;
+            }
+            expectLessThan (prev, s0, "Controle no máximo deve nivelar mais que no zero");
+        }
+
         beginTest ("Trocar de preset zera as macros e salvar guarda elas"_u);
         {
             MilionProcessor p;
@@ -1396,6 +1423,107 @@ public:
     }
 };
 
+class PresetFeatureTests : public juce::UnitTest
+{
+public:
+    PresetFeatureTests() : juce::UnitTest ("Presets com os recursos novos", "Milion") {}
+
+    static const milion::Preset* find (const juce::String& name)
+    {
+        for (auto& pr : milion::factoryPresets()) if (pr.name == name) return &pr;
+        return nullptr;
+    }
+    static bool has (const milion::Preset& pr, const juce::String& pid, float* value = nullptr)
+    {
+        for (auto& [k, v] : pr.values) if (pid == k) { if (value != nullptr) *value = v; return true; }
+        return false;
+    }
+    static bool isOn (const milion::Preset& pr, const char* pid) { float v = 0; return has (pr, pid, &v) && v > 0.5f; }
+
+    void runTest() override
+    {
+        const auto& list = milion::factoryPresets();
+
+        beginTest ("Rider, de-breath e EQ visual aparecem nos presets"_u);
+        {
+            int rider = 0, breathCount = 0, eq = 0;
+            for (auto& pr : list)
+            {
+                rider += isOn (pr, "riderOn") ? 1 : 0;
+                breathCount += isOn (pr, "breathOn") ? 1 : 0;
+                for (int b = 0; b < milion::kVeqBands; ++b)
+                    if (has (pr, milion::veqId (b, milion::VeqField::Type))) { ++eq; break; }
+            }
+            logMessage (juce::String (rider) + " com rider, " + juce::String (breathCount) + " com de-breath, "
+                        + juce::String (eq) + " com banda livre do EQ");
+            expectGreaterThan (rider, 40);
+            expectGreaterThan (breathCount, 30);
+            expectGreaterOrEqual (eq, 7);
+        }
+
+        beginTest ("Cada recurso novo só onde faz sentido"_u);
+        for (auto& pr : list)
+        {
+            float src = 0; has (pr, "source", &src);
+            const bool guitar = src > 0.5f;
+            // Harmonias dependem do tom da música: só nos presets próprios.
+            if (isOn (pr, "harmOn")) expect (pr.category == "Harmonias", pr.name + ": harmonias fora da categoria Harmonias");
+            // O de-breath não age no modo Violão; ligá-lo lá só confundiria.
+            if (guitar) expect (! isOn (pr, "breathOn"), pr.name + ": de-breath num preset de violão"_u);
+            // As macros do modo um botão começam no zero: o preset é o som de partida.
+            for (auto m : { "macroPresence", "macroRasp", "macroSpace", "macroBright", "macroControl" })
+                expect (! has (pr, m), pr.name + ": preset não deve mexer nas macros");
+            // De-breath abaixa, nunca realça, nos presets de fábrica.
+            float g = 0;
+            if (isOn (pr, "breathOn") && has (pr, "breathGain", &g)) expectLessThan (g, 0.f, pr.name);
+        }
+
+        beginTest ("O caráter de cada estilo continua"_u);
+        {
+            float bossa = 0, sertanejo = 0, rapSpeed = 0, gtrSpeed = 0;
+            auto* b = find ("Bossa Sussurrada"); auto* s = find ("Sertanejo Atual");
+            auto* r = find ("Rap Seco na Cara"); auto* g = find ("Aço - Dedilhado"_u);
+            expect (b && s && r && g);
+            if (! (b && s && r && g)) return;
+            has (*b, "riderAmount", &bossa); has (*s, "riderAmount", &sertanejo);
+            has (*r, "riderSpeed", &rapSpeed); has (*g, "riderSpeed", &gtrSpeed);
+            expectLessThan (bossa, sertanejo, "bossa deve nivelar menos que o sertanejo");
+            expectLessThan (rapSpeed, gtrSpeed, "o rap segue cada sílaba; o violão, a frase"_u);
+            expect (! isOn (*b, "breathOn"), "a bossa mantém as respirações naturais"_u);
+            for (auto name : { "Rouquidão Suave"_u, "Soul Vintage"_u, "Aço - Batida"_u })
+                if (auto* pr = find (name)) expect (! isOn (*pr, "riderOn"), name + ": a dinâmica faz parte do som");
+        }
+
+        beginTest ("Trocar de preset não mexe na baixa latência"_u);
+        {
+            MilionProcessor p;
+            p.setLowLatency (true);
+            for (int i = 0; i < p.getNumPrograms(); ++i) p.setCurrentProgram (i);
+            expect (p.isLowLatency(), "a baixa latência é escolha de quem grava, não do preset"_u);
+            p.setLowLatency (false);
+            p.setCurrentProgram (0);
+            expect (! p.isLowLatency(), "preset não deve ligar a baixa latência"_u);
+        }
+
+        beginTest ("Bandas do EQ visual chegam ao processador"_u);
+        {
+            const auto& all = milion::factoryPresets();
+            for (int i = 0; i < (int) all.size(); ++i)
+            {
+                if (all[(size_t) i].name != "Lo-fi Quarto") continue;
+                MilionProcessor p; p.setCurrentProgram (i);
+                const auto band = [&] (milion::VeqField f) { return p.apvts.getRawParameterValue (milion::veqId (5, f))->load(); };
+                expectEquals ((int) band (milion::VeqField::Type), (int) milion::VeqHighCut);
+                expect (band (milion::VeqField::On) > 0.5f);
+                expectWithinAbsoluteError (band (milion::VeqField::Freq), 6500.f, 5.f);
+                // Trocar para outro preset devolve a banda ao padrão.
+                p.setCurrentProgram (0);
+                expectEquals ((int) band (milion::VeqField::Type), milion::veqDefaults()[5].type);
+            }
+        }
+    }
+};
+
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
@@ -1410,6 +1538,7 @@ static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
 static RiderBreathTests riderBreathTests;
+static PresetFeatureTests presetFeatureTests;
 
 int main()
 {
