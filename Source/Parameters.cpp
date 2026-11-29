@@ -232,7 +232,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     // Saída
     p.f (width, "Abertura estéreo"_u, 0.f, 200.f, 100.f, pct(), 1.f);
-    p.b (limOn, "Limitador", true);
+    p.b (limOn, "Proteção contra estouro"_u, true);
     p.f (limCeiling, "Teto", -12.f, 0.f, -1.f, dB(), 0.1f);
 
     // EQ visual (aba EQ)

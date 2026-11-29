@@ -75,7 +75,7 @@ void MilionProcessor::syncCustomMic()
 
 int MilionProcessor::latencyFor (bool lowLatencyMode, bool engineInPath) const
 {
-    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency();
+    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency() + limiter.lookaheadLatency();
     return engineInPath ? pitchLow.getLatency() : 0;
 }
 
@@ -127,6 +127,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     for (auto& d : pitchBypassDelay) d.prepare (pitch.getLatency() + 8);
     for (auto& d : dryDelay) d.prepare (latencyFor (false, true) + 8);
     lastLowLatency = lowLatency.load();
+    limiter.setLookahead (! lastLowLatency);
+    limiter.reset();
     totalLatency = latencyFor (lastLowLatency, engineFeedsOutput());
     activeLatency.store (totalLatency);
     cancelPendingUpdate();
@@ -328,6 +330,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             harmMixer.reset();
             if (! low) denoiser.reset();
             for (auto& d : pitchBypassDelay) d.reset();
+            limiter.setLookahead (! low);
             lastLowLatency = low;
         }
         if (want != totalLatency)
@@ -380,11 +383,12 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         work.applyGainRamp (0, 0, n, inGainSm, inTarget); work.applyGainRamp (1, 0, n, inGainSm, inTarget);
         inGainSm = inTarget;
 
-        // Cópia seca para o Mix geral (alinhada pela latência total).
+        // Cópia seca para o Mix geral (alinhada pela latência até a proteção, que fica depois do mix).
+        const int dryLatency = totalLatency - limiter.latencySamples();
         for (int c = 0; c < 2; ++c)
         {
             float* d = dry.getWritePointer (c);
-            for (int i = 0; i < n; ++i) { dryDelay[(size_t) c].push (w[c][i]); d[i] = dryDelay[(size_t) c].readInt (totalLatency); }
+            for (int i = 0; i < n; ++i) { dryDelay[(size_t) c].push (w[c][i]); d[i] = dryDelay[(size_t) c].readInt (dryLatency); }
         }
 
         // Assistente ouve o sinal cru (após o ganho de entrada).
@@ -529,9 +533,6 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         work.applyGainRamp (0, 0, n, outGainSm, outTarget); work.applyGainRamp (1, 0, n, outGainSm, outTarget);
         outGainSm = outTarget;
 
-        if (on (id::limOn)) limiter.process (w, 2, n, p (id::limCeiling));
-        meters.limGr.store (on (id::limOn) ? limiter.getGainReductionDb() : 0.f);
-
         // Mix geral.
         const float mixT = p (id::mix) / 100.f;
         for (int c = 0; c < 2; ++c)
@@ -544,6 +545,14 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             }
         }
         mixSm = mixT;
+
+        // Proteção contra estouro: o último estágio, depois de tudo que soma volume (efeitos,
+        // estéreo, saída e o mix com o som seco). Mesmo desligada mantém o atraso (latência fixa).
+        const bool protect = on (id::limOn);
+        limiter.process (w, 2, n, p (id::limCeiling), protect);
+        meters.limGr.store (protect ? limiter.getGainReductionDb() : 0.f);
+        if (limiter.takeInputPeak() > 1.0f && protect) meters.saved.store (true);
+        if (limiter.takeOutputPeak() > 1.0f) meters.clipped.store (true);
 
         meters.outDb.store (peakDb (work, 2, n));
 
