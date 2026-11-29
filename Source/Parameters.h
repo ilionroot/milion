@@ -79,6 +79,13 @@ inline const std::array<MicProfileDef, 4>& guitarProfiles()
     return p;
 }
 
+// Intervalos das vozes extras (mesma ordem de dsp::HarmonyInterval).
+inline juce::StringArray harmonyIntervals()
+{
+    return { "Oitava abaixo", "6ª abaixo"_u, "5ª abaixo"_u, "4ª abaixo"_u, "3ª abaixo"_u, "Uníssono (dobra)"_u,
+             "3ª acima"_u, "4ª acima"_u, "5ª acima"_u, "6ª acima"_u, "Oitava acima" };
+}
+
 inline juce::StringArray delayDivisions()
 {
     return { "1/2", "1/4 pontuada", "1/4", "1/4 tercina", "1/8 pontuada", "1/8", "1/8 tercina", "1/16" };
@@ -143,7 +150,24 @@ namespace id
     MILION_ID (rvbDamp) MILION_ID (rvbLowCut) MILION_ID (rvbMod) MILION_ID (rvbDuck) MILION_ID (rvbMix)
 
     MILION_ID (width) MILION_ID (limOn) MILION_ID (limCeiling)
+
+    // Harmonias: 2ª, 3ª e 4ª vozes.
+    MILION_ID (harmOn) MILION_ID (harmMode)
+    MILION_ID (hv1On) MILION_ID (hv1Interval) MILION_ID (hv1Level) MILION_ID (hv1Pan) MILION_ID (hv1Formant) MILION_ID (hv1Humanize)
+    MILION_ID (hv2On) MILION_ID (hv2Interval) MILION_ID (hv2Level) MILION_ID (hv2Pan) MILION_ID (hv2Formant) MILION_ID (hv2Humanize)
+    MILION_ID (hv3On) MILION_ID (hv3Interval) MILION_ID (hv3Level) MILION_ID (hv3Pan) MILION_ID (hv3Formant) MILION_ID (hv3Humanize)
 #undef MILION_ID
+
+// Parâmetros de cada voz extra (índice 0 = 2ª voz).
+struct HarmonyVoiceIds { const char *on, *interval, *level, *pan, *formant, *humanize; };
+inline const std::array<HarmonyVoiceIds, 3>& harmonyVoices()
+{
+    static const std::array<HarmonyVoiceIds, 3> v {{
+        { hv1On, hv1Interval, hv1Level, hv1Pan, hv1Formant, hv1Humanize },
+        { hv2On, hv2Interval, hv2Level, hv2Pan, hv2Formant, hv2Humanize },
+        { hv3On, hv3Interval, hv3Level, hv3Pan, hv3Formant, hv3Humanize } }};
+    return v;
+}
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

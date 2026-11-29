@@ -166,6 +166,17 @@ inline juce::String module (const juce::String& title)
           "• Encaixar na escala: coloca todas as notas na nota da escala mais próxima.\n"
           "• Voltar ao original: desfaz as mudanças.\n"
           "• Correção das notas: 0% só move a nota inteira e mantém deslizes e vibrato; 100% deixa a nota reta, cravada no alvo."_u },
+        { "Harmonias"_u,
+          "Cria até 3 vozes extras a partir da sua voz, como um coro cantando junto.\n\n"
+          "• Escala (automático): cada voz segue a sua melodia num intervalo da escala (3ª, 5ª, oitava...). "
+          "Usa o Tom e a Escala daqui, que são os mesmos da aba Afinação. Acerte o tom (ou use Analisar) para as vozes não desafinarem.\n"
+          "• MIDI (teclado): as notas que você segura no teclado viram as vozes, da mais grave para a mais aguda. "
+          "Funciona em DAWs que mandam MIDI para efeitos (VST3, app independente). No GarageBand use o modo Escala.\n\n"
+          "As vozes entram antes do EQ, compressor e reverb, então soam na mesma sala que a voz principal. "
+          "Funciona melhor com voz solo (uma nota por vez)."_u },
+        { "2ª voz"_u, "Primeira voz extra. Escolha o intervalo e ajuste volume, posição, timbre e quanto ela soa 'humana'."_u },
+        { "3ª voz"_u, "Segunda voz extra. Escolha o intervalo e ajuste volume, posição, timbre e quanto ela soa 'humana'."_u },
+        { "4ª voz"_u, "Terceira voz extra. Escolha o intervalo e ajuste volume, posição, timbre e quanto ela soa 'humana'."_u },
     };
     auto it = m.find (title);
     return it != m.end() ? it->second : juce::String();
@@ -282,6 +293,26 @@ inline juce::String param (const juce::String& pid)
         { "pitchAmount", "Quanto da correção aplicar."_u },
         { "pitchTranspose", "Sobe ou desce a voz em semitons."_u },
         { "pitchFormant", "Timbre mais fino ou mais grosso, sem mudar a nota."_u },
+        { "harmOn", "Liga as vozes extras (harmonias)."_u },
+        { "harmMode", "Escala = as vozes seguem a escala sozinhas. MIDI = as notas do teclado definem as vozes."_u },
+        { "hv1On", "Liga ou desliga esta voz."_u },
+        { "hv1Interval", "Distância desta voz até a sua, contada na escala (no modo MIDI vale a nota do teclado)."_u },
+        { "hv1Level", "Volume desta voz."_u },
+        { "hv1Pan", "Posição no estéreo: E = esquerda, C = centro, D = direita."_u },
+        { "hv1Formant", "Timbre da voz: mais fina (+) ou mais grossa (-), para soar como outra pessoa."_u },
+        { "hv1Humanize", "Leve atraso e desafinação próprios, como alguém cantando junto de verdade."_u },
+        { "hv2On", "Liga ou desliga esta voz."_u },
+        { "hv2Interval", "Distância desta voz até a sua, contada na escala (no modo MIDI vale a nota do teclado)."_u },
+        { "hv2Level", "Volume desta voz."_u },
+        { "hv2Pan", "Posição no estéreo: E = esquerda, C = centro, D = direita."_u },
+        { "hv2Formant", "Timbre da voz: mais fina (+) ou mais grossa (-), para soar como outra pessoa."_u },
+        { "hv2Humanize", "Leve atraso e desafinação próprios, como alguém cantando junto de verdade."_u },
+        { "hv3On", "Liga ou desliga esta voz."_u },
+        { "hv3Interval", "Distância desta voz até a sua, contada na escala (no modo MIDI vale a nota do teclado)."_u },
+        { "hv3Level", "Volume desta voz."_u },
+        { "hv3Pan", "Posição no estéreo: E = esquerda, C = centro, D = direita."_u },
+        { "hv3Formant", "Timbre da voz: mais fina (+) ou mais grossa (-), para soar como outra pessoa."_u },
+        { "hv3Humanize", "Leve atraso e desafinação próprios, como alguém cantando junto de verdade."_u },
     };
     auto it = m.find (pid);
     return it != m.end() ? it->second : juce::String();
