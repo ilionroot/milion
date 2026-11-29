@@ -36,7 +36,6 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **EQ visual com analisador** | Curva arrastável com espectro ao vivo no fundo, como os EQs de estúdio. | 🔴 | M |
 | **Saturação com tipos** | Fita, válvula, transformador; com controle de mistura. | 🟠 | P |
 | **Exciter / "sparkle"** (como o VOXA) | Realça os detalhes do topo e as nuances baixinhas da voz. | 🟠 | P |
 | **Reverb com EQ e "freeze"** | EQ da cauda e congelar o reverb (pads). | 🟢 | P |
@@ -79,6 +78,5 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 2. **Desfazer/Refazer no piano-roll** e **macros de correção**: rápidos e muito úteis.
 3. **Modo de baixa latência**: para gravar ouvindo o efeito.
 4. ✅ **Vocal rider + de-breath**: o "mixador automático" de voz (feito).
-5. **EQ visual com analisador**.
-6. **Assinatura/notarização** quando houver conta Apple Developer.
-7. **Builds para Windows e Linux** no CI.
+5. **Assinatura/notarização** quando houver conta Apple Developer.
+6. **Builds para Windows e Linux** no CI.

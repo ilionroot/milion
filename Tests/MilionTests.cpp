@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
+#include "../Source/ui/EqGraph.h"
 
 namespace
 {
@@ -481,6 +482,169 @@ public:
     }
 };
 
+// =================================================================================================
+juce::AudioBuffer<float> sine (double seconds, float hz, float amp = 0.25f)
+{
+    const int n = (int) (seconds * kSr);
+    juce::AudioBuffer<float> b (2, n);
+    for (int i = 0; i < n; ++i)
+    {
+        const float s = amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / kSr);
+        b.setSample (0, i, s); b.setSample (1, i, s);
+    }
+    return b;
+}
+
+// Ganho (dB) do plugin numa frequência, medido com uma senoide (ignora o começo e a cauda).
+float measuredGainDb (MilionProcessor& p, float hz)
+{
+    const auto in = sine (1.0, hz);
+    const auto out = render (p, in);
+    const int start = (int) (0.4 * kSr), len = (int) (0.5 * kSr);
+    return rmsDb (out, start, len) - rmsDb (in, start, len);
+}
+
+void setBand (MilionProcessor& p, int band, int type, float hz, float gain, float q)
+{
+    using milion::VeqField; using milion::veqId;
+    setParam (p, "veqOn", 1);
+    setParam (p, veqId (band, VeqField::On), 1);
+    setParam (p, veqId (band, VeqField::Type), (float) type);
+    setParam (p, veqId (band, VeqField::Freq), hz);
+    setParam (p, veqId (band, VeqField::Gain), gain);
+    setParam (p, veqId (band, VeqField::Q), q);
+}
+
+class VisualEqTests : public juce::UnitTest
+{
+public:
+    VisualEqTests() : juce::UnitTest ("EQ visual e analisador", "Milion") {}
+    void runTest() override
+    {
+        using namespace milion;
+        beginTest ("Banda em sino sobe só onde deve"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 2, VeqBell, 1000.f, 6.f, 1.f);
+            const float at1k = measuredGainDb (p, 1000.f), at100 = measuredGainDb (p, 100.f), at10k = measuredGainDb (p, 10000.f);
+            logMessage ("1 kHz " + juce::String (at1k, 2) + " dB, 100 Hz " + juce::String (at100, 2) + " dB, 10 kHz " + juce::String (at10k, 2) + " dB");
+            expectWithinAbsoluteError (at1k, 6.f, 0.3f);
+            expectWithinAbsoluteError (at100, 0.f, 0.5f);
+            expectWithinAbsoluteError (at10k, 0.f, 0.5f);
+        }
+        beginTest ("Corta graves e prateleira aguda"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 0, VeqLowCut, 200.f, 0.f, 0.71f);
+            setBand (p, 5, VeqHighShelf, 8000.f, -9.f, 0.71f);
+            const float lo = measuredGainDb (p, 50.f), hi = measuredGainDb (p, 16000.f), mid = measuredGainDb (p, 1500.f);
+            logMessage ("50 Hz " + juce::String (lo, 1) + " dB, 1,5 kHz " + juce::String (mid, 1) + " dB, 16 kHz " + juce::String (hi, 1) + " dB");
+            expectLessThan (lo, -20.f);
+            expectWithinAbsoluteError (hi, -9.f, 1.0f);
+            expectWithinAbsoluteError (mid, 0.f, 0.6f);
+        }
+        beginTest ("Desligar o EQ visual volta ao som original"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 3, VeqBell, 2000.f, 9.f, 2.f);
+            setParam (p, "veqOn", 0);
+            const auto in = voiceLike (2.0);
+            expectLessThan (residualDb (in, render (p, in)), -80.f);
+        }
+        beginTest ("O gráfico mostra o que o áudio faz (EQ visual + blocos da aba Mix)"_u);
+        {
+            MilionProcessor p; allOff (p);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock); p.prepareToPlay (kSr, kBlock);
+            setParam (p, "toneOn", 1); setParam (p, "presGain", 5.f); setParam (p, "airGain", 0.f); setParam (p, "warmthGain", -3.f);
+            setParam (p, "eqcOn", 1); setParam (p, "mudGain", -4.f); setParam (p, "nasalGain", 2.f);
+            setBand (p, 1, VeqNotch, 6000.f, 0.f, 4.f);
+            ui::EqGraph graph (p);
+            for (float hz : { 80.f, 250.f, 1000.f, 3000.f, 5000.f, 12000.f })
+            {
+                const float drawn = (float) graph.totalResponseDb (hz), heard = measuredGainDb (p, hz);
+                logMessage (juce::String (hz) + " Hz: gráfico "_u + juce::String (drawn, 2) + " dB, áudio "_u + juce::String (heard, 2) + " dB");
+                expectWithinAbsoluteError (heard, drawn, 0.35f);
+            }
+        }
+        beginTest ("Arrastar um ponto muda os parâmetros certos"_u);
+        {
+            MilionProcessor p;
+            ui::EqGraph graph (p);
+            const int pres = graph.nodeIndex ("Presença"_u), band = graph.nodeIndex ("Banda 4");
+            expectGreaterOrEqual (pres, 0); expectGreaterOrEqual (band, 0);
+            graph.moveNode (pres, 2500.f, 4.5f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("presFreq")->load(), 2500.f, 1.f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("presGain")->load(), 4.5f, 0.06f);
+            graph.moveNode (band, 700.f, 30.f); // passa do limite: fica no máximo
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue (veqId (3, VeqField::Freq))->load(), 700.f, 1.f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue (veqId (3, VeqField::Gain))->load(), 18.f, 0.01f);
+            const int hp = graph.nodeIndex ("Corte de graves");
+            const float gainBefore = p.apvts.getRawParameterValue ("mudGain")->load();
+            graph.moveNode (hp, 120.f, -10.f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("hpfFreq")->load(), 120.f, 1.f);
+            expectEquals (p.apvts.getRawParameterValue ("mudGain")->load(), gainBefore);
+        }
+        beginTest ("Mudar o ganho no meio do som não estala"_u);
+        {
+            MilionProcessor p; allOff (p);
+            setBand (p, 2, VeqBell, 1000.f, 0.f, 1.f);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock); p.prepareToPlay (kSr, kBlock);
+            const auto in = sine (1.0, 1000.f, 0.2f);
+            juce::AudioBuffer<float> blk (2, kBlock);
+            juce::MidiBuffer m;
+            float maxStep = 0, prev = 0;
+            for (int pos = 0; pos + kBlock <= in.getNumSamples(); pos += kBlock)
+            {
+                if (pos == 20 * kBlock) setParam (p, veqId (2, VeqField::Gain), 12.f); // salto de 12 dB de uma vez
+                for (int c = 0; c < 2; ++c) blk.copyFrom (c, 0, in, c, pos, kBlock);
+                p.processBlock (blk, m);
+                for (int i = 0; i < kBlock; ++i) { const float y = blk.getSample (0, i); if (pos > 4 * kBlock) maxStep = std::max (maxStep, std::abs (y - prev)); prev = y; }
+            }
+            // Senoide de 1 kHz com +12 dB: a maior diferença entre amostras é ~0,8 * 2π * 1000/44100 ≈ 0,11.
+            const float steady = 0.2f * dsp::dbToGain (12.f) * 2.f * juce::MathConstants<float>::pi * 1000.f / (float) kSr;
+            logMessage ("maior passo " + juce::String (maxStep, 4) + " (regime: " + juce::String (steady, 4) + ")");
+            expectLessThan (maxStep, steady * 1.15f);
+        }
+        beginTest ("Analisador acha a frequência e o nível de uma senoide"_u);
+        {
+            dsp::SpectrumAnalyzer an;
+            const auto s = sine (0.2, 1000.f, 0.5f);
+            std::vector<float> out (240);
+            an.analyse (s.getReadPointer (0), kSr, 20.f, 20000.f, out);
+            const auto it = std::max_element (out.begin(), out.end());
+            const float peakHz = 20.f * std::pow (1000.f, (float) (it - out.begin()) / 239.f);
+            logMessage ("pico em " + juce::String (peakHz, 0) + " Hz com " + juce::String (*it, 1) + " dB");
+            expectWithinAbsoluteError (peakHz, 1000.f, 60.f);
+            expectWithinAbsoluteError (*it, -6.f, 1.5f);
+            expectLessThan (out[(size_t) std::lround (239.f * std::log (100.f / 20.f) / std::log (1000.f))], -50.f);
+        }
+        beginTest ("O analisador só ouve quando a aba EQ pede"_u);
+        {
+            MilionProcessor p; allOff (p);
+            render (p, sine (0.1, 440.f));
+            expectEquals ((int) p.tapAfterEq.samplesWritten(), 0);
+            p.analyzerWanted.store (true);
+            render (p, sine (0.1, 440.f));
+            expectGreaterThan ((int) p.tapAfterEq.samplesWritten(), 4000);
+            expectEquals ((int) p.tapBeforeEq.samplesWritten(), (int) p.tapAfterEq.samplesWritten());
+        }
+        beginTest ("Bandas e modo do analisador sobrevivem a salvar e reabrir"_u);
+        {
+            MilionProcessor a;
+            setBand (a, 4, VeqHighCut, 9000.f, 0.f, 0.9f);
+            ui::EqGraph ga (a);
+            ga.setAnalyzerMode (ui::EqGraph::AnalyzerAfter);
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            MilionProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expectEquals ((int) b.apvts.getRawParameterValue (veqId (4, VeqField::Type))->load(), (int) VeqHighCut);
+            expectWithinAbsoluteError (b.apvts.getRawParameterValue (veqId (4, VeqField::Freq))->load(), 9000.f, 1.f);
+            ui::EqGraph gb (b);
+            expectEquals (gb.analyzerMode(), (int) ui::EqGraph::AnalyzerAfter);
+        }
+    }
+};
+
+// =================================================================================================
 class OneKnobTests : public juce::UnitTest
 {
 public:
@@ -716,6 +880,7 @@ static PitchTests pitchTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
 static RiderBreathTests riderBreathTests;
