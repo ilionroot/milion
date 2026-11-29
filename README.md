@@ -61,7 +61,7 @@
 
 ## 🚀 Começando em 1 minuto
 
-1. Coloque o Milion na faixa de voz (ou de violão) e escolha **Voz** ou **Violão** no topo.
+1. Coloque o Milion na faixa de voz (ou de violão) e escolha **Voz** ou **Violão/Guitarra** no topo.
 2. Escolha um preset, por exemplo **Rouco Presente**, **Soul Carioca (estilo Os Garotin)** ou **Guitarra · Indie com Chorus**.
 3. Dê play num trecho com voz e clique em **Analisar**. Não gostou? Clique em **Desfazer**.
 4. Ajuste por ouvido. Na dúvida, clique no **ⓘ** de cada bloco.

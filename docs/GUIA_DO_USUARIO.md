@@ -67,7 +67,7 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação + Harmonias 
 | **De-esser** | Abaixa só os "S" estridentes (sibilância). "Ouvir 's'" ajuda a achar a frequência certa. |
 | **Tom** | Calor (corpo), Presença (voz à frente) e Ar (brilho). |
 | **Textura / rouquidão** | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
-| **Amp / guitarra** | Amplificador e gabinete simulados, para o violão soar como guitarra. |
+| **Amp / guitarra** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
 | **Punch e doubler** | Punch = compressão paralela (mais firmeza). Doubler = voz dobrada e mais larga. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
