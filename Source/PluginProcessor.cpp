@@ -608,7 +608,7 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     set (id::gateThresh, juce::jlimit (-90.f, -20.f, r.noiseFloorDb + gainAfter + 10.f));
     set (id::gateOn, r.noiseFloorDb > -65.f ? 1.f : 0.f);
 
-    if (! r.guitar && r.key >= 0 && r.keyConfidence > 0.7f)
+    if (! r.guitar && r.key >= 0 && r.keyConfident)
     {
         set (id::pitchKey, (float) r.key);
         set (id::pitchScale, (float) r.scaleIndex);
