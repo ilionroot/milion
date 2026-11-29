@@ -498,7 +498,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
                       "4. Formante e Humanizar fazem cada voz soar como outra pessoa (timbre, leve atraso e desafinação próprios).\n\n"
                       "Modo MIDI: as notas seguradas no teclado viram as vozes (da mais grave para a mais aguda). "
                       "Precisa de uma DAW que mande MIDI para efeitos (VST3 ou o app independente); no GarageBand use o modo Escala.\n\n"
-                      "Onde entram: na linha do tempo embaixo, escolha Faixa toda ou marque só os trechos (clique ou arraste; duplo clique apaga).\n\n"
+                      "Onde entram: na linha do tempo embaixo, escolha Faixa toda ou marque os trechos de cada voz na faixa dela (clique ou arraste; duplo clique apaga).\n\n"
                       "As vozes passam pelo EQ, compressor e reverb junto com a voz principal. Funciona melhor com uma nota por vez.\n\n"
                       "Para conferir: \"Ouvir só as harmonias\" tira a sua voz, e o Solo de cada bloco toca só aquela voz."_u,
                       juce::dontSendNotification);
@@ -783,7 +783,7 @@ void MilionEditor::resized()
         auto top = hb.removeFromTop (165);
         const int vw = top.getWidth() / (int) voicePanels.size();
         for (auto& vp : voicePanels) vp->setBounds (top.removeFromLeft (vw));
-        harmSections.setBounds (hb.removeFromBottom (112));
+        harmSections.setBounds (hb.removeFromBottom (150));
         harmView.setBounds (hb.reduced (0, 2));
     }
     {

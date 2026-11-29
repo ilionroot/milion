@@ -211,15 +211,16 @@ Cria até **3 vozes extras** (2ª, 3ª e 4ª vozes) a partir da sua voz, como um
 
 ### Onde as harmonias entram (linha do tempo)
 
-Embaixo do quadro fica uma linha do tempo da música, em compassos, que segue o cursor da DAW. Nela você escolhe se as harmonias vão na **Faixa toda** (padrão) ou **Só nos trechos marcados**, por exemplo *(sem) – (com) – (sem)*:
+Embaixo do quadro fica uma linha do tempo da música, em compassos, que segue o cursor da DAW, com **uma faixa para cada voz** (2ª, 3ª e 4ª, nas mesmas cores do quadro). Nela você escolhe se as harmonias vão na **Faixa toda** (padrão) ou **Só nos trechos marcados**, por exemplo *(sem) – (com) – (sem)*, e cada voz pode entrar em trechos diferentes (a 2ª no refrão inteiro e a 3ª só no fim dele, por exemplo):
 
-- **Clique** num compasso vazio para marcar aquele compasso; **arraste** para marcar vários. Com **Shift**, a marcação encaixa no tempo em vez do compasso. Marcar o primeiro trecho já liga *Só nos trechos marcados*.
+- **Clique** num compasso vazio da faixa de uma voz para marcar aquele compasso; **arraste** para marcar vários. Com **Shift**, a marcação encaixa no tempo em vez do compasso. Marcar o primeiro trecho já liga *Só nos trechos marcados*. Com esse modo ligado, uma voz sem nenhum trecho fica muda.
+- **Clique no nome da voz** (à esquerda da faixa) para **copiar os trechos dela para as outras vozes** ou **limpar só ela**.
 - **Arraste o meio** de um trecho para movê-lo e **a borda** para esticar ou encurtar. Trechos que se encostam viram um só.
-- **Duplo clique** (ou botão direito) num trecho apaga. **Limpar trechos** apaga todos.
+- **Duplo clique** (ou botão direito) num trecho apaga. **Limpar trechos** apaga os de todas as vozes.
 - **Roda do mouse** anda pela música; **Ctrl/Cmd + roda** dá zoom. Tocando, a janela acompanha o cursor.
-- À direita aparece se agora está **com** ou **sem** harmonia.
+- À direita aparece quais vozes estão soando agora.
 
-A entrada e a saída de cada trecho têm uma rampa curta (25 ms), sem clique. Os trechos são da música: ficam salvos **no projeto**, não nos presets, e trocar de preset ou de modo não apaga. Eles só valem com a DAW **tocando**: parada (ou no app independente, que não tem linha do tempo), as harmonias soam sempre, para você ensaiar. Outra forma de fazer o mesmo é automatizar o botão **Harmonias** na DAW.
+A entrada e a saída de cada trecho têm uma rampa curta (25 ms), sem clique. Os trechos são da música: ficam salvos **no projeto** (projetos feitos com a linha única abrem com a mesma marcação nas três vozes), não nos presets, e trocar de preset ou de modo não apaga. Eles só valem com a DAW **tocando**: parada (ou no app independente, que não tem linha do tempo), as harmonias soam sempre, para você ensaiar. Outra forma de fazer o mesmo é automatizar o botão **Harmonias** na DAW.
 
 **Modo MIDI (teclado):** as notas que você segura no teclado viram as vozes, da mais grave para a mais aguda (a nota igual à que você canta é ignorada). Precisa de uma DAW que mande MIDI para efeitos de áudio: funciona no **app independente** e em DAWs com **VST3**. No GarageBand (Audio Unit de efeito) não chega MIDI; use o modo Escala.
 

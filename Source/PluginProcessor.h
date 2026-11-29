@@ -92,8 +92,8 @@ public:
     std::atomic<int> hostSigNum { 4 }, hostSigDen { 4 };
     // Trechos da música em que as harmonias tocam (aba Harmonias). Salvos com o projeto.
     milion::dsp::HarmonySections harmonySections;
-    // Ganho atual dos trechos (0 = sem harmonia, 1 = com), para a interface.
-    float harmonySectionGain() const { return harmGateNow.load(); }
+    // Ganho atual dos trechos da voz k (0 = 2ª voz; 0 = sem harmonia, 1 = com), para a interface.
+    float harmonySectionGain (int k) const { return harmGateNow[(size_t) k].load(); }
 
     juce::String currentPresetName { "Padrão"_u };
 
@@ -224,9 +224,10 @@ private:
     milion::dsp::VisualEq<milion::kVeqBands> visualEq;
 
     juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet, harmBuf;
-    std::vector<float> mono, duckGainDly, duckGainRvb, harmGate;
-    std::atomic<float> harmGateNow { 1.f };
-    float lastHarmGate = 1.f;
+    std::vector<float> mono, duckGainDly, duckGainRvb;
+    juce::AudioBuffer<float> harmGate;
+    std::array<std::atomic<float>, milion::dsp::HarmonyMixer::kVoices> harmGateNow { 1.f, 1.f, 1.f };
+    std::array<float, milion::dsp::HarmonyMixer::kVoices> lastHarmGate { 1.f, 1.f, 1.f };
     std::unique_ptr<bool[]> breathMask;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
     bool lastEngineRan = false, lastLowLatency = false;

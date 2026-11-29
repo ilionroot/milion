@@ -4,16 +4,19 @@
 
 namespace milion::ui
 {
-// Linha do tempo da aba Harmonias: o usuário marca em que trechos da música as harmonias entram,
-// por exemplo (sem) - (com) - (sem). Segue a posição da DAW, com grade em compassos.
+// Linha do tempo da aba Harmonias: o usuário marca em que trechos da música cada voz extra entra,
+// por exemplo (sem) - (com) - (sem). Uma faixa por voz (2ª, 3ª, 4ª). Segue a posição da DAW,
+// com grade em compassos.
 //   Clique ou arraste no vazio: marca um trecho (encaixa no compasso; com Shift, no tempo).
 //   Arraste o meio de um trecho: move. Arraste a borda: estica ou encurta.
 //   Duplo clique ou botão direito num trecho: apaga.
+//   Clique no nome da voz: copiar os trechos dela para as outras, ou limpar só ela.
 //   Roda do mouse: anda pela música. Ctrl/Cmd + roda: zoom.
 class HarmonySectionsView : public juce::Component
 {
 public:
     using Section = milion::dsp::HarmonySection;
+    static constexpr int kVoices = milion::dsp::HarmonySections::kVoices;
 
     explicit HarmonySectionsView (MilionProcessor& p) : proc (p)
     {
@@ -31,12 +34,12 @@ public:
         wholeButton.setConnectedEdges (juce::Button::ConnectedOnRight);
         partsButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
         wholeButton.setTooltip ("As harmonias tocam na música inteira (como sempre foi)."_u);
-        partsButton.setTooltip ("As harmonias só tocam nos trechos marcados na linha do tempo abaixo."_u);
+        partsButton.setTooltip ("Cada voz só toca nos trechos marcados na faixa dela, na linha do tempo abaixo."_u);
         wholeButton.onClick = [this] { if (wholeButton.getToggleState()) proc.harmonySections.setEnabled (false); repaint(); };
         partsButton.onClick = [this] { if (partsButton.getToggleState()) proc.harmonySections.setEnabled (true); repaint(); };
 
-        clearButton.setTooltip ("Apaga todos os trechos marcados."_u);
-        clearButton.onClick = [this] { proc.harmonySections.clear(); edit.clear(); repaint(); };
+        clearButton.setTooltip ("Apaga os trechos marcados de todas as vozes."_u);
+        clearButton.onClick = [this] { proc.harmonySections.clear(); for (auto& e : edit) e.clear(); repaint(); };
         addAndMakeVisible (clearButton);
 
         status.setFont (juce::FontOptions (12.5f));
@@ -50,7 +53,8 @@ public:
     {
         const bool on = proc.harmonySections.isEnabled();
         (on ? partsButton : wholeButton).setToggleState (true, juce::dontSendNotification);
-        if (drag == Drag::None) edit = proc.harmonySections.get();
+        if (drag == Drag::None)
+            for (int k = 0; k < kVoices; ++k) edit[(size_t) k] = proc.harmonySections.get (k);
 
         const bool hasPos = proc.hostHasPpq.load(), playing = proc.hostPlaying.load();
         const double now = proc.hostPpq.load();
@@ -66,9 +70,17 @@ public:
         else if (! playing) s = "Parado: harmonias soam sempre (os trechos valem tocando)";
         else
         {
-            const bool with = proc.harmonySectionGain() > 0.5f;
-            s = with ? "Agora: com harmonia" : "Agora: sem harmonia";
-            c = with ? colours::amber : colours::dim;
+            juce::StringArray with;
+            for (int k = 0; k < kVoices; ++k)
+                if (voiceOn (k) && proc.harmonySectionGain (k) > 0.5f) with.add (juce::String (k + 2) + "ª"_u);
+            if (with.isEmpty()) s = "Agora: sem harmonia";
+            else
+            {
+                juce::String list = with[0];
+                for (int i = 1; i < with.size(); ++i) list << (i == with.size() - 1 ? " e " : ", ") << with[i];
+                s = "Agora com harmonia: " + list + (with.size() == 1 ? " voz" : " vozes");
+                c = colours::amber;
+            }
         }
         if (status.getText() != s) status.setText (s, juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, c);
@@ -76,35 +88,41 @@ public:
     }
 
     // ---- Edição em tempos (semínimas). O mouse chama estas funções; os testes também.
-    // tol: distância (em tempos) para pegar a borda de um trecho; fine: encaixa no tempo, não no compasso.
-    void press (double ppq, double tol, bool fine)
+    // voice: 0 = 2ª voz, 1 = 3ª, 2 = 4ª. tol: distância (em tempos) para pegar a borda de um
+    // trecho; fine: encaixa no tempo, não no compasso.
+    void press (int voice, double ppq, double tol, bool fine)
     {
-        edit = proc.harmonySections.get();
+        if (voice < 0 || voice >= kVoices) return;
+        dragVoice = voice;
+        auto& list = edit[(size_t) voice];
+        list = proc.harmonySections.get (voice);
         unit = fine ? 1.0 : barLen();
         anchor = std::max (0.0, ppq);
         index = -1;
-        for (int k = 0; k < (int) edit.size(); ++k)
+        for (int k = 0; k < (int) list.size(); ++k)
         {
-            const auto& s = edit[(size_t) k];
+            const auto& s = list[(size_t) k];
             if (std::abs (ppq - s.start) <= tol) { index = k; drag = Drag::Start; break; }
             if (std::abs (ppq - s.end) <= tol)   { index = k; drag = Drag::End; break; }
             if (ppq > s.start && ppq < s.end)    { index = k; drag = Drag::Move; break; }
         }
         if (index < 0)
         {
-            edit.push_back ({});
-            index = (int) edit.size() - 1;
+            list.push_back ({});
+            index = (int) list.size() - 1;
             drag = Drag::Create;
         }
-        original = edit[(size_t) index];
+        original = list[(size_t) index];
         dragTo (ppq);
     }
 
     void dragTo (double ppq)
     {
-        if (drag == Drag::None || index < 0 || index >= (int) edit.size()) return;
+        if (drag == Drag::None) return;
+        auto& list = edit[(size_t) dragVoice];
+        if (index < 0 || index >= (int) list.size()) return;
         ppq = std::max (0.0, ppq);
-        auto& s = edit[(size_t) index];
+        auto& s = list[(size_t) index];
         switch (drag)
         {
             case Drag::Create:
@@ -133,25 +151,33 @@ public:
         if (drag == Drag::None) return;
         const bool created = drag == Drag::Create;
         drag = Drag::None;
-        proc.harmonySections.set (edit);
+        proc.harmonySections.set (dragVoice, edit[(size_t) dragVoice]);
         // Marcar o primeiro trecho já liga "Só nos trechos".
         if (created) proc.harmonySections.setEnabled (true);
-        edit = proc.harmonySections.get();
         poll();
     }
 
-    // Apaga o trecho que contém ppq. Devolve true se apagou.
-    bool eraseAt (double ppq)
+    // Apaga o trecho da voz que contém ppq. Devolve true se apagou.
+    bool eraseAt (int voice, double ppq)
     {
-        auto v = proc.harmonySections.get();
+        auto v = proc.harmonySections.get (voice);
         const auto before = v.size();
         v.erase (std::remove_if (v.begin(), v.end(), [ppq] (const Section& s) { return ppq >= s.start && ppq < s.end; }), v.end());
         if (v.size() == before) return false;
-        proc.harmonySections.set (v);
-        edit = proc.harmonySections.get();
+        proc.harmonySections.set (voice, v);
+        edit[(size_t) voice] = proc.harmonySections.get (voice);
         repaint();
         return true;
     }
+
+    // Copia os trechos de uma voz para as outras duas.
+    void copyToOthers (int voice)
+    {
+        const auto v = proc.harmonySections.get (voice);
+        for (int k = 0; k < kVoices; ++k) if (k != voice) proc.harmonySections.set (k, v);
+        poll();
+    }
+    void clearVoice (int voice) { proc.harmonySections.set (voice, {}); poll(); }
 
     double barLen() const
     {
@@ -166,9 +192,17 @@ public:
         viewStart = std::max (0.0, start);
         repaint();
     }
-    juce::Rectangle<float> laneArea() const { return lane; }
     double ppqAtX (float x) const { return viewStart + (double) ((x - lane.getX()) / std::max (1.f, lane.getWidth())) * viewLen; }
     float xAtPpq (double q) const { return lane.getX() + (float) ((q - viewStart) / viewLen) * lane.getWidth(); }
+    juce::Rectangle<float> rowArea (int voice) const
+    {
+        const float h = lane.getHeight() / (float) kVoices;
+        return { lane.getX(), lane.getY() + h * (float) voice, lane.getWidth(), h };
+    }
+    int voiceAtY (float y) const
+    {
+        return juce::jlimit (0, kVoices - 1, (int) std::floor ((y - lane.getY()) / std::max (1.f, lane.getHeight() / (float) kVoices)));
+    }
 
     void resized() override
     {
@@ -181,7 +215,10 @@ public:
         clearButton.setBounds (head.removeFromRight (110).reduced (0, 2));
         status.setBounds (head.reduced (6, 0));
         r.removeFromTop (4);
-        ruler = r.removeFromTop (16).toFloat();
+        auto rulerRow = r.removeFromTop (16);
+        labels = r.removeFromLeft (kLabelW).toFloat();
+        rulerRow.removeFromLeft (kLabelW);
+        ruler = rulerRow.toFloat();
         lane = r.toFloat();
     }
 
@@ -221,57 +258,85 @@ public:
                     if (xb > lane.getX() && xb < lane.getRight())
                     {
                         g.setColour (colours::panelEdge.withAlpha (0.5f));
-                        g.drawVerticalLine ((int) xb, lane.getY() + lane.getHeight() * 0.7f, lane.getBottom());
+                        for (int v = 0; v < kVoices; ++v)
+                        {
+                            const auto row = rowArea (v);
+                            g.drawVerticalLine ((int) xb, row.getY() + row.getHeight() * 0.7f, row.getBottom());
+                        }
                     }
                 }
         }
 
-        // Trechos.
-        const auto& list = edit;
-        auto laneIn = lane.reduced (0, 6);
-        if (! on)
+        // Uma faixa por voz.
+        for (int v = 0; v < kVoices; ++v)
         {
-            g.setColour (colours::amber.withAlpha (0.10f));
-            g.fillRoundedRectangle (laneIn, 4);
-        }
-        for (const auto& s : list)
-        {
-            const float x0 = std::max (lane.getX(), xAtPpq (s.start)), x1 = std::min (lane.getRight(), xAtPpq (s.end));
-            if (x1 <= x0) continue;
-            auto box = juce::Rectangle<float> (x0, laneIn.getY(), x1 - x0, laneIn.getHeight());
-            g.setColour (colours::amber.withAlpha (on ? 0.75f : 0.25f));
-            g.fillRoundedRectangle (box, 4);
-            g.setColour (colours::amber.withAlpha (on ? 1.f : 0.4f));
-            g.drawRoundedRectangle (box.reduced (0.5f), 4, 1.f);
-            if (box.getWidth() > 34)
+            const auto row = rowArea (v);
+            const auto col = voiceColour (v);
+            const bool active = voiceOn (v);
+            const float alpha = active ? 1.f : 0.35f;
+            if (v > 0) { g.setColour (colours::panelEdge); g.drawHorizontalLine ((int) row.getY(), lane.getX(), lane.getRight()); }
+
+            // Nome da voz (clique abre o menu dela).
+            auto lab = juce::Rectangle<float> (labels.getX(), row.getY(), labels.getWidth(), row.getHeight());
+            g.setColour (col.withAlpha (alpha));
+            g.fillRoundedRectangle (lab.removeFromLeft (4).reduced (0, 5), 2);
+            g.setColour ((active ? colours::text : colours::dim));
+            g.setFont (juce::FontOptions (12.f, juce::Font::bold));
+            g.drawText (juce::String (v + 2) + "ª voz"_u, lab.withTrimmedLeft (6), juce::Justification::centredLeft);
+
+            const auto& list = edit[(size_t) v];
+            auto rowIn = row.reduced (0, 4);
+            if (! on)
             {
-                g.setColour (juce::Colour (0xff1a1512).withAlpha (on ? 1.f : 0.5f));
-                g.setFont (juce::FontOptions (12.f, juce::Font::bold));
-                g.drawText ("com", box, juce::Justification::centred);
+                g.setColour (col.withAlpha (0.10f * alpha));
+                g.fillRect (rowIn);
+            }
+            for (const auto& s : list)
+            {
+                const float x0 = std::max (lane.getX(), xAtPpq (s.start)), x1 = std::min (lane.getRight(), xAtPpq (s.end));
+                if (x1 <= x0) continue;
+                auto box = juce::Rectangle<float> (x0, rowIn.getY(), x1 - x0, rowIn.getHeight());
+                g.setColour (col.withAlpha ((on ? 0.75f : 0.25f) * alpha));
+                g.fillRoundedRectangle (box, 4);
+                g.setColour (col.withAlpha ((on ? 1.f : 0.4f) * alpha));
+                g.drawRoundedRectangle (box.reduced (0.5f), 4, 1.f);
+                if (box.getWidth() > 34)
+                {
+                    g.setColour (juce::Colour (0xff1a1512).withAlpha (on ? 1.f : 0.5f));
+                    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+                    g.drawText ("com", box, juce::Justification::centred);
+                }
+            }
+            // "sem" nos espaços entre os trechos (só com o modo ligado).
+            if (on && ! list.empty())
+            {
+                g.setFont (juce::FontOptions (11.5f));
+                g.setColour (colours::dim.withAlpha (0.6f * alpha));
+                double from = 0;
+                auto gap = [&] (double a, double b)
+                {
+                    const float x0 = std::max (lane.getX(), xAtPpq (a)), x1 = std::min (lane.getRight(), xAtPpq (b));
+                    if (x1 - x0 > 34) g.drawText ("sem", juce::Rectangle<float> (x0, rowIn.getY(), x1 - x0, rowIn.getHeight()), juce::Justification::centred);
+                };
+                for (const auto& s : list) { gap (from, s.start); from = s.end; }
+                gap (from, std::max (from, viewStart + viewLen) + 1);
+            }
+            else if (on && list.empty())
+            {
+                g.setFont (juce::FontOptions (11.5f));
+                g.setColour (colours::dim.withAlpha (0.8f * alpha));
+                g.drawText ("sem trechos: esta voz fica muda", rowIn.reduced (8, 0), juce::Justification::centredLeft);
             }
         }
-        // Rótulos "sem" nos espaços entre os trechos (só com o modo ligado).
-        if (on)
-        {
-            g.setFont (juce::FontOptions (12.f));
-            g.setColour (colours::dim.withAlpha (0.7f));
-            double from = 0;
-            auto gap = [&] (double a, double b)
-            {
-                const float x0 = std::max (lane.getX(), xAtPpq (a)), x1 = std::min (lane.getRight(), xAtPpq (b));
-                if (x1 - x0 > 34) g.drawText ("sem", juce::Rectangle<float> (x0, laneIn.getY(), x1 - x0, laneIn.getHeight()), juce::Justification::centred);
-            };
-            for (const auto& s : list) { gap (from, s.start); from = s.end; }
-            gap (from, std::max (from, viewStart + viewLen) + 1);
-        }
 
-        if (list.empty())
+        bool anyMarked = false;
+        for (const auto& l : edit) anyMarked = anyMarked || ! l.empty();
+        if (! on && ! anyMarked)
         {
             g.setFont (juce::FontOptions (12.f));
             g.setColour (colours::dim);
-            g.drawText (on ? "Nenhum trecho marcado: as harmonias ficam mudas. Clique ou arraste aqui para marcar onde elas entram."_u
-                           : "Clique ou arraste aqui para marcar só alguns trechos (Shift: por tempo). Duplo clique apaga."_u,
-                        laneIn.reduced (8, 0), juce::Justification::centred);
+            g.drawText ("Clique ou arraste na faixa de uma voz para marcar onde ela entra (Shift: por tempo). Duplo clique apaga."_u,
+                        lane.reduced (8, 0), juce::Justification::centred);
         }
 
         // Cursor da música.
@@ -290,10 +355,11 @@ public:
 
     void mouseMove (const juce::MouseEvent& e) override
     {
+        if (labels.contains (e.position)) { setMouseCursor (juce::MouseCursor::PointingHandCursor); return; }
         if (! lane.contains (e.position)) { setMouseCursor (juce::MouseCursor::NormalCursor); return; }
         const double q = ppqAtX (e.position.x), tol = tolerance();
         auto cursor = juce::MouseCursor::CrosshairCursor;
-        for (const auto& s : edit)
+        for (const auto& s : edit[(size_t) voiceAtY (e.position.y)])
         {
             if (std::abs (q - s.start) <= tol || std::abs (q - s.end) <= tol) { cursor = juce::MouseCursor::LeftRightResizeCursor; break; }
             if (q > s.start && q < s.end) { cursor = juce::MouseCursor::DraggingHandCursor; break; }
@@ -302,15 +368,17 @@ public:
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (labels.contains (e.position)) { showVoiceMenu (voiceAtY (e.position.y)); return; }
         if (! lane.contains (e.position)) return;
-        if (e.mods.isPopupMenu()) { eraseAt (ppqAtX (e.position.x)); return; }
-        press (ppqAtX (e.position.x), tolerance(), e.mods.isShiftDown());
+        const int v = voiceAtY (e.position.y);
+        if (e.mods.isPopupMenu()) { eraseAt (v, ppqAtX (e.position.x)); return; }
+        press (v, ppqAtX (e.position.x), tolerance(), e.mods.isShiftDown());
     }
     void mouseDrag (const juce::MouseEvent& e) override { dragTo (ppqAtX (e.position.x)); }
     void mouseUp (const juce::MouseEvent&) override { release(); }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (lane.contains (e.position)) eraseAt (ppqAtX (e.position.x));
+        if (lane.contains (e.position)) eraseAt (voiceAtY (e.position.y), ppqAtX (e.position.x));
     }
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
@@ -331,16 +399,41 @@ public:
 
 private:
     enum class Drag { None, Create, Move, Start, End };
+    static constexpr int kLabelW = 64;
 
+    static juce::Colour voiceColour (int v)
+    {
+        const juce::Colour cols[] = { colours::ember, colours::amber, colours::ok }; // as mesmas do quadro de notas
+        return cols[juce::jlimit (0, 2, v)];
+    }
+    bool voiceOn (int v) const
+    {
+        return proc.apvts.getRawParameterValue (milion::id::harmonyVoices()[(size_t) v].on)->load() > 0.5f;
+    }
+    void showVoiceMenu (int v)
+    {
+        juce::PopupMenu m;
+        const juce::String name = juce::String (v + 2) + "ª voz"_u;
+        m.addSectionHeader (name);
+        m.addItem (1, "Copiar os trechos da " + name + " para as outras vozes");
+        m.addItem (2, "Limpar os trechos da " + name);
+        juce::Component::SafePointer<HarmonySectionsView> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe, v] (int r)
+        {
+            if (safe == nullptr) return;
+            if (r == 1) safe->copyToOthers (v);
+            else if (r == 2) safe->clearVoice (v);
+        });
+    }
     double tolerance() const { return 5.0 * viewLen / std::max (1.0, (double) lane.getWidth()); }
 
     MilionProcessor& proc;
     juce::Label title, status;
     juce::TextButton wholeButton { "Faixa toda" }, partsButton { "Só nos trechos marcados"_u }, clearButton { "Limpar trechos" };
-    juce::Rectangle<float> ruler, lane;
-    std::vector<Section> edit;
+    juce::Rectangle<float> ruler, lane, labels;
+    std::array<std::vector<Section>, kVoices> edit;
     Drag drag = Drag::None;
-    int index = -1;
+    int dragVoice = 0, index = -1;
     double anchor = 0, unit = 4;
     Section original;
     double viewStart = 0, viewLen = 64; // 16 compassos de 4/4

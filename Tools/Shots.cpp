@@ -285,7 +285,9 @@ int runShots (const juce::File& dir)
 
     // 7) Harmonias
     loadPreset (proc, "Coro em 3ª e 5ª"_u);
-    proc.harmonySections.set ({ { 8, 24 }, { 40, 56 } }); // (sem) - (com) - (sem) - (com) - (sem)
+    proc.harmonySections.set (0, { { 8, 24 }, { 40, 56 } }); // 2ª voz: (sem) - (com) - (sem) - (com) - (sem)
+    proc.harmonySections.set (1, { { 16, 24 }, { 40, 64 } }); // 3ª voz só no fim de cada parte
+    proc.harmonySections.set (2, { { 40, 56 } });
     proc.harmonySections.setEnabled (true);
     head.seconds = 10.0;
     click (editor, "Harmonias");
