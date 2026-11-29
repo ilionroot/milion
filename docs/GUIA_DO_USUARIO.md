@@ -20,8 +20,6 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 
 ## O topo da janela
 
-| Controle | O que faz |
-|---|---|
 O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas, à direita o Analisar e os medidores.
 
 | Controle | O que faz |
@@ -34,6 +32,8 @@ O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas,
 | **Desfazer ajuste** | Volta só os controles que o Analisar mudou. |
 | **IN / OUT** | Medidores de entrada e saída. |
 | **Baixa latência** (barra de baixo, à direita) | Para **gravar ouvindo o efeito**. Ver abaixo. |
+
+![Modo Violão/Guitarra: aparece o bloco Amp](images/violao.png)
 
 ## Baixa latência (para gravar)
 
@@ -65,6 +65,8 @@ Depois de gravar, desligue para mixar com a qualidade máxima. A latência atual
 
 ## Aba Simples (modo "um botão")
 
+![Aba Simples](images/simples.png)
+
 Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e ajuste só estes cinco botões. Eles agem **por cima** da cadeia completa: no zero, o som é exatamente o do preset, e os blocos da aba Mix continuam valendo por baixo (os botões de lá não se mexem).
 
 | Botão | Para a esquerda | Para a direita | O que ele mexe |
@@ -80,6 +82,8 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 Cada botão diz em quais blocos mexe ("mexe em: ..."). Na aba Mix, um **arco verde** nos botões afetados mostra o valor que realmente está tocando com a macro.
 
 ## Os blocos da aba Mix
+
+![Aba Mix](images/mix.png)
 
 O som passa pelos blocos nesta ordem:
 
@@ -112,6 +116,8 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e limitador. |
 
 ### Edição manual (gráficos)
+
+![Edição manual do compressor](images/editar.png)
 
 Todos os blocos da página Mix têm o botão **Editar** no cabeçalho. No EQ corretivo e no Timbre ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
@@ -163,6 +169,8 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 - **Intensidade**, **Transpor** e **Formante** (timbre mais fino/grosso sem mudar a nota).
 
 ### Modo manual (nota por nota)
+![Afinação manual](images/afinacao.png)
+
 1. Clique em **Gravar melodia**, dê play na DAW no trecho cantado e clique de novo para parar.
 2. As notas aparecem no piano-roll. **Arraste** uma nota para cima ou para baixo (com **Option**, ajuste fino em cents).
 3. **Firmeza das notas**: 0% só move a nota inteira (mantém deslizes); 100% deixa a nota reta e cravada.
@@ -173,6 +181,8 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 Atalhos: Cmd+Z desfaz e Cmd+Shift+Z refaz · Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
 
 ## Aba Harmonias
+
+![Aba Harmonias](images/harmonias.png)
 
 Cria até **3 vozes extras** (2ª, 3ª e 4ª vozes) a partir da sua voz, como um coro cantando junto. Funciona melhor com voz solo, uma nota por vez.
 

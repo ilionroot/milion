@@ -78,13 +78,14 @@ target_link_libraries(Milion
 juce_add_console_app(MilionRender PRODUCT_NAME "MilionRender")
 target_sources(MilionRender PRIVATE
     Tools/Render.cpp
+    Tools/Shots.cpp
     Source/Parameters.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Presets.cpp
     Source/ui/PitchEditor.cpp)
 target_include_directories(MilionRender PRIVATE Source)
-target_compile_definitions(MilionRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_compile_definitions(MilionRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(MilionRender PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_audio_formats
     PUBLIC juce::juce_recommended_config_flags)
 set_target_properties(MilionRender PROPERTIES OSX_ARCHITECTURES arm64)

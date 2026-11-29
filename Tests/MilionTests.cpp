@@ -1467,6 +1467,35 @@ public:
             }
         }
 
+        beginTest ("Todo bloco tem explicação no botão ⓘ, nos dois modos"_u);
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            MilionProcessor p;
+            for (int mode : { 0, 1 })
+            {
+                p.switchSource (mode);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                int panels = 0;
+                std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                {
+                    for (auto* k : c.getChildren())
+                    {
+                        // As bandas da aba EQ não têm ⓘ: quem explica é o bloco "EQ visual".
+                        auto* m = dynamic_cast<milion::ui::ModulePanel*> (k);
+                        if (m != nullptr && ! m->getModuleTitle().startsWith ("Banda "))
+                        {
+                            ++panels;
+                            expect (milion::help::module (m->getModuleTitle()).isNotEmpty(),
+                                    "bloco sem explicação: " + m->getModuleTitle());
+                        }
+                        walk (*k);
+                    }
+                };
+                walk (*ed);
+                expect (panels >= 16, "achou só " + juce::String (panels) + " blocos");
+            }
+        }
+
         beginTest ("Bloco compacto: na Mix só os principais, recolhido mostra só o título"_u);
         {
             juce::ScopedJuceInitialiser_GUI gui;

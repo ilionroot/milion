@@ -1,11 +1,16 @@
 // Renderizador offline para testes: MilionRender <entrada.wav> <saida.wav> <preset|"-"> [analisar] [chave=valor ...]
+// Capturas de tela do README: MilionRender shots <pasta> (veja Tools/Shots.cpp)
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
 
+int runShots (const juce::File& dir); // Shots.cpp
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc >= 3 && juce::String (argv[1]) == "shots")
+        return runShots (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (argv[2])));
     if (argc >= 2 && juce::String (argv[1]) == "testdn")
     {
         milion::dsp::Denoiser dn; dn.prepare (44100); dn.set (false, 12, 0.5f, 0.5f);
