@@ -231,7 +231,13 @@ public:
                      [this] { return style() != dsp::Compressor::Limit; } });
         addHandle ({ "Joelho", { &knee },
                      [this] { return juce::Point<float> (xIn.toPx (thresh.get() + eff().kneeDb * 0.5f), yOut.p0); },
-                     [this] (juce::Point<float> m) { knee.set (2.f * (xIn.fromPx (m.x) - thresh.get())); },
+                     [this] (juce::Point<float> m)
+                     {
+                         // Se o estilo prende o joelho (Óptico >= 10, FET <= 3), não mexe no botão à toa.
+                         auto cand = user();
+                         cand.kneeDb = 2.f * (xIn.fromPx (m.x) - thresh.get());
+                         if (std::abs (dsp::Compressor::effective (cand).kneeDb - eff().kneeDb) > 0.05f) knee.set (cand.kneeDb);
+                     },
                      [this] { return knee.text(); },
                      [this] { return style() != dsp::Compressor::Limit; } });
         addHandle ({ "Ataque", { &attack },
@@ -509,6 +515,347 @@ private:
     ParamLink thresh, range;
     juce::Rectangle<float> area;
     Axis xIn, yOut;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Resposta de filtros de 2ª ordem (Q 0,707) para desenhar os cortes de grave/agudo.
+inline float hpDb (float f, float fc) { const float x = f / fc; return 20.f * std::log10 (x * x / std::sqrt ((1 - x * x) * (1 - x * x) + 2 * x * x)); }
+inline float lpDb (float f, float fc) { const float x = f / fc; return 20.f * std::log10 (1.f / std::sqrt ((1 - x * x) * (1 - x * x) + 2 * x * x)); }
+
+// Faixa de frequência com corte de graves e de agudos arrastáveis (delay e reverb).
+struct FilterStrip
+{
+    Axis f, y;
+    juce::Rectangle<float> area;
+
+    void layout (juce::Rectangle<float> r)
+    {
+        area = r;
+        auto plot = r.reduced (40, 24).withTrimmedTop (4);
+        f = { 20.f, 20000.f, plot.getX(), plot.getRight(), Axis::Log };
+        y = { -24.f, 3.f, plot.getBottom(), plot.getY() };
+    }
+    void draw (juce::Graphics& g, const juce::String& title, float hp, float lp, float lpUsed, bool on) const
+    {
+        g.setColour (juce::Colour (0xff1a1512)); g.fillRoundedRectangle (area, 6);
+        g.setColour (colours::panelEdge); g.drawRoundedRectangle (area, 6, 1);
+        g.setColour (colours::text); g.setFont (juce::FontOptions (11.f));
+        g.drawText (title, area.reduced (12, 6).removeFromTop (14), juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (10.5f));
+        for (float hz : { 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f })
+        {
+            g.setColour (juce::Colour (0xff2c241f)); g.drawVerticalLine ((int) f.toPx (hz), y.p1, y.p0);
+            g.setColour (colours::dim);
+            g.drawText (hz >= 1000 ? juce::String ((int) (hz / 1000)) + "k" : juce::String ((int) hz), (int) f.toPx (hz) - 16, (int) y.p0 + 3, 32, 12, juce::Justification::centred);
+        }
+        g.setColour (juce::Colour (0xff4a3c32)); g.drawHorizontalLine ((int) y.toPx (0.f), f.p0, f.p1);
+        auto trace = [&] (float lpHz)
+        {
+            juce::Path p;
+            for (int i = 0; i <= 160; ++i)
+            {
+                const float x = f.p0 + (f.p1 - f.p0) * (float) i / 160.f, hz = f.fromPx (x);
+                const float db = juce::jlimit (-24.f, 3.f, hpDb (hz, hp) + lpDb (hz, lpHz));
+                if (i == 0) p.startNewSubPath (x, y.toPx (db)); else p.lineTo (x, y.toPx (db));
+            }
+            return p;
+        };
+        if (lpUsed < lp - 1.f)
+        {
+            juce::Path dashed;
+            const float dash[] = { 4.f, 4.f };
+            juce::PathStrokeType (1.2f).createDashedStroke (dashed, trace (lp), dash, 2);
+            g.setColour (colours::dim); g.fillPath (dashed);
+        }
+        g.setColour (on ? colours::amber : colours::dim);
+        g.strokePath (trace (lpUsed), juce::PathStrokeType (2.f));
+    }
+    juce::Point<float> handleAt (float hz) const { return { f.toPx (hz), y.toPx (-3.f) }; }
+};
+
+// ---------------------------------------------------------------------------------------------
+// De-esser: onde ele age (frequência), a partir de quando (limiar) e quanto no máximo (redução).
+class DeEsserGraph : public GraphView
+{
+public:
+    explicit DeEsserGraph (MilionProcessor& p)
+        : proc (p), freq (p.apvts, id::dsFreq), thresh (p.apvts, id::dsThresh), range (p.apvts, id::dsRange)
+    {
+        addHandle ({ "Frequência / limiar"_u, { &freq, &thresh },
+                     [this] { return juce::Point<float> (fx.toPx (freq.get()), yDb.toPx (thresh.get())); },
+                     [this] (juce::Point<float> m) { freq.set (fx.fromPx (m.x)); thresh.set (yDb.fromPx (m.y)); },
+                     [this] { return freq.text() + ", limiar " + thresh.text(); } });
+        addHandle ({ "Redução máxima"_u, { &range },
+                     [this] { return juce::Point<float> (rangeX(), yDb.toPx (-range.get())); },
+                     [this] (juce::Point<float> m) { range.set (-yDb.fromPx (m.y)); },
+                     [this] { return range.text(); } });
+    }
+
+    void resized() override
+    {
+        area = getLocalBounds().toFloat().reduced (8);
+        auto plot = area.reduced (48, 34).withTrimmedTop (6);
+        fx = { 1000.f, 20000.f, plot.getX(), plot.getRight(), Axis::Log };
+        yDb = { -30.f, 0.f, plot.getBottom(), plot.getY() };
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool on = proc.apvts.getRawParameterValue (id::dsOn)->load() > 0.5f;
+        const float f0 = freq.get(), split = f0 * 0.7f;
+        drawFrame (g, area);
+        caption (g, "DE-ESSER (onde e quanto ele abaixa os 'S')", area.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float hz : { 1000.f, 2000.f, 3000.f, 5000.f, 8000.f, 12000.f, 20000.f })
+        {
+            gridLine (g, fx.toPx (hz), yDb.p1, fx.toPx (hz), yDb.p0);
+            caption (g, juce::String (hz / 1000.f, hz < 10000.f && hz != (int) hz ? 1 : 0) + "k", { fx.toPx (hz) - 16, yDb.p0 + 4, 32, 12 }, juce::Justification::centred);
+        }
+        for (float db = -30.f; db <= 0.f; db += 5.f)
+        {
+            gridLine (g, fx.p0, yDb.toPx (db), fx.p1, yDb.toPx (db), db == 0.f);
+            caption (g, juce::String ((int) db) + " dB", { fx.p0 - 46, yDb.toPx (db) - 6, 42, 12 }, juce::Justification::centredRight);
+        }
+        caption (g, "frequência (Hz)"_u, { fx.p0, yDb.p0 + 17, fx.p1 - fx.p0, 12 }, juce::Justification::centred);
+
+        // Faixa afetada (acima do divisor em 0,7 x frequência)
+        g.setColour (colours::ember.withAlpha (0.10f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (fx.toPx (split), yDb.p1, fx.p1, yDb.p0));
+
+        // Ganho com a redução máxima e com a redução de agora.
+        auto curve = [&] (float red)
+        {
+            juce::Path p;
+            for (int i = 0; i <= 160; ++i)
+            {
+                const float x = fx.p0 + (fx.p1 - fx.p0) * (float) i / 160.f, hz = fx.fromPx (x);
+                const float band = std::pow (10.f, hpDb (hz, split) / 20.f); // parte que vai para a banda dos "S"
+                const float db = 20.f * std::log10 (juce::jmax (1e-4f, 1.f - band + band * std::pow (10.f, -red / 20.f)));
+                if (i == 0) p.startNewSubPath (x, yDb.toPx (db)); else p.lineTo (x, yDb.toPx (db));
+            }
+            return p;
+        };
+        juce::Path dashed;
+        const float dash[] = { 4.f, 4.f };
+        juce::PathStrokeType (1.4f).createDashedStroke (dashed, curve (range.get()), dash, 2);
+        g.setColour (colours::dim); g.fillPath (dashed);
+        const float gr = on ? proc.meters.dsGr.load() : 0.f;
+        g.setColour (on ? colours::ok : colours::dim);
+        g.strokePath (curve (gr), juce::PathStrokeType (2.f));
+
+        // Linha do limiar
+        g.setColour (on ? colours::amber : colours::dim);
+        const float ty = yDb.toPx (thresh.get());
+        g.drawLine (fx.toPx (split), ty, fx.p1, ty, 1.2f);
+        caption (g, "limiar: o 'S' precisa passar tanto acima do resto da voz", { fx.toPx (split) + 6, ty - 15, 340, 12 });
+        caption (g, "tracejado = redução máxima; verde = redução agora"_u, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+    }
+
+private:
+    float rangeX() const { return juce::jmin (fx.p1 - 20.f, fx.toPx (freq.get()) + 60.f); }
+
+    MilionProcessor& proc;
+    ParamLink freq, thresh, range;
+    juce::Rectangle<float> area;
+    Axis fx, yDb;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Delay: as repetições no tempo (tempo, repetições, mistura) e os filtros das repetições.
+class DelayGraph : public GraphView
+{
+public:
+    explicit DelayGraph (MilionProcessor& p)
+        : proc (p), time (p.apvts, id::dlyTime), div (p.apvts, id::dlyDiv), fb (p.apvts, id::dlyFeedback),
+          mix (p.apvts, id::dlyMix), hp (p.apvts, id::dlyHP), lp (p.apvts, id::dlyLP)
+    {
+        addHandle ({ "Tempo / mistura", { &time, &div, &mix },
+                     [this] { return juce::Point<float> (tx.toPx (delayMs()), yLvl.toPx (mix.get() / 100.f)); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float ms = tx.fromPx (m.x);
+                         if (synced()) div.set ((float) nearestDelayDivision (ms, proc.hostBpm.load()));
+                         else time.set (ms);
+                         mix.set (100.f * yLvl.fromPx (m.y));
+                     },
+                     [this] { return (synced() ? div.text() + " (" + juce::String (juce::roundToInt (delayMs())) + " ms)" : time.text())
+                                     + ", mistura " + mix.text(); } });
+        addHandle ({ "Repetições"_u, { &fb },
+                     [this] { return juce::Point<float> (tx.toPx (2.f * delayMs()), yLvl.toPx (mix.get() / 100.f * fb.get() / 100.f)); },
+                     [this] (juce::Point<float> m) { fb.set (100.f * yLvl.fromPx (m.y) / juce::jmax (0.01f, mix.get() / 100.f)); },
+                     [this] { return fb.text(); } });
+        addHandle ({ "Corta grave", { &hp },
+                     [this] { return strip.handleAt (hp.get()); },
+                     [this] (juce::Point<float> m) { hp.set (strip.f.fromPx (m.x)); },
+                     [this] { return hp.text(); } });
+        addHandle ({ "Corta agudo", { &lp },
+                     [this] { return strip.handleAt (lp.get()); },
+                     [this] (juce::Point<float> m) { lp.set (strip.f.fromPx (m.x)); },
+                     [this] { return lp.text(); } });
+    }
+
+    float delayMs() const
+    {
+        return effectiveDelayMs (synced(), (int) div.get(), proc.hostBpm.load(), time.get());
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().toFloat().reduced (8);
+        strip.layout (r.removeFromBottom (juce::jmax (140.f, r.getHeight() * 0.32f)));
+        r.removeFromBottom (10);
+        area = r;
+        auto plot = area.reduced (44, 30).withTrimmedTop (6);
+        tx = { 0.f, 4000.f, plot.getX(), plot.getRight(), Axis::Sqrt };
+        yLvl = { 0.f, 1.f, plot.getBottom(), plot.getY(), Axis::Sqrt }; // mistura baixa continua visível
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool on = raw (id::dlyOn) > 0.5f, pingPong = raw (id::dlyPingPong) > 0.5f;
+        const int mode = (int) raw (id::dlyMode);
+        drawFrame (g, area);
+        caption (g, "REPETIÇÕES NO TEMPO"_u, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float t : { 100.f, 250.f, 500.f, 1000.f, 2000.f, 3000.f, 4000.f })
+        {
+            gridLine (g, tx.toPx (t), yLvl.p1, tx.toPx (t), yLvl.p0);
+            caption (g, t >= 1000.f ? juce::String (t / 1000.f, 0) + " s" : juce::String ((int) t) + " ms", { tx.toPx (t) - 22, yLvl.p0 + 4, 44, 12 }, juce::Justification::centred);
+        }
+        for (float v : { 0.05f, 0.1f, 0.25f, 0.5f, 0.75f, 1.f })
+        {
+            gridLine (g, tx.p0, yLvl.toPx (v), tx.p1, yLvl.toPx (v));
+            caption (g, juce::String (juce::roundToInt (v * 100)) + "%", { tx.p0 - 40, yLvl.toPx (v) - 6, 36, 12 }, juce::Justification::centredRight);
+        }
+
+        // Voz original e cada repetição (cai pelo fator de repetições).
+        g.setColour (colours::text.withAlpha (0.6f));
+        g.fillRect (juce::Rectangle<float> (tx.toPx (0.f), yLvl.p1, 4.f, yLvl.p0 - yLvl.p1));
+        caption (g, "voz", { tx.toPx (0.f) + 6, yLvl.p1, 40, 12 });
+        const float d = delayMs(), f = fb.get() / 100.f;
+        float lvl = mix.get() / 100.f;
+        for (int k = 1; lvl > 0.003f && k * d <= 4000.f && k < 200; ++k, lvl *= f)
+        {
+            const float x = tx.toPx (k * d);
+            const bool right = pingPong && (k % 2 == 0);
+            g.setColour ((on ? (right ? colours::ok : colours::amber) : colours::dim).withAlpha (0.85f));
+            g.fillRect (juce::Rectangle<float> (x - 2.f, yLvl.toPx (lvl), 4.f, yLvl.p0 - yLvl.toPx (lvl)));
+        }
+        juce::String note;
+        if (synced()) note << "sincronizado: " << div.text() << " a " << juce::roundToInt (proc.hostBpm.load()) << " BPM (arrastar escolhe a divisão)"_u;
+        if (pingPong) note << (note.isEmpty() ? "" : "   ") << "ping-pong: laranja = esquerda, verde = direita";
+        caption (g, note, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+        if (mode == dsp::StereoDelay::Reverse)
+            caption (g, "Reverso: cada repetição toca de trás para frente", { tx.p0, yLvl.p1 + 2, tx.p1 - tx.p0, 12 }, juce::Justification::centredRight);
+
+        const float lpUsed = dsp::StereoDelay::effectiveLowPassHz (lp.get(), mode);
+        strip.draw (g, lpUsed < lp.get() - 1.f ? "FILTROS DAS REPETIÇÕES (o tipo limita o agudo a "_u + juce::String (lpUsed / 1000.f, 1) + " kHz)"
+                                               : "FILTROS DAS REPETIÇÕES"_u, hp.get(), lp.get(), lpUsed, on);
+    }
+
+private:
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    bool synced() const { return raw (id::dlySync) > 0.5f; }
+
+    MilionProcessor& proc;
+    ParamLink time, div, fb, mix, hp, lp;
+    juce::Rectangle<float> area;
+    Axis tx, yLvl;
+    FilterStrip strip;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Reverb: cauda no tempo (pré-atraso, mistura, decaimento) e os filtros da cauda.
+class ReverbGraph : public GraphView
+{
+public:
+    explicit ReverbGraph (MilionProcessor& p)
+        : proc (p), pre (p.apvts, id::rvbPredelay), decay (p.apvts, id::rvbDecay), mix (p.apvts, id::rvbMix),
+          lowCut (p.apvts, id::rvbLowCut), damp (p.apvts, id::rvbDamp)
+    {
+        addHandle ({ "Pré-atraso / mistura"_u, { &pre, &mix },
+                     [this] { return juce::Point<float> (tx.toPx (pre.get()), yDb.toPx (mixDb())); },
+                     [this] (juce::Point<float> m) { pre.set (tx.fromPx (m.x)); mix.set (100.f * std::pow (10.f, yDb.fromPx (m.y) / 20.f)); },
+                     [this] { return pre.text() + ", mistura " + mix.text(); } });
+        addHandle ({ "Decaimento", { &decay },
+                     // O ponto fica na metade da queda (-30 dB): o tempo até ele é metade do decaimento.
+                     [this] { return juce::Point<float> (tx.toPx (pre.get() + 500.f * decay.get()), yDb.toPx (mixDb() - 30.f)); },
+                     [this] (juce::Point<float> m) { decay.set ((tx.fromPx (m.x) - pre.get()) / 500.f); },
+                     [this] { return decay.text() + " (cai 60 dB)"; } });
+        addHandle ({ "Corta grave", { &lowCut },
+                     [this] { return strip.handleAt (lowCut.get()); },
+                     [this] (juce::Point<float> m) { lowCut.set (strip.f.fromPx (m.x)); },
+                     [this] { return lowCut.text(); } });
+        addHandle ({ "Corta agudo", { &damp },
+                     [this] { return strip.handleAt (damp.get()); },
+                     [this] (juce::Point<float> m) { damp.set (strip.f.fromPx (m.x)); },
+                     [this] { return damp.text(); } });
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().toFloat().reduced (8);
+        strip.layout (r.removeFromBottom (juce::jmax (140.f, r.getHeight() * 0.32f)));
+        r.removeFromBottom (10);
+        area = r;
+        auto plot = area.reduced (48, 30).withTrimmedTop (6);
+        tx = { 0.f, 10200.f, plot.getX(), plot.getRight(), Axis::Sqrt };
+        yDb = { -72.f, 0.f, plot.getBottom(), plot.getY() };
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool on = proc.apvts.getRawParameterValue (id::rvbOn)->load() > 0.5f;
+        const int type = (int) proc.apvts.getRawParameterValue (id::rvbType)->load();
+        drawFrame (g, area);
+        caption (g, "CAUDA DO REVERB NO TEMPO", area.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float t : { 25.f, 100.f, 250.f, 500.f, 1000.f, 2000.f, 4000.f, 7000.f, 10000.f })
+        {
+            gridLine (g, tx.toPx (t), yDb.p1, tx.toPx (t), yDb.p0);
+            caption (g, t >= 1000.f ? juce::String (t / 1000.f, 0) + " s" : juce::String ((int) t) + " ms", { tx.toPx (t) - 22, yDb.p0 + 4, 44, 12 }, juce::Justification::centred);
+        }
+        for (float db = -72.f; db <= 0.f; db += 12.f)
+        {
+            gridLine (g, tx.p0, yDb.toPx (db), tx.p1, yDb.toPx (db), db == 0.f);
+            caption (g, juce::String ((int) db) + " dB", { tx.p0 - 46, yDb.toPx (db) - 6, 42, 12 }, juce::Justification::centredRight);
+        }
+
+        g.setColour (colours::text.withAlpha (0.6f));
+        g.fillRect (juce::Rectangle<float> (tx.toPx (0.f), yDb.p1, 4.f, yDb.p0 - yDb.p1));
+        caption (g, "voz", { tx.toPx (0.f) + 6, yDb.p1, 40, 12 });
+
+        // Cauda: cai 60 dB em "decaimento" segundos depois do pré-atraso (o Gated corta de repente).
+        const float p0 = pre.get(), dS = decay.get(), m = mixDb();
+        juce::Path tail;
+        tail.startNewSubPath (tx.toPx (p0), yDb.p0);
+        for (int i = 0; i <= 120; ++i)
+        {
+            const float t = p0 + 1000.f * dS * 1.2f * (float) i / 120.f;
+            float db = m - 60.f * (t - p0) / (1000.f * dS);
+            if (type == 8 && t - p0 > 280.f) db = -72.f;
+            tail.lineTo (tx.toPx (juce::jmin (t, 10200.f)), yDb.toPx (juce::jmax (-72.f, db)));
+        }
+        tail.lineTo (tx.toPx (juce::jmin (p0 + 1200.f * dS, 10200.f)), yDb.p0);
+        tail.closeSubPath();
+        g.setColour ((on ? colours::ember : colours::dim).withAlpha (0.18f));
+        g.fillPath (tail);
+        g.setColour (on ? colours::amber : colours::dim);
+        g.strokePath (tail, juce::PathStrokeType (1.8f));
+        if (type == 8)
+            caption (g, "Gated (anos 80): a cauda é cortada logo que a voz para"_u, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+
+        strip.draw (g, "FILTROS DA CAUDA", lowCut.get(), damp.get(), damp.get(), on);
+    }
+
+private:
+    float mixDb() const { return juce::jmax (-60.f, 20.f * std::log10 (juce::jmax (0.001f, mix.get() / 100.f))); }
+
+    MilionProcessor& proc;
+    ParamLink pre, decay, mix, lowCut, damp;
+    juce::Rectangle<float> area;
+    Axis tx, yDb;
+    FilterStrip strip;
 };
 
 // ---------------------------------------------------------------------------------------------

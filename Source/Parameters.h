@@ -91,6 +91,25 @@ inline double delayDivisionBeats (int index)
     return b[juce::jlimit (0, 7, index)];
 }
 
+// Tempo do delay que toca: com "Sincronizar" vem da divisão e do andamento da DAW.
+inline float effectiveDelayMs (bool sync, int division, double bpm, float timeMs)
+{
+    return sync ? (float) (60000.0 / juce::jlimit (30.0, 300.0, bpm) * delayDivisionBeats (division)) : timeMs;
+}
+
+// Divisão mais próxima de um tempo (ms) no andamento dado; usada ao arrastar o delay sincronizado.
+inline int nearestDelayDivision (float ms, double bpm)
+{
+    int best = 0;
+    float bestD = 1e9f;
+    for (int i = 0; i < 8; ++i)
+    {
+        const float d = std::abs (std::log (effectiveDelayMs (true, i, bpm, 0.f) / juce::jmax (1.f, ms)));
+        if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+}
+
 namespace id
 {
 #define MILION_ID(name) inline constexpr const char* name = #name;

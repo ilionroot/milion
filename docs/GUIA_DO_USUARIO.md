@@ -64,6 +64,9 @@ Os blocos com o botão **Editar** no cabeçalho abrem uma tela com o gráfico do
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
 - **Compressor**: curva de entrada x saída (arraste o limiar, a razão na ponta direita e o joelho na base) e o desenho do ataque e do relaxamento. O ponto verde é o seu som ao vivo. A curva mostra o que o estilo realmente usa: no Bus a razão para em 4:1, no Óptico o joelho é de pelo menos 10 dB, no Limitador razão e ataque são fixos. A linha tracejada é o que os botões pedem.
 - **Ruído e chiado** (gate): curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
+- **De-esser**: arraste o ponto principal para escolher a frequência (horizontal) e o limiar (vertical); o segundo ponto define a redução máxima. A curva verde mostra quanto ele está abaixando agora.
+- **Delay**: cada barra é uma repetição. Arraste a primeira para mudar o tempo (com "Sincronizar" ligado ela pula entre as divisões da música) e a mistura; a segunda define quanto cada repetição cai. Embaixo ficam os cortes de grave e de agudo das repetições (Fita e Analógico limitam o agudo).
+- **Reverb**: a cauda no tempo. O primeiro ponto muda o pré-atraso e a mistura; o do meio da queda muda o decaimento. Embaixo, os cortes de grave e de agudo da cauda.
 
 ## Aba Afinação
 

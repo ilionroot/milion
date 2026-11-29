@@ -235,6 +235,12 @@ public:
 
     enum Mode { Digital = 0, Tape, Analog, Reverse };
 
+    // Fita e analógico escurecem as repetições: o corte de agudos usado nunca passa de 5,5 / 3 kHz.
+    static float effectiveLowPassHz (float lpHz, int delayMode)
+    {
+        return delayMode == Tape ? std::min (lpHz, 5500.f) : delayMode == Analog ? std::min (lpHz, 3000.f) : lpHz;
+    }
+
     void set (float delayMs, float feedback01, bool pingPong, float hpHz, float lpHz, int delayMode = Digital)
     {
         mode = delayMode;
@@ -242,8 +248,7 @@ public:
         const double maxD = mode == Reverse ? 2.0 * sr : 4.0 * sr;
         targetDelay = (float) std::clamp (delayMs * 0.001 * sr, 1.0, maxD);
         fb = feedback01; pp = pingPong;
-        // Fita e analógico escurecem as repetições.
-        const float lpEff = mode == Tape ? std::min (lpHz, 5500.f) : mode == Analog ? std::min (lpHz, 3000.f) : lpHz;
+        const float lpEff = effectiveLowPassHz (lpHz, mode);
         for (auto& f : hp) f.set (BiquadCoeffs::highPass (sr, hpHz, 0.707));
         for (auto& f : lp) f.set (BiquadCoeffs::lowPass (sr, lpEff, 0.707));
     }

@@ -48,7 +48,7 @@ Source/
     Help.h                # textos de ajuda (blocos e controles)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
-    ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (compressor, gate) e a tela "Editar"
+    ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (compressor, gate, de-esser, delay, reverb) e a tela "Editar"
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
 installer/                # distribution.xml e recursos do instalador

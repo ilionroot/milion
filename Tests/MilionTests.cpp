@@ -415,6 +415,58 @@ public:
             expect (! g->handle (at).enabled(), "no Limitador o ataque é fixo"_u);
         }
 
+        beginTest ("Soltar um ponto onde ele está não muda nada (todos os gráficos)"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            setParam (p, "dlySync", 0); // tempo livre; o sincronizado tem teste próprio
+            using M = MilionEditor::Manual;
+            for (auto which : { M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb })
+            {
+                ed.openManual (which);
+                auto* g = ed.getManualEditor().getGraph();
+                expect (g != nullptr);
+                for (int i = 0; i < g->numHandles(); ++i)
+                {
+                    auto& h = g->handle (i);
+                    if (! h.enabled()) continue;
+                    std::vector<float> before;
+                    for (auto* l : h.links) before.push_back (l->range().convertTo0to1 (l->get()));
+                    g->simulateDrag (i, h.position());
+                    for (size_t k = 0; k < h.links.size(); ++k)
+                        expectWithinAbsoluteError (h.links[k]->range().convertTo0to1 (h.links[k]->get()), before[k], 0.01f,
+                                                   h.label + " / " + h.links[k]->name());
+                }
+            }
+        }
+
+        beginTest ("Delay: tempo sincronizado e filtro do tipo Fita"_u);
+        {
+            expectEquals (milion::effectiveDelayMs (true, 2, 120.0, 999.f), 500.f);  // 1/4 a 120 BPM
+            expectEquals (milion::effectiveDelayMs (false, 2, 120.0, 333.f), 333.f);
+            expectEquals (milion::nearestDelayDivision (250.f, 120.0), 5);            // 1/8
+            using milion::dsp::StereoDelay;
+            expectEquals (StereoDelay::effectiveLowPassHz (9000.f, StereoDelay::Tape), 5500.f);
+            expectEquals (StereoDelay::effectiveLowPassHz (9000.f, StereoDelay::Digital), 9000.f);
+
+            MilionProcessor p;
+            MilionEditor ed (p);
+            setParam (p, "dlySync", 1);
+            p.hostBpm.store (120.0);
+            ed.openManual (MilionEditor::Manual::Delay);
+            auto* g = ed.getManualEditor().getGraph();
+            auto* dg = dynamic_cast<milion::ui::DelayGraph*> (g);
+            expect (dg != nullptr);
+            // Arrastar para ~250 ms escolhe 1/8 sem mexer no tempo livre.
+            const float before = val (p, "dlyTime");
+            setParam (p, "dlyDiv", 5);
+            const auto at250 = g->handle (0).position();
+            setParam (p, "dlyDiv", 0);
+            g->simulateDrag (0, at250);
+            expectEquals ((int) val (p, "dlyDiv"), 5);
+            expectEquals (val (p, "dlyTime"), before);
+        }
+
         beginTest ("Arrastar os pontos do gate mexe nos parâmetros"_u);
         {
             MilionProcessor p;

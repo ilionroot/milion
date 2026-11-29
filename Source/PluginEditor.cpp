@@ -20,6 +20,27 @@ static void buildNoisePanel (ModulePanel& m)
      .knob (id::gateThresh, "Gate limiar").knob (id::gateRange, "Gate atenua");
 }
 
+static void buildDeEsserPanel (ModulePanel& m)
+{
+    m.toggle (id::dsListen, "Ouvir 's'")
+     .knob (id::dsFreq, "Frequência"_u).knob (id::dsThresh, "Limiar").knob (id::dsRange, "Redução"_u);
+}
+
+static void buildDelayPanel (ModulePanel& m)
+{
+    m.combo (id::dlyMode).toggle (id::dlySync, "Sincronizar").combo (id::dlyDiv)
+     .toggle (id::dlyPingPong, "Ping-pong")
+     .knob (id::dlyMix, "Mistura").knob (id::dlyFeedback, "Repetições"_u).knob (id::dlyTime, "Tempo ms").knob (id::dlyDuck, "Ducking")
+     .knob (id::dlyHP, "Corta grave").knob (id::dlyLP, "Corta agudo");
+}
+
+static void buildReverbPanel (ModulePanel& m)
+{
+    m.combo (id::rvbType)
+     .knob (id::rvbMix, "Mistura").knob (id::rvbDecay, "Decaimento").knob (id::rvbPredelay, "Pré-atraso"_u).knob (id::rvbSize, "Tamanho")
+     .knob (id::rvbDamp, "Corta agudo").knob (id::rvbLowCut, "Corta grave").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
+}
+
 void MilionEditor::openManual (Manual which)
 {
     auto& s = proc.apvts;
@@ -37,6 +58,29 @@ void MilionEditor::openManual (Manual which)
             auto pnl = std::make_unique<ModulePanel> (s, "Ruído e chiado"_u, id::dnOn);
             buildNoisePanel (*pnl);
             manual.open ("Gate", std::make_unique<GateGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::DeEsser:
+        {
+            // No violão o bloco se chama "Ruído de cordas".
+            const auto title = (int) s.getRawParameterValue (id::source)->load() == 1 ? "Ruído de cordas"_u : juce::String ("De-esser");
+            auto pnl = std::make_unique<ModulePanel> (s, title, id::dsOn);
+            buildDeEsserPanel (*pnl);
+            manual.open (title, std::make_unique<DeEsserGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Delay:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Delay", id::dlyOn);
+            buildDelayPanel (*pnl);
+            manual.open ("Delay", std::make_unique<DelayGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Reverb:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Reverb", id::rvbOn);
+            buildReverbPanel (*pnl);
+            manual.open ("Reverb", std::make_unique<ReverbGraph> (proc), std::move (pnl));
             break;
         }
     }
@@ -108,10 +152,9 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panel ("Compressor", id::compOn).editable ([this] { openManual (Manual::Compressor); });
     buildCompressorPanel (*panels.back());
     panels.back()->meter (&compMeter);
-    panel ("De-esser", id::dsOn)
-        .toggle (id::dsListen, "Ouvir 's'")
-        .knob (id::dsFreq, "Frequência"_u).knob (id::dsThresh, "Limiar").knob (id::dsRange, "Redução"_u)
-        .meter (&dsMeter);
+    panel ("De-esser", id::dsOn).editable ([this] { openManual (Manual::DeEsser); });
+    buildDeEsserPanel (*panels.back());
+    panels.back()->meter (&dsMeter);
     panel ("Tom", id::toneOn)
         .knob (id::warmthGain, "Calor").knob (id::presGain, "Presença"_u).knob (id::airGain, "Ar").knob (id::presQ, "Pres. Q")
         .knob (id::warmthFreq, "Calor Hz").knob (id::presFreq, "Pres. Hz").knob (id::airFreq, "Ar Hz");
@@ -130,15 +173,10 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         .toggle (id::punchOn, "Punch").toggle (id::dblOn, "Doubler")
         .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u).knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Abertura")
         .knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
-    panel ("Delay", id::dlyOn)
-        .combo (id::dlyMode).toggle (id::dlySync, "Sincronizar").combo (id::dlyDiv)
-        .toggle (id::dlyPingPong, "Ping-pong")
-        .knob (id::dlyMix, "Mistura").knob (id::dlyFeedback, "Repetições"_u).knob (id::dlyTime, "Tempo ms").knob (id::dlyDuck, "Ducking")
-        .knob (id::dlyHP, "Corta grave").knob (id::dlyLP, "Corta agudo");
-    panel ("Reverb", id::rvbOn)
-        .combo (id::rvbType)
-        .knob (id::rvbMix, "Mistura").knob (id::rvbDecay, "Decaimento").knob (id::rvbPredelay, "Pré-atraso"_u).knob (id::rvbSize, "Tamanho")
-        .knob (id::rvbDamp, "Corta agudo").knob (id::rvbLowCut, "Corta grave").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
+    panel ("Delay", id::dlyOn).editable ([this] { openManual (Manual::Delay); });
+    buildDelayPanel (*panels.back());
+    panel ("Reverb", id::rvbOn).editable ([this] { openManual (Manual::Reverb); });
+    buildReverbPanel (*panels.back());
     panel ("Saída"_u)
         .toggle (id::limOn, "Limitador")
         .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto")

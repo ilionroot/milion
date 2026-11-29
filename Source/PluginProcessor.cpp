@@ -143,8 +143,7 @@ void MilionProcessor::updateModules()
     doubler.set (on (id::dblOn) ? p (id::dblAmount) / 100.f : 0.f, p (id::dblWidth) / 100.f, p (id::dblDetune), p (id::dblDelay));
 
     // Delay
-    const double bpm = std::clamp (hostBpm.load(), 30.0, 300.0);
-    const float dlyMs = on (id::dlySync) ? (float) (60000.0 / bpm * delayDivisionBeats (choice (id::dlyDiv))) : p (id::dlyTime);
+    const float dlyMs = effectiveDelayMs (on (id::dlySync), choice (id::dlyDiv), hostBpm.load(), p (id::dlyTime));
     delay.set (dlyMs, p (id::dlyFeedback) / 100.f, on (id::dlyPingPong), p (id::dlyHP), p (id::dlyLP), choice (id::dlyMode));
 
     FdnReverb::Settings rs;
