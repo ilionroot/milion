@@ -1103,6 +1103,223 @@ void setBand (MilionProcessor& p, int band, int type, float hz, float gain, floa
     setParam (p, veqId (band, VeqField::Q), q);
 }
 
+// Afinação: agulhas de erro de oitava e notas forçadas.
+class PitchSpikeTests : public juce::UnitTest
+{
+public:
+    PitchSpikeTests() : juce::UnitTest ("Afinação: agulhas e notas forçadas"_u, "Milion") {}
+
+    static milion::dsp::YinDetector::Result at (float midi)
+    {
+        milion::dsp::YinDetector::Result r;
+        if (midi > 0) { r.hz = milion::dsp::midiToHz (midi); r.voiced = true; r.confidence = 0.9f; }
+        return r;
+    }
+
+    void runTest() override
+    {
+        using namespace milion::dsp;
+        using milion::ui::PitchEditor;
+        const float dt = 256.f / 44100.f; // ~5,8 ms por análise
+
+        beginTest ("Filtro: uma oitava errada por 1 a 3 análises não passa"_u);
+        {
+            PitchGuard g;
+            std::vector<float> in;
+            for (int i = 0; i < 20; ++i) in.push_back (64.f);
+            in.push_back (52.f);                                  // sub-harmônico de 1 análise
+            for (int i = 0; i < 10; ++i) in.push_back (64.f);
+            for (int i = 0; i < 3; ++i) in.push_back (40.f);      // despenca por 3 análises
+            for (int i = 0; i < 10; ++i) in.push_back (64.2f);
+            float worst = 0;
+            int idx = 0;
+            for (float m : in)
+            {
+                const auto r = g.process (at (m), dt);
+                if (idx++ >= 2 && r.voiced) worst = std::max (worst, std::abs (hzToMidi (r.hz) - 64.f));
+            }
+            expectLessThan (worst, 0.5f);
+        }
+
+        beginTest ("Filtro: salto de verdade passa em ~25 ms"_u);
+        {
+            PitchGuard g;
+            for (int i = 0; i < 20; ++i) g.process (at (57.f), dt);
+            int frames = 0; float out = 0;
+            for (int i = 0; i < 30; ++i)
+            {
+                out = hzToMidi (g.process (at (69.f), dt).hz);
+                if (std::abs (out - 69.f) < 0.01f) break;
+                ++frames;
+            }
+            expectWithinAbsoluteError (out, 69.f, 0.01f);
+            expect (frames >= 3 && frames <= 6, "esperou " + juce::String (frames) + " análises");
+            // Deslizes e vibrato (passos pequenos) passam na hora.
+            for (int i = 0; i < 40; ++i)
+            {
+                const float m = 69.f + 0.6f * std::sin ((float) i * 0.5f) - (float) i * 0.1f;
+                expectWithinAbsoluteError (hzToMidi (g.process (at (m), dt).hz), m, 0.001f);
+            }
+        }
+
+        beginTest ("Filtro: começo de trecho espera duas análises concordarem"_u);
+        {
+            PitchGuard g;
+            expect (! g.process (at (45.f), dt).voiced, "primeira análise (errada) não passa");
+            expect (! g.process (at (57.f), dt).voiced, "não concorda com a anterior");
+            const auto r = g.process (at (57.1f), dt);
+            expect (r.voiced);
+            expectWithinAbsoluteError (hzToMidi (r.hz), 57.1f, 0.01f);
+            for (int i = 0; i < 20; ++i) g.process (at (-1), dt); // pausa longa: recomeça
+            expect (! g.process (at (60.f), dt).voiced);
+        }
+
+        beginTest ("Curva gravada: agulhas viram buraco, notas ficam"_u);
+        {
+            std::vector<CaptureFrame> f;
+            double t = 1.0;
+            auto add = [&] (float m, int count) { for (int i = 0; i < count; ++i) { f.push_back ({ t, m, 0.1f }); t += dt; } };
+            add (-1, 5);
+            add (40.f, 2);    // começo errado (despenca)
+            add (64.f, 40);
+            add (51.f, 1);    // agulha no meio
+            add (64.f, 40);
+            add (52.f, 3);    // fim errado
+            add (-1, 30);
+            add (70.f, 2);    // ilha solta de 12 ms
+            add (-1, 30);
+            add (62.f, 3);    // nota curta e solta de verdade (~17 ms) também some
+            add (-1, 30);
+            add (67.f, 14);   // nota curta (~80 ms) fica
+            const auto c = cleanPitchTrace (f);
+            int spikes = 0, kept = 0;
+            for (size_t i = 0; i < c.size(); ++i)
+            {
+                if (c[i].midi < 0) continue;
+                if (std::abs (c[i].midi - 64.f) > 0.01f && std::abs (c[i].midi - 67.f) > 0.01f) ++spikes;
+                if (std::abs (c[i].midi - 64.f) < 0.01f) ++kept;
+            }
+            expectEquals (spikes, 0);
+            expectEquals (kept, 80);
+            int k67 = 0; for (auto& x : c) if (std::abs (x.midi - 67.f) < 0.01f) ++k67;
+            expectEquals (k67, 14);
+            // A divisão em notas não ganha notas falsas nas pontas.
+            const auto notes = PitchEditor::segment (c);
+            expectEquals ((int) notes.size(), 2);
+            if (! notes.empty()) expectWithinAbsoluteError (notes[0].detected, 64.f, 0.01f);
+        }
+
+        // Duas notas detectadas e uma lacuna entre elas com voz instável (o detector não fez nota).
+        std::vector<PitchNote> ns (2);
+        ns[0].start = 1.0; ns[0].end = 1.5; ns[0].detected = ns[0].target = 60;
+        ns[1].start = 2.5; ns[1].end = 3.0; ns[1].detected = ns[1].target = 64;
+        std::vector<CaptureFrame> tr;
+        for (double t = 1.0; t < 3.0; t += 0.006)
+        {
+            float m = -1;
+            if (t < 1.5) m = 60.f;
+            else if (t >= 1.8 && t < 2.2) m = 61.4f + 0.8f * (float) std::sin (t * 40.0); // instável
+            else if (t >= 2.5) m = 64.f;
+            tr.push_back ({ t, m, 0.1f });
+        }
+
+        beginTest ("Forçar nota: ocupa o trecho cantado da lacuna"_u);
+        {
+            const auto n = PitchEditor::makeForcedNote (ns, tr, 2.0, 62.3f);
+            expect (n.has_value());
+            if (n)
+            {
+                expect (n->forced && n->enabled);
+                expectWithinAbsoluteError (n->target, 62.f, 1e-6f);
+                expectWithinAbsoluteError (n->start, 1.8, 0.02);
+                expectWithinAbsoluteError (n->end, 2.2, 0.02);
+                expectWithinAbsoluteError (n->detected, 61.4f, 0.5f);
+            }
+            // Em cima de uma nota existente não cria.
+            expect (! PitchEditor::makeForcedNote (ns, tr, 1.2, 62.f).has_value());
+            // Sem curva gravada (projeto reaberto): nota de 0,25 s centrada no clique.
+            const auto e = PitchEditor::makeForcedNote (ns, {}, 2.0, 66.f);
+            expect (e.has_value());
+            if (e) { expectWithinAbsoluteError (e->end - e->start, 0.25, 1e-6); expectWithinAbsoluteError (e->detected, 66.f, 1e-6f); }
+            // Encostada numa vizinha: não invade.
+            const auto c = PitchEditor::makeForcedNote (ns, {}, 1.55, 66.f);
+            expect (c.has_value());
+            if (c) expectGreaterOrEqual (c->start, 1.5);
+        }
+
+        beginTest ("Arrastar a borda respeita as vizinhas"_u);
+        {
+            auto v = ns;
+            PitchEditor::resizeNote (v, 1, true, 1.2);  // tenta passar por cima da nota 0
+            expectWithinAbsoluteError (v[1].start, 1.5, 1e-9);
+            PitchEditor::resizeNote (v, 0, false, 0.5); // fim antes do começo: fica com o mínimo
+            expectWithinAbsoluteError (v[0].end, 1.04, 1e-9);
+            PitchEditor::resizeNote (v, 1, false, 3.4);
+            expectWithinAbsoluteError (v[1].end, 3.4, 1e-9);
+        }
+
+        beginTest ("Editor: nota forçada entra no histórico, é salva e Delete apaga"_u);
+        {
+            MilionProcessor p;
+            milion::ui::PitchEditor ed (p);
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); p.notes.notes = ns; }
+            const int idx = ed.addForcedNote (2.0, 62.f);
+            expectEquals (idx, 1);
+            expectEquals (ed.numSelected(), 1);
+            {
+                const juce::SpinLock::ScopedLockType sl (p.notes.lock);
+                expectEquals ((int) p.notes.notes.size(), 3);
+                expect (p.notes.notes[1].forced);
+                expect (p.notes.notes[0].start < p.notes.notes[1].start && p.notes.notes[1].start < p.notes.notes[2].start);
+            }
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            {
+                const juce::SpinLock::ScopedLockType sl (q.notes.lock);
+                expectEquals ((int) q.notes.notes.size(), 3);
+                expect (q.notes.notes[1].forced && ! q.notes.notes[0].forced);
+            }
+            expect (ed.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey)));
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 2); }
+            expect (ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 3); }
+            expect (ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 2); }
+        }
+
+        beginTest ("Nota forçada afina o som no trecho"_u);
+        {
+            const auto in = voiceLike (3.0, 220.f); // Lá3 = 57
+            std::vector<CaptureFrame> line;
+            for (double t = 0.1; t < 2.9; t += 0.006) line.push_back ({ t, 57.f, 0.1f });
+            const auto forced = PitchEditor::makeForcedNote ({}, line, 1.5, 60.f);
+            expect (forced.has_value());
+            auto run = [&] (bool withNote)
+            {
+                PitchEngine e; NoteStore store;
+                if (withNote && forced) store.notes.push_back (*forced);
+                e.notes = &store;
+                e.prepare (kSr);
+                e.settings.manual = true; e.settings.speedMs = 20;
+                juce::AudioBuffer<float> out (1, in.getNumSamples());
+                out.copyFrom (0, 0, in, 0, 0, in.getNumSamples());
+                const int lat = e.getLatency();
+                for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+                {
+                    const int n = std::min (512, out.getNumSamples() - pos);
+                    e.setHostTime ((double) (pos - lat) / kSr, true);
+                    e.process (out.getWritePointer (0) + pos, n);
+                }
+                return measuredMidi (out);
+            };
+            const float plain = run (false), tuned = run (true);
+            logMessage ("sem nota " + juce::String (plain, 2) + " / com nota forçada " + juce::String (tuned, 2));
+            expectWithinAbsoluteError (plain, 57.f, 0.1f);
+            expectWithinAbsoluteError (tuned, 60.f, 0.1f);
+        }
+    }
+};
+
 class VisualEqTests : public juce::UnitTest
 {
 public:
@@ -2760,6 +2977,7 @@ static AnalyseTests analyseTests;
 static ManualEditTests manualEditTests;
 static PlatformTests platformTests;
 static PianoRollTests pianoRollTests;
+static PitchSpikeTests pitchSpikeTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;

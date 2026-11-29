@@ -868,6 +868,7 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             e->setAttribute ("s", n.start); e->setAttribute ("e", n.end);
             e->setAttribute ("d", n.detected); e->setAttribute ("t", n.target);
             e->setAttribute ("f", n.flatten); e->setAttribute ("on", n.enabled);
+            if (n.forced) e->setAttribute ("forcada", true);
         }
     }
     // Ajustes guardados de cada modo (Voz / Violão).
@@ -921,6 +922,7 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
             n.start = e->getDoubleAttribute ("s"); n.end = e->getDoubleAttribute ("e");
             n.detected = (float) e->getDoubleAttribute ("d"); n.target = (float) e->getDoubleAttribute ("t");
             n.flatten = (float) e->getDoubleAttribute ("f"); n.enabled = e->getBoolAttribute ("on", true);
+            n.forced = e->getBoolAttribute ("forcada", false);
             loaded.push_back (n);
         }
         xml->removeChildElement (nx, true);
