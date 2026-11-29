@@ -9,6 +9,14 @@ if(NOT CMAKE_OSX_ARCHITECTURES)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
 endif()
 
+# Windows: runtime do MSVC estático (o plugin não depende do "Visual C++ Redistributable").
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Fontes em UTF-8 em todas as plataformas (sem isso o MSVC estraga os acentos de "texto"_u).
+if(MSVC)
+    add_compile_options(/utf-8 /bigobj)
+endif()
+
 # JUCE: usa uma cópia local em deps/JUCE se existir; senão baixa a versão fixa do GitHub.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/JUCE/CMakeLists.txt")
     add_subdirectory(deps/JUCE)

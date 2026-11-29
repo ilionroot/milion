@@ -70,7 +70,6 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
 | **Assinatura e notarização Apple** | Instalador sem o aviso de "desenvolvedor não identificado" (precisa da conta Apple Developer). | 🔴 | P |
-| **Windows e Linux (VST3)** | Compilar e testar no Windows e no Linux; adicionar os dois builds ao CI, junto do build do macOS. | 🟠 | M |
 | **Interface em inglês** | Tradução com troca de idioma. | 🟢 | M |
 | **Otimização de CPU** | SIMD nos filtros, desligar módulos sem uso por completo. | 🟢 | M |
 
@@ -82,4 +81,3 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 4. **Vocal rider + de-breath**: o "mixador automático" de voz.
 5. **EQ visual com analisador** e **modo "um botão"**.
 6. **Assinatura/notarização** quando houver conta Apple Developer.
-7. **Builds para Windows e Linux** no CI.
