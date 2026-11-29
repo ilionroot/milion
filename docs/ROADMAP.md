@@ -5,28 +5,38 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 **Prioridade:** 🔴 alta (muda o jogo para quem canta) · 🟠 média · 🟢 baixa / polimento
 **Esforço:** P (pequeno, horas) · M (médio, 1–3 dias) · G (grande, semanas)
 
+## ✅ Já feito
+
+| Recurso | Onde fica | PR |
+|---|---|---|
+| **Modo "um botão"** | Aba **Simples**: 5 macros (Presença, Rouquidão, Espaço, Brilho, Controle) por cima de toda a cadeia, como o VOXA. | #8 |
+| **Desfazer/Refazer no piano-roll** | Aba Afinação, modo manual: botões e Cmd+Z / Cmd+Shift+Z. | #9 |
+| **Macros de correção** | "Corrigir centro" (com porcentagem) e "Firmeza das notas" (deriva), nas notas selecionadas ou em todas. | #9 |
+| **Vocal rider e de-breath** | Bloco **Nivelador e respiração** da aba Mix, antes do compressor. | #10 |
+| **Harmonias automáticas** | Aba **Harmonias**: até 3 vozes no tom (3ª, 5ª, oitava...), com volume, pan, formante e humanizar; modo MIDI opcional. | #11 |
+| **Windows e Linux** | VST3 e app independente; instaladores `.exe`/`.zip` (Windows) e `.tar.gz` (Linux) gerados pelo CI depois de cada merge na `main`. | #12, #18 |
+| **EQ visual com analisador** | Aba **EQ**: 6 bandas livres arrastáveis, mais os EQs da aba Mix, com espectro antes/depois. | #13 |
+| **Edição manual com gráficos** | Botão **Editar** nos blocos da aba Mix: gráficos arrastáveis (curva do compressor, gate, de-esser, delay, reverb, amp...). | #14 |
+| **Modo de baixa latência** | Botão **Baixa latência** na barra de baixo: ~32 ms com afinação, 0 ms sem (era ~72 ms). | #15 |
+| **Presets com as novidades** | Presets de voz já usam o Nivelador e o Abaixar respiração na medida do estilo; alguns usam o EQ visual. | #20 |
+| **Interface reorganizada** | Mix em 5 colunas na ordem do sinal, nomes mais claros (Timbre, Rouquidão, Nivelador, Processado...), Amp só no Violão/Guitarra, cabeçalho em grupos e macros visíveis na Mix. | #19, #21, #22, #23 |
+
 ## 1. Afinação e voz (inspirado no Melodyne e em harmonizadores)
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **Vozes extras automáticas (harmonias)** | Gera 2ª, 3ª e 4ª vozes a partir da voz principal: intervalos **diatônicos** no tom (3ª acima/abaixo, 5ª, oitava), cada voz com volume, pan, formante, leve atraso e desafinação próprios para soar como outra pessoa cantando. Modo **MIDI** opcional (as notas do teclado definem as vozes). | ✅ feito | G |
 | **Tempo das notas** (Melodyne: posição e duração) | Arrastar a nota no tempo, esticar/encurtar, cortar e unir notas no piano-roll. Requer time-stretch por nota. | 🔴 | G |
 | **Ferramentas por nota** | Ajustar por nota: **deriva de afinação** (pitch drift), **vibrato** (mais/menos), **formante**, **volume** e **transição** entre notas. | 🔴 | M |
-| ~~**Macros de correção**~~ ✅ | "Corrigir centro" (botão novo) e "Corrigir deriva" (slider Firmeza das notas) em todas as notas ou na seleção, com porcentagem. | 🟠 | P |
-| ~~**Desfazer/Refazer na edição**~~ ✅ | Histórico de edições no piano-roll (Cmd+Z / Cmd+Shift+Z). | 🔴 | P |
 | **Ferramenta de sibilância por nota** (Melodyne Studio) | Abaixar/realçar o "S" de uma sílaba específica. | 🟠 | M |
 | **Detecção de acordes/tom pela música inteira** | Usar sidechain com o instrumental para acertar o tom (hoje só ouve a voz). | 🟠 | M |
 | **Escala personalizada** | Escolher nota a nota quais notas são permitidas; escalas brasileiras e modais extras. | 🟢 | P |
 | **Entrada MIDI para afinação** | Afinar para as notas que chegam por MIDI (efeito "T-Pain" controlado). | 🟢 | M |
-| ✅ **Modo de baixa latência** (feito) | Janela menor no afinador e sem redução espectral, para gravar ouvindo o efeito: ~32 ms com afinação, 0 ms sem. | 🔴 | M |
 | **ARA2** | Integração direta com a linha do tempo da DAW (sem precisar "Gravar melodia"); Logic, Studio One, Cubase, REAPER. | 🟠 | G |
 
 ## 2. Dinâmica
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| ✅ **Vocal rider** (nivelador por sílaba) | Feito: bloco "Nivelador e respiração". Sobe e desce o volume antes do compressor, como um engenheiro no fader. | 🔴 | M |
-| ✅ **De-breath** | Feito: bloco "Nivelador e respiração". Detecta respirações e abaixa (ou realça) automaticamente. | 🔴 | M |
 | **EQ dinâmico** | Bandas que só agem quando a frequência "salta" (ex.: estridência só nas notas altas). | 🟠 | M |
 | **Compressor multibanda** | 3–4 bandas com compressão independente. | 🟠 | M |
 | **Filtro no sidechain do compressor** (como no VOXA) | Compressor ignora graves ao detectar, para não "bombar" com o "p" e o grave. | 🟠 | P |
@@ -73,9 +83,8 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 ## Próximos passos sugeridos
 
-1. ~~**Vozes extras automáticas** (harmonias)~~: feito (aba Harmonias).
-2. **Desfazer/Refazer no piano-roll** e **macros de correção**: rápidos e muito úteis.
-3. **Modo de baixa latência**: para gravar ouvindo o efeito.
-4. ✅ **Vocal rider + de-breath**: o "mixador automático" de voz (feito).
-5. **Assinatura/notarização** quando houver conta Apple Developer.
-6. ~~**Builds para Windows e Linux** no CI~~: feito (VST3 e app, com instaladores nas releases).
+1. **Assinatura/notarização Apple** quando houver conta Apple Developer (o instalador de Windows também pode ganhar assinatura).
+2. **Comparação A/B**: rápido e muito útil para decidir entre ajustes.
+3. **Ferramentas por nota** e **tempo das notas** no piano-roll: o próximo passo rumo ao Melodyne.
+4. **Gabinete por IR** e **simulador de corpo para piezo** no violão.
+5. **Medidor de loudness (LUFS)** e **filtro no sidechain do compressor**.
