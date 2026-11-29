@@ -12,8 +12,8 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 | **Vozes extras automáticas (harmonias)** | Gera 2ª, 3ª e 4ª vozes a partir da voz principal: intervalos **diatônicos** no tom (3ª acima/abaixo, 5ª, oitava), cada voz com volume, pan, formante, leve atraso e desafinação próprios para soar como outra pessoa cantando. Modo **MIDI** opcional (as notas do teclado definem as vozes). | 🔴 | G |
 | **Tempo das notas** (Melodyne: posição e duração) | Arrastar a nota no tempo, esticar/encurtar, cortar e unir notas no piano-roll. Requer time-stretch por nota. | 🔴 | G |
 | **Ferramentas por nota** | Ajustar por nota: **deriva de afinação** (pitch drift), **vibrato** (mais/menos), **formante**, **volume** e **transição** entre notas. | 🔴 | M |
-| **Macros de correção** | "Corrigir centro" e "Corrigir deriva" em todas as notas de uma vez, com porcentagem. | 🟠 | P |
-| **Desfazer/Refazer na edição** | Histórico de edições no piano-roll (Cmd+Z / Cmd+Shift+Z). | 🔴 | P |
+| ~~**Macros de correção**~~ ✅ | "Corrigir centro" (botão novo) e "Corrigir deriva" (slider Firmeza das notas) em todas as notas ou na seleção, com porcentagem. | 🟠 | P |
+| ~~**Desfazer/Refazer na edição**~~ ✅ | Histórico de edições no piano-roll (Cmd+Z / Cmd+Shift+Z). | 🔴 | P |
 | **Ferramenta de sibilância por nota** (Melodyne Studio) | Abaixar/realçar o "S" de uma sílaba específica. | 🟠 | M |
 | **Detecção de acordes/tom pela música inteira** | Usar sidechain com o instrumental para acertar o tom (hoje só ouve a voz). | 🟠 | M |
 | **Escala personalizada** | Escolher nota a nota quais notas são permitidas; escalas brasileiras e modais extras. | 🟢 | P |

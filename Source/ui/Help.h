@@ -165,6 +165,8 @@ inline juce::String module (const juce::String& title)
           "3. Arraste uma nota para cima ou para baixo para mudar a altura (Option = ajuste fino).\n\n"
           "• Encaixar na escala: coloca todas as notas na nota da escala mais próxima.\n"
           "• Voltar ao original: desfaz as mudanças.\n"
+          "• Desfazer / Refazer: volta ou refaz uma edição por vez (Cmd+Z e Cmd+Shift+Z).\n"
+          "• Corrigir centro: aproxima o centro das notas (selecionadas ou todas) da nota da escala, na porcentagem escolhida; 100% = no centro.\n"
           "• Correção das notas: 0% só move a nota inteira e mantém deslizes e vibrato; 100% deixa a nota reta, cravada no alvo."_u },
     };
     auto it = m.find (title);

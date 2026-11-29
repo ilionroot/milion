@@ -72,9 +72,11 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 1. Clique em **Gravar melodia**, dê play na DAW no trecho cantado e clique de novo para parar.
 2. As notas aparecem no piano-roll. **Arraste** uma nota para cima ou para baixo (com **Option**, ajuste fino em cents).
 3. **Firmeza das notas**: 0% só move a nota inteira (mantém deslizes); 100% deixa a nota reta e cravada.
+   **Corrigir centro**: aproxima o centro das notas (selecionadas ou todas) da nota da escala mais próxima. Use a porcentagem ao lado: 100% = no centro, 50% = metade do caminho.
+   **Desfazer / Refazer**: voltam uma edição por vez (também com **Cmd+Z** e **Cmd+Shift+Z**).
 4. **Prévia**: com a DAW parada, **clique na régua de tempo** para ouvir dali; **Espaço** pausa. A prévia toca direto na saída de som do computador (só a afinação, sem os outros efeitos).
 
-Atalhos: Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
+Atalhos: Cmd+Z desfaz e Cmd+Shift+Z refaz · Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
 
 ## Aba Referência
 

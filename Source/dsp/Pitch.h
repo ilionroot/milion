@@ -122,6 +122,50 @@ public:
     }
 };
 
+// Histórico de edições do piano-roll (Desfazer/Refazer). Guarda cópias inteiras das notas:
+// são poucas (centenas) e assim cada ação desfaz exatamente o que fez.
+class NoteHistory
+{
+public:
+    static constexpr size_t kMaxSteps = 200;
+
+    // Chame ANTES de mudar as notas, com o estado atual. Um `tag` diferente de zero junta
+    // pushes seguidos com o mesmo tag numa única etapa (ex.: vários valores de um slider).
+    void push (const std::vector<PitchNote>& before, int tag = 0)
+    {
+        if (tag != 0 && tag == lastTag && ! undoStack.empty()) { redoStack.clear(); return; }
+        undoStack.push_back (before);
+        if (undoStack.size() > kMaxSteps) undoStack.erase (undoStack.begin());
+        redoStack.clear();
+        lastTag = tag;
+    }
+
+    // Encerra a junção de pushes (ex.: a seleção mudou).
+    void breakCoalescing() { lastTag = 0; }
+
+    bool undo (std::vector<PitchNote>& current) { return swapTop (undoStack, redoStack, current); }
+    bool redo (std::vector<PitchNote>& current) { return swapTop (redoStack, undoStack, current); }
+
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
+    void clear() { undoStack.clear(); redoStack.clear(); lastTag = 0; }
+
+private:
+    bool swapTop (std::vector<std::vector<PitchNote>>& from, std::vector<std::vector<PitchNote>>& to,
+                  std::vector<PitchNote>& current)
+    {
+        if (from.empty()) return false;
+        to.push_back (std::move (current));
+        current = std::move (from.back());
+        from.pop_back();
+        lastTag = 0;
+        return true;
+    }
+
+    std::vector<std::vector<PitchNote>> undoStack, redoStack;
+    int lastTag = 0;
+};
+
 // Gravação da melodia para o modo manual (um escritor: áudio; um leitor: editor).
 struct CaptureFrame { double time; float midi; float rms; };
 
