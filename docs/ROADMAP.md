@@ -9,7 +9,7 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **Vozes extras automáticas (harmonias)** | Gera 2ª, 3ª e 4ª vozes a partir da voz principal: intervalos **diatônicos** no tom (3ª acima/abaixo, 5ª, oitava), cada voz com volume, pan, formante, leve atraso e desafinação próprios para soar como outra pessoa cantando. Modo **MIDI** opcional (as notas do teclado definem as vozes). | 🔴 | G |
+| **Vozes extras automáticas (harmonias)** | Gera 2ª, 3ª e 4ª vozes a partir da voz principal: intervalos **diatônicos** no tom (3ª acima/abaixo, 5ª, oitava), cada voz com volume, pan, formante, leve atraso e desafinação próprios para soar como outra pessoa cantando. Modo **MIDI** opcional (as notas do teclado definem as vozes). | ✅ feito | G |
 | **Tempo das notas** (Melodyne: posição e duração) | Arrastar a nota no tempo, esticar/encurtar, cortar e unir notas no piano-roll. Requer time-stretch por nota. | 🔴 | G |
 | **Ferramentas por nota** | Ajustar por nota: **deriva de afinação** (pitch drift), **vibrato** (mais/menos), **formante**, **volume** e **transição** entre notas. | 🔴 | M |
 | **Macros de correção** | "Corrigir centro" e "Corrigir deriva" em todas as notas de uma vez, com porcentagem. | 🟠 | P |
@@ -25,8 +25,8 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **Vocal rider** (nivelador por sílaba) | Sobe e desce o volume antes do compressor, como um engenheiro no fader. | 🔴 | M |
-| **De-breath** | Detecta respirações e abaixa (ou realça) automaticamente. | 🔴 | M |
+| ✅ **Vocal rider** (nivelador por sílaba) | Feito: bloco "Rider e respiração". Sobe e desce o volume antes do compressor, como um engenheiro no fader. | 🔴 | M |
+| ✅ **De-breath** | Feito: bloco "Rider e respiração". Detecta respirações e abaixa (ou realça) automaticamente. | 🔴 | M |
 | **EQ dinâmico** | Bandas que só agem quando a frequência "salta" (ex.: estridência só nas notas altas). | 🟠 | M |
 | **Compressor multibanda** | 3–4 bandas com compressão independente. | 🟠 | M |
 | **Filtro no sidechain do compressor** (como no VOXA) | Compressor ignora graves ao detectar, para não "bombar" com o "p" e o grave. | 🟠 | P |
@@ -36,7 +36,6 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **EQ visual com analisador** | Curva arrastável com espectro ao vivo no fundo, como os EQs de estúdio. | 🔴 | M |
 | **Saturação com tipos** | Fita, válvula, transformador; com controle de mistura. | 🟠 | P |
 | **Exciter / "sparkle"** (como o VOXA) | Realça os detalhes do topo e as nuances baixinhas da voz. | 🟠 | P |
 | **Reverb com EQ e "freeze"** | EQ da cauda e congelar o reverb (pads). | 🟢 | P |
@@ -58,7 +57,6 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **Modo "um botão"** (como o VOXA) | Uma tela simples com 4–6 macros (Presença, Rouquidão, Espaço, Brilho, Controle) por cima da cadeia completa. | 🔴 | M |
 | **Comparação A/B** | Duas memórias para comparar ajustes. | 🔴 | P |
 | **Navegador de presets** | Busca, favoritos, tags por estilo, prévia rápida. | 🟠 | M |
 | **Medidor de loudness (LUFS) e true peak** | Medidores padrão de mercado na saída. | 🟠 | P |
@@ -76,10 +74,9 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 ## Próximos passos sugeridos
 
-1. **Vozes extras automáticas** (harmonias): o pedido mais forte e o maior diferencial.
+1. ~~**Vozes extras automáticas** (harmonias)~~: feito (aba Harmonias).
 2. **Desfazer/Refazer no piano-roll** e **macros de correção**: rápidos e muito úteis.
 3. **Modo de baixa latência**: para gravar ouvindo o efeito.
-4. **Vocal rider + de-breath**: o "mixador automático" de voz.
-5. **EQ visual com analisador** e **modo "um botão"**.
-6. **Assinatura/notarização** quando houver conta Apple Developer.
-7. **Builds para Windows e Linux** no CI.
+4. ✅ **Vocal rider + de-breath**: o "mixador automático" de voz (feito).
+5. **Assinatura/notarização** quando houver conta Apple Developer.
+6. **Builds para Windows e Linux** no CI.

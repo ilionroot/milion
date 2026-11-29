@@ -34,8 +34,9 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     maxBlock = std::max (32, samplesPerBlock);
 
     work.setSize (2, maxBlock); dry.setSize (2, maxBlock); punchBuf.setSize (2, maxBlock);
-    fxWet.setSize (2, maxBlock); rvbWet.setSize (2, maxBlock);
+    fxWet.setSize (2, maxBlock); rvbWet.setSize (2, maxBlock); harmBuf.setSize (HarmonyMixer::kVoices, maxBlock);
     mono.assign ((size_t) maxBlock, 0.f); duckGainDly.assign ((size_t) maxBlock, 1.f); duckGainRvb.assign ((size_t) maxBlock, 1.f);
+    breathMask = std::make_unique<bool[]> ((size_t) maxBlock);
 
     leveler.prepare (sampleRate);
     for (auto* f : { &hpf1, &hpf2, &mudEq, &nasalEq, &warmthEq, &presEq, &airEq }) f->reset();
@@ -45,6 +46,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     gate.prepare (sampleRate);
     micEq.prepare (sampleRate); gtrEq.prepare (sampleRate);
     pitch.prepare (sampleRate);
+    harmMixer.prepare (sampleRate);
+    lastEngineRan = false;
     comp.prepare (sampleRate); punchComp.prepare (sampleRate);
     deEsser.prepare (sampleRate);
     grit.prepare (sampleRate);
@@ -56,6 +59,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     delay.prepare (sampleRate);
     reverb.prepare (sampleRate);
     limiter.prepare (sampleRate);
+    deBreath.prepare (sampleRate);
+    rider.prepare (sampleRate);
     duckEnv.setTimes (sampleRate, 5.0, 250.0);
     assistant.prepare (sampleRate);
 
@@ -68,12 +73,15 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     outGainSm = dbToGain (p (id::outGain));
     mixSm = p (id::mix) / 100.f;
     updateModules();
+    visualEq.prepare (sampleRate); // começa já nos valores atuais, sem transição
 }
 
 void MilionProcessor::updateModules()
 {
     const double sr = currentSr;
     const bool guitar = choice (id::source) == 1;
+    macros = Macros::fromPercent (p (id::macroPresence), p (id::macroRasp), p (id::macroSpace),
+                                  p (id::macroBright), p (id::macroControl));
 
     // Limpeza
     const float hf = p (id::hpfFreq);
@@ -103,30 +111,57 @@ void MilionProcessor::updateModules()
     ps.amount = p (id::pitchAmount) / 100.f;
     ps.vibrato = p (id::pitchVibrato) / 100.f;
     ps.transpose = p (id::pitchTranspose);
+    if (! on (id::pitchOn)) { ps.amount = 0; ps.transpose = 0; } // afinação desligada: as harmonias seguem a voz como ela é
     pitch.settings = ps;
     pitch.formantSemis = p (id::pitchFormant);
 
+    // Harmonias (só no modo Voz). Usam o mesmo tom e escala da afinação.
+    HarmonySettings hs;
+    hs.enabled = on (id::harmOn) && ! guitar;
+    hs.midi = choice (id::harmMode) == 1;
+    hs.key = ps.key; hs.scaleMask = ps.scaleMask;
+    for (size_t k = 0; k < (size_t) HarmonySettings::kVoices; ++k)
+    {
+        const auto& ids = id::harmonyVoices()[k];
+        auto& v = hs.voices[k];
+        v.on = on (ids.on);
+        v.interval = choice (ids.interval);
+        v.formantSemis = p (ids.formant);
+        v.humanize = p (ids.humanize) / 100.f;
+        harmMixer.setVoice ((int) k, hs.enabled && v.on, p (ids.level), p (ids.pan) / 100.f, v.humanize);
+    }
+    pitch.harmony = hs;
+
     // EQs
     mudEq.active = nasalEq.active = on (id::eqcOn);
-    mudEq.set (BiquadCoeffs::peak (sr, p (id::mudFreq), p (id::mudQ), p (id::mudGain)));
+    mudEq.set (BiquadCoeffs::peak (sr, p (id::mudFreq), p (id::mudQ), macros.mudGainDb (p (id::mudGain))));
     nasalEq.set (BiquadCoeffs::peak (sr, p (id::nasalFreq), p (id::nasalQ), p (id::nasalGain)));
-    warmthEq.active = presEq.active = airEq.active = on (id::toneOn);
+    // As macros Presença e Brilho precisam do EQ de tom mesmo que o bloco esteja desligado.
+    warmthEq.active = on (id::toneOn);
+    presEq.active = on (id::toneOn) || macros.presence != 0.f;
+    airEq.active = on (id::toneOn) || macros.bright != 0.f;
     warmthEq.set (BiquadCoeffs::lowShelf (sr, p (id::warmthFreq), 0.7, p (id::warmthGain)));
-    presEq.set (BiquadCoeffs::peak (sr, p (id::presFreq), p (id::presQ), p (id::presGain)));
-    airEq.set (BiquadCoeffs::highShelf (sr, p (id::airFreq), 0.7, p (id::airGain)));
+    presEq.set (BiquadCoeffs::peak (sr, p (id::presFreq), p (id::presQ), macros.presGainDb (on (id::toneOn) ? p (id::presGain) : 0.f)));
+    airEq.set (BiquadCoeffs::highShelf (sr, p (id::airFreq), 0.7, macros.airGainDb (on (id::toneOn) ? p (id::airGain) : 0.f)));
 
     // Compressores
     Compressor::Settings cs;
-    cs.threshDb = p (id::compThresh); cs.ratio = p (id::compRatio); cs.attackMs = p (id::compAttack);
+    const auto mc = macros.comp (on (id::compOn), p (id::compThresh), p (id::compRatio));
+    compActive = mc.on;
+    cs.threshDb = mc.threshDb; cs.ratio = mc.ratio; cs.attackMs = p (id::compAttack);
     cs.releaseMs = p (id::compRelease); cs.kneeDb = p (id::compKnee); cs.makeupDb = p (id::compMakeup);
     cs.autoRelease = on (id::compAutoRelease); cs.autoMakeup = on (id::compAutoMakeup); cs.style = choice (id::compStyle);
     comp.set (cs);
 
     punchComp.set (punchSettings (p (id::punchDrive) / 100.f));
 
-    deEsser.set (p (id::dsFreq), p (id::dsThresh), p (id::dsRange), on (id::dsListen));
-    grit.set (p (id::gritFreq), p (id::gritWidth), p (id::gritDrive) / 100.f, p (id::gritCharacter) / 100.f,
-              p (id::gritDynamic) / 100.f, on (id::gritOn) ? p (id::gritBlend) / 100.f : 0.f);
+    deBreath.set (p (id::breathSens) / 100.f, p (id::breathGain), on (id::breathListen));
+    rider.set (p (id::riderAmount) / 100.f, p (id::riderRange), p (id::riderSpeed));
+    deEsser.set (p (id::dsFreq), macros.dsThreshDb (p (id::dsThresh)), p (id::dsRange), on (id::dsListen));
+    const auto mg = macros.grit (on (id::gritOn), p (id::gritDrive) / 100.f, p (id::gritBlend) / 100.f);
+    gritActive = mg.on;
+    grit.set (p (id::gritFreq), p (id::gritWidth), mg.drive01, p (id::gritCharacter) / 100.f,
+              p (id::gritDynamic) / 100.f, mg.blend01);
     AmpSim::Settings as;
     as.type = choice (id::ampType); as.drive01 = p (id::ampDrive) / 100.f; as.tone01 = p (id::ampTone) / 100.f;
     as.midDb = p (id::ampMid); as.levelDb = p (id::ampLevel); as.mix01 = p (id::ampMix) / 100.f; as.cab = choice (id::ampCab);
@@ -144,9 +179,27 @@ void MilionProcessor::updateModules()
     delay.set (dlyMs, p (id::dlyFeedback) / 100.f, on (id::dlyPingPong), p (id::dlyHP), p (id::dlyLP), choice (id::dlyMode));
 
     FdnReverb::Settings rs;
-    rs.type = choice (id::rvbType); rs.predelayMs = p (id::rvbPredelay); rs.decayS = p (id::rvbDecay);
+    const auto mr = macros.reverb (on (id::rvbOn), p (id::rvbMix) / 100.f, p (id::rvbDecay));
+    rvbActive = mr.on; rvbMix01 = mr.mix01;
+    dlyMix01 = macros.delayMix01 (p (id::dlyMix) / 100.f);
+    rs.type = choice (id::rvbType); rs.predelayMs = p (id::rvbPredelay); rs.decayS = mr.decayS;
     rs.size01 = p (id::rvbSize) / 100.f; rs.dampHz = p (id::rvbDamp); rs.lowCutHz = p (id::rvbLowCut); rs.mod01 = p (id::rvbMod) / 100.f;
     reverb.set (rs);
+
+    std::array<VeqBandSettings, kVeqBands> vb;
+    for (int b = 0; b < kVeqBands; ++b) vb[(size_t) b] = veqBand (b);
+    visualEq.set (vb, on (id::veqOn));
+}
+
+VeqBandSettings MilionProcessor::veqBand (int b) const
+{
+    VeqBandSettings s;
+    s.on = on (veqId (b, VeqField::On));
+    s.type = choice (veqId (b, VeqField::Type));
+    s.freq = p (veqId (b, VeqField::Freq));
+    s.gainDb = p (veqId (b, VeqField::Gain));
+    s.q = p (veqId (b, VeqField::Q));
+    return s;
 }
 
 static float peakDb (const juce::AudioBuffer<float>& b, int numCh, int n)
@@ -156,7 +209,7 @@ static float peakDb (const juce::AudioBuffer<float>& b, int numCh, int n)
     return gainToDb (m);
 }
 
-void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int totalIn = getTotalNumInputChannels(), totalOut = getTotalNumOutputChannels();
@@ -177,6 +230,15 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const bool previewing = false; // a prévia agora toca direto na saída do computador (PreviewPlayer)
 
     updateModules();
+
+    // Teclado MIDI: no modo MIDI das harmonias, as notas seguradas definem as vozes.
+    for (const auto meta : midi)
+    {
+        const auto msg = meta.getMessage();
+        if (msg.isNoteOn()) pitch.noteOn (msg.getNoteNumber());
+        else if (msg.isNoteOff()) pitch.noteOff (msg.getNoteNumber());
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff()) pitch.allNotesOff();
+    }
 
     for (int start = 0; start < numSamples; start += maxBlock)
     {
@@ -248,14 +310,21 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         micEq.process (w, 2, n);
         if (guitar) gtrEq.process (w, 2, n);
 
-        // Afinação (mono) ou atraso equivalente.
+        // Afinação (mono) ou atraso equivalente. O mesmo motor gera as harmonias.
         const bool pitchOn = on (id::pitchOn);
-        if (pitchOn)
+        const bool harmOn = pitch.harmony.enabled;
+        const bool engineRuns = pitchOn || harmOn || capture.armed.load(); // grava a melodia mesmo com a afinação desligada
+        float* const* hv = harmBuf.getArrayOfWritePointers();
+        if (engineRuns)
         {
-            if (! lastPitchOn) pitch.reset();
+            if (! lastEngineRan) { pitch.reset(); harmMixer.reset(); }
             pitch.setHostTime (blockTime, blockPlaying);
             for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
-            pitch.process (mono.data(), n);
+            pitch.process (mono.data(), n, harmOn ? hv : nullptr);
+        }
+        lastEngineRan = engineRuns;
+        if (pitchOn)
+        {
             for (int i = 0; i < n; ++i)
             {
                 pitchBypassDelay[0].push (w[0][i]); pitchBypassDelay[1].push (w[1][i]); // mantém histórico
@@ -264,12 +333,6 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
         else
         {
-            if (capture.armed.load()) // captura mesmo com a afinação desligada
-            {
-                pitch.setHostTime (blockTime, blockPlaying);
-                for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
-                pitch.process (mono.data(), n);
-            }
             for (int c = 0; c < 2; ++c)
                 for (int i = 0; i < n; ++i)
                 {
@@ -277,17 +340,34 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                     w[c][i] = pitchBypassDelay[(size_t) c].readInt (pitch.getLatency());
                 }
         }
-        lastPitchOn = pitchOn;
+        // Vozes extras entram aqui, antes do EQ, compressor e efeitos: soam como um coro na mesma sala.
+        if (harmOn) harmMixer.process (hv, w[0], w[1], n);
 
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);
-        if (on (id::compOn)) comp.process (w, 2, n);
-        meters.compGr.store (on (id::compOn) ? comp.getGainReductionDb() : 0.f);
-        meters.compInDb.store (on (id::compOn) ? comp.getDetectorDb() : -100.f);
+
+        // De-breath e vocal rider: antes do compressor, como um engenheiro no fader.
+        // O piso de ruído vem de antes do nível automático; aqui ele já foi aplicado.
+        const float floorHere = gate.getNoiseFloorDb() + leveler.getGainDb();
+        const bool breathOn = on (id::breathOn) && ! guitar;
+        if (breathOn) deBreath.process (w, 2, n, floorHere, breathMask.get());
+        meters.breathDb.store (breathOn ? deBreath.getGainDb() : 0.f);
+        if (on (id::riderOn)) rider.process (w, 2, n, floorHere, breathOn ? breathMask.get() : nullptr);
+        meters.riderDb.store (on (id::riderOn) ? rider.getGainDb() : 0.f);
+
+        if (compActive) comp.process (w, 2, n);
+        meters.compGr.store (compActive ? comp.getGainReductionDb() : 0.f);
+        meters.compInDb.store (compActive ? comp.getDetectorDb() : -100.f);
         if (on (id::dsOn)) deEsser.process (w, 2, n);
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
         if (on (id::ampOn)) amp.process (w, n);
         warmthEq.process (w, 2, n); presEq.process (w, 2, n); airEq.process (w, 2, n);
-        if (on (id::gritOn)) grit.process (w, 2, n);
+
+        // EQ visual, com o analisador ouvindo antes e depois dele.
+        const bool analyse = analyzerWanted.load (std::memory_order_relaxed);
+        if (analyse) tapBeforeEq.push (w, 2, n);
+        visualEq.process (w, 2, n);
+        if (analyse) tapAfterEq.push (w, 2, n);
+        if (gritActive) grit.process (w, 2, n);
 
         if (on (id::punchOn))
         {
@@ -328,11 +408,11 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             duckGainRvb[(size_t) i] = 1.0f - 0.85f * dRvb * lvl;
         }
 
-        const bool dlyOn = on (id::dlyOn), rvbOn = on (id::rvbOn);
+        const bool dlyOn = on (id::dlyOn), rvbOn = rvbActive;
         if (dlyOn) delay.process (work.getArrayOfReadPointers(), fxWet.getArrayOfWritePointers(), duckGainDly.data(), n);
         if (rvbOn) reverb.process (work.getArrayOfReadPointers(), rvbWet.getArrayOfWritePointers(), duckGainRvb.data(), n);
-        if (dlyOn) { const float m = p (id::dlyMix) / 100.f; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, fxWet, c, 0, n, m); }
-        if (rvbOn) { const float m = p (id::rvbMix) / 100.f; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, rvbWet, c, 0, n, m); }
+        if (dlyOn) { const float m = dlyMix01; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, fxWet, c, 0, n, m); }
+        if (rvbOn) { const float m = rvbMix01; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, rvbWet, c, 0, n, m); }
 
         // Abertura estéreo (M/S).
         const float wd = p (id::width) / 100.f;

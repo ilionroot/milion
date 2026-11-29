@@ -30,12 +30,13 @@ CMakeLists.txt            # alvos do plugin e da ferramenta de testes; baixa o J
 Source/
   Parameters.h/.cpp       # IDs, faixas e formatos de todos os parâmetros; perfis de microfone/violão; escalas
   PluginProcessor.h/.cpp  # cadeia de áudio, latência, estado, Analisar/Desfazer, prévia
-  PluginEditor.h/.cpp     # janela: cabeçalho, grade de blocos (aba Mix) e aba Afinação
+  PluginEditor.h/.cpp     # janela: cabeçalho, aba Mix, Afinação, Harmonias e Referência
   Presets.h/.cpp          # presets de fábrica (por categoria) e presets do usuário
   Text.h                  # literal "texto"_u para strings UTF-8 com acento
   dsp/
     Biquad.h              # filtros RBJ, seguidor de envelope
     Dynamics.h            # compressor (6 estilos), de-esser, gate adaptativo, nivelador, anti-pop, limitador
+    Rider.h               # vocal rider (nivelador por sílaba) e de-breath (detecção de respirações)
     Denoiser.h            # redução de ruído espectral (STFT 1024/256, rastreio de mínimo)
     Pitch.h               # YIN, PSOLA, lógica de correção, notas e gravação da melodia
     Preview.h             # prévia da afinação manual tocando direto na saída do sistema
@@ -43,12 +44,17 @@ Source/
     Amp.h                 # simulador de amp (oversampling 4x) e gabinete
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
     Match.h               # Referência: retrato sonoro, curva de correspondência e EQ de 27 faixas
+    VisualEq.h            # EQ visual: bandas livres com transições suaves (arrastar sem estalos)
+    Spectrum.h            # analisador: ponto de escuta sem travas (áudio -> interface) e FFT em escala log
+    Macros.h              # modo "um botão": como as 5 macros somam por cima dos parâmetros
   ui/
     Widgets.h             # look & feel, botões giratórios, painéis, ⓘ
     Help.h                # textos de ajuda (blocos e controles)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
     ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (entrada, limpeza, compressor, gate, de-esser, delay, reverb, modulação, amp, textura, punch/doubler, saída) e a tela "Editar"
+    EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
+    OneKnobPage.h         # aba Simples (modo "um botão")
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
 installer/                # distribution.xml e recursos do instalador
@@ -63,8 +69,8 @@ O processamento acontece em `MilionProcessor::processBlock`, em sub-blocos de at
 flowchart LR
   IN[Entrada + ganho] --> AL[Nível automático] --> HPF[Corte de graves] --> POP[Anti-pop] --> HUM[Anti-zumbido]
   HUM --> DN[Redução de ruído<br/>latência fixa] --> GATE[Gate] --> MIC[Perfil mic/violão]
-  MIC --> PITCH[Afinação PSOLA<br/>latência fixa] --> EQC[EQ corretivo] --> COMP[Compressor] --> DS[De-esser]
-  DS --> AMP[Amp] --> TONE[EQ de tom] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
+  MIC --> PITCH[Afinação PSOLA + harmonias<br/>latência fixa] --> EQC[EQ corretivo] --> BR[De-breath] --> RIDER[Vocal rider] --> COMP[Compressor] --> DS[De-esser]
+  DS --> AMP[Amp] --> TONE[EQ de tom] --> VEQ[EQ visual<br/>+ analisador] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
   DBL --> DLY[Delay] & RVB[Reverb]
   DLY --> OUT[Largura + saída + limitador + mix geral]
   RVB --> OUT
@@ -72,9 +78,12 @@ flowchart LR
 
 - **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
 - **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
+- **Vocal rider e de-breath** (`dsp/Rider.h`), sem latência. O de-breath compara duas bandas (320 Hz, corpo da voz, e 3,5 kHz, sopro) e o nível com o nível aprendido do canto: respiração é som acima do piso de ruído, bem abaixo do canto e sem grave. Ele marca as amostras de respiração numa máscara que o rider usa para não subi-las. O rider mede o RMS na faixa de 150 Hz a 5 kHz, aprende o nível médio do canto (3 s) e aplica `Intensidade × (médio − atual)`, limitado ao Alcance; não sobe fins de frase (quando o nível rápido despenca) nem pausas. Os dois usam o piso do gate somado ao ganho do Nível automático.
+- **Modo "um botão"** (`dsp/Macros.h`, aba Simples): as 5 macros **nunca gravam** nos outros parâmetros. Em `updateModules()`, `Macros` recebe o valor do preset e devolve o valor efetivo (ex.: `macros.presGainDb (p (id::presGain))`) e se o bloco precisa ser ligado (`compActive`, `gritActive`, `rvbActive`). No zero, toda função devolve a entrada sem mudança, então o som é idêntico ao do preset (há teste para isso).
 - **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
 - **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.
 - **Afinação**: `YinDetector` (detecção), `PitchCorrector` (decide o deslocamento: escala, tolerância, humanizar, vibrato ou notas manuais) e `PitchEngine` (PSOLA com marcas alinhadas aos pulsos glotais). Com intensidade 0 a saída é idêntica à entrada (teste nulo).
+- **Harmonias** (`dsp/Pitch.h`, `dsp/Harmony.h`): a mesma análise do `PitchEngine` alimenta até 3 sínteses PSOLA extras. O `HarmonyPlanner` escolhe a nota de cada voz (graus da escala com `harmonyTarget`, ou notas MIDI seguradas) e o `HarmonyMixer` aplica atraso humano, volume e pan. As vozes saem alinhadas com a voz principal, então a latência não muda.
 - **Edição manual**: `PitchCapture` guarda altura e áudio durante a gravação; `NoteStore` (protegido por `SpinLock`, o áudio só usa `try-lock`) guarda as notas; `PreviewPlayer` toca a prévia por um `AudioDeviceManager` próprio, independente da DAW.
 
 ## Regras do código em tempo real
