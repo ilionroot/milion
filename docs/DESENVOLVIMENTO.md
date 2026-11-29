@@ -13,15 +13,20 @@ Tudo o que você precisa para compilar, entender e continuar o Milion.
 
 ## Ambiente
 
-- macOS 11 ou mais novo, **Xcode** com a licença aceita (`sudo xcodebuild -license accept`), **CMake 3.22+** e, de preferência, **Ninja**.
+- **CMake 3.22+** e, de preferência, **Ninja**, mais o compilador do seu sistema:
+  - **macOS 11+:** **Xcode** com a licença aceita (`sudo xcodebuild -license accept`);
+  - **Windows 10/11:** **Visual Studio 2022+** com "Desenvolvimento para desktop com C++" (rode o CMake no *Developer PowerShell* para o Ninja achar o `cl`);
+  - **Linux:** GCC 11+ ou Clang 14+ e as bibliotecas do JUCE: `sudo apt install ninja-build libasound2-dev libjack-jackd2-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev`.
 - O **JUCE 8.0.17** é baixado automaticamente pelo CMake (`FetchContent`). Para trabalhar offline, coloque uma cópia em `deps/JUCE` e o CMake usa ela.
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target Milion_AU Milion_VST3 Milion_Standalone MilionRender
+cmake --build build --target Milion_AU Milion_VST3 Milion_Standalone MilionRender   # fora do macOS, sem o Milion_AU
 ```
 
-Os produtos ficam em `build/Milion_artefacts/Release/{AU,VST3,Standalone}`. Para testar numa DAW, copie para `~/Library/Audio/Plug-Ins/Components` (AU) e `~/Library/Audio/Plug-Ins/VST3`, e rode `killall -9 AudioComponentRegistrar`. **A DAW precisa ser reiniciada** para carregar uma versão nova do binário.
+O código precisa compilar nas três plataformas: use só JUCE e a biblioteca padrão (nada de APIs do macOS), e não dependa de caminhos fixos (use `juce::File::getSpecialLocation`). O `CMakeLists.txt` liga `/utf-8` no MSVC para os acentos do `"texto"_u` e usa o runtime estático, para o plugin não depender do "Visual C++ Redistributable".
+
+Os produtos ficam em `build/Milion_artefacts/Release/{AU,VST3,Standalone}`. Onde instalar para testar: no Windows, `C:\Program Files\Common Files\VST3`; no Linux, `~/.vst3`. No macOS, copie para `~/Library/Audio/Plug-Ins/Components` (AU) e `~/Library/Audio/Plug-Ins/VST3`, e rode `killall -9 AudioComponentRegistrar`. **A DAW precisa ser reiniciada** para carregar uma versão nova do binário.
 
 ## Estrutura do projeto
 
@@ -30,12 +35,13 @@ CMakeLists.txt            # alvos do plugin e da ferramenta de testes; baixa o J
 Source/
   Parameters.h/.cpp       # IDs, faixas e formatos de todos os parâmetros; perfis de microfone/violão; escalas
   PluginProcessor.h/.cpp  # cadeia de áudio, latência, estado, Analisar/Desfazer, prévia
-  PluginEditor.h/.cpp     # janela: cabeçalho, grade de blocos (aba Mix) e aba Afinação
+  PluginEditor.h/.cpp     # janela: cabeçalho, aba Mix, Afinação, Harmonias e Referência
   Presets.h/.cpp          # presets de fábrica (por categoria) e presets do usuário
   Text.h                  # literal "texto"_u para strings UTF-8 com acento
   dsp/
     Biquad.h              # filtros RBJ, seguidor de envelope
     Dynamics.h            # compressor (6 estilos), de-esser, gate adaptativo, nivelador, anti-pop, limitador
+    Rider.h               # vocal rider (nivelador por sílaba) e de-breath (detecção de respirações)
     Denoiser.h            # redução de ruído espectral (STFT 1024/256, rastreio de mínimo)
     Pitch.h               # YIN, PSOLA, lógica de correção, notas e gravação da melodia
     Preview.h             # prévia da afinação manual tocando direto na saída do sistema
@@ -44,12 +50,16 @@ Source/
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
     Match.h               # Referência: retrato sonoro, curva de correspondência e EQ de 27 faixas
     Macros.h              # modo "um botão": como as 5 macros somam por cima dos parâmetros
+    VisualEq.h            # EQ visual: bandas livres com transições suaves (arrastar sem estalos)
+    Spectrum.h            # analisador: ponto de escuta sem travas (áudio -> interface) e FFT em escala log
   ui/
     Widgets.h             # look & feel, botões giratórios, painéis, ⓘ
     Help.h                # textos de ajuda (blocos e controles)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
     OneKnobPage.h         # aba Simples (modo "um botão")
+    EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
+    ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (entrada, limpeza, compressor, gate, de-esser, delay, reverb, modulação, amp, textura, punch/doubler, saída) e a tela "Editar"
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
 installer/                # distribution.xml e recursos do instalador
@@ -64,19 +74,22 @@ O processamento acontece em `MilionProcessor::processBlock`, em sub-blocos de at
 flowchart LR
   IN[Entrada + ganho] --> AL[Nível automático] --> HPF[Corte de graves] --> POP[Anti-pop] --> HUM[Anti-zumbido]
   HUM --> DN[Redução de ruído<br/>latência fixa] --> GATE[Gate] --> MIC[Perfil mic/violão]
-  MIC --> PITCH[Afinação PSOLA<br/>latência fixa] --> EQC[EQ corretivo] --> COMP[Compressor] --> DS[De-esser]
-  DS --> AMP[Amp] --> TONE[EQ de tom] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
+  MIC --> PITCH[Afinação PSOLA + harmonias<br/>latência fixa] --> EQC[EQ corretivo] --> BR[De-breath] --> RIDER[Vocal rider] --> COMP[Compressor] --> DS[De-esser]
+  DS --> AMP[Amp] --> TONE[EQ de tom] --> VEQ[EQ visual<br/>+ analisador] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
   DBL --> DLY[Delay] & RVB[Reverb]
   DLY --> OUT[Largura + saída + limitador + mix geral]
   RVB --> OUT
 ```
 
 - **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
+- **Baixa latência** (`setLowLatency`, fora do APVTS para não mudar com presets nem com Voz/Violão; salvo no estado como `baixaLatencia`). Há dois `PitchEngine` prontos: o normal e o `pitchLow` (`prepare (sr, true)`: YIN a ~11 kHz com integração mínima de 96 amostras, voz a partir de 100 Hz, salto de 64 amostras, ~1430 amostras a 44,1 kHz). O redutor de ruído sai do caminho. Com a afinação desligada a latência é 0. `latencyFor (baixa, afinação)` calcula o valor; a troca acontece entre blocos, sem alocar, e a DAW é avisada pela thread de mensagens (`AsyncUpdater`).
 - **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
+- **Vocal rider e de-breath** (`dsp/Rider.h`), sem latência. O de-breath compara duas bandas (320 Hz, corpo da voz, e 3,5 kHz, sopro) e o nível com o nível aprendido do canto: respiração é som acima do piso de ruído, bem abaixo do canto e sem grave. Ele marca as amostras de respiração numa máscara que o rider usa para não subi-las. O rider mede o RMS na faixa de 150 Hz a 5 kHz, aprende o nível médio do canto (3 s) e aplica `Intensidade × (médio − atual)`, limitado ao Alcance; não sobe fins de frase (quando o nível rápido despenca) nem pausas. Os dois usam o piso do gate somado ao ganho do Nível automático.
 - **Modo "um botão"** (`dsp/Macros.h`, aba Simples): as 5 macros **nunca gravam** nos outros parâmetros. Em `updateModules()`, `Macros` recebe o valor do preset e devolve o valor efetivo (ex.: `macros.presGainDb (p (id::presGain))`) e se o bloco precisa ser ligado (`compActive`, `gritActive`, `rvbActive`). No zero, toda função devolve a entrada sem mudança, então o som é idêntico ao do preset (há teste para isso).
 - **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
 - **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.
 - **Afinação**: `YinDetector` (detecção), `PitchCorrector` (decide o deslocamento: escala, tolerância, humanizar, vibrato ou notas manuais) e `PitchEngine` (PSOLA com marcas alinhadas aos pulsos glotais). Com intensidade 0 a saída é idêntica à entrada (teste nulo).
+- **Harmonias** (`dsp/Pitch.h`, `dsp/Harmony.h`): a mesma análise do `PitchEngine` alimenta até 3 sínteses PSOLA extras. O `HarmonyPlanner` escolhe a nota de cada voz (graus da escala com `harmonyTarget`, ou notas MIDI seguradas) e o `HarmonyMixer` aplica atraso humano, volume e pan. As vozes saem alinhadas com a voz principal, então a latência não muda.
 - **Edição manual**: `PitchCapture` guarda altura e áudio durante a gravação; `NoteStore` (protegido por `SpinLock`, o áudio só usa `try-lock`) guarda as notas; `PreviewPlayer` toca a prévia por um `AudioDeviceManager` próprio, independente da DAW.
 
 ## Regras do código em tempo real
@@ -148,15 +161,16 @@ ctest --test-dir build --output-on-failure
 - **CI** (`.github/workflows/build.yml`), em cada push e PR:
   - **Testes:** compila e roda o `MilionTests` (ctest).
   - **Build (AU, VST3, App):** compila universal (arm64 + x86_64), roda o `auval`, gera o `.pkg` e publica como artefato.
+  - **Build Windows (VST3, App):** compila com MSVC (x64), roda os testes e o [pluginval](https://github.com/Tracktion/pluginval) no VST3, gera o instalador `.exe` (Inno Setup) e um `.zip`.
+  - **Build Linux (VST3, App):** compila no Ubuntu 22.04 (para rodar em distribuições mais antigas também), roda os testes e o pluginval, gera o `.tar.gz` com `scripts/package_linux.sh`.
   - **Publicar releases** (só na `main` e em tags): atualiza a pré-release "Última versão (main)" e, em tags `v*`, cria a release numerada.
-- **Release**: crie uma tag `vX.Y.Z` (`git tag v1.1.0 && git push --tags`). O CI anexa o `.pkg` a uma Release do GitHub. Lembre de atualizar a versão em `project(Milion VERSION ...)` no `CMakeLists.txt`.
-- **Instalador local**: `scripts/make_installer.sh` depois de compilar.
-- **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script.
+- **Release**: crie uma tag `vX.Y.Z` (`git tag v1.1.0 && git push --tags`). O CI anexa o `.pkg`, o `.exe`, o `.zip` e o `.tar.gz` a uma Release do GitHub. Lembre de atualizar a versão em `project(Milion VERSION ...)` no `CMakeLists.txt`.
+- **Instalador local**: depois de compilar, `scripts/make_installer.sh` (macOS), `scripts/package_linux.sh` (Linux) ou `iscc /DVersao=X.Y.Z installer\windows\Milion.iss` (Windows, com o Inno Setup 6).
+- **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script. O `.exe` do Windows também não é assinado (o SmartScreen avisa na primeira vez).
 
 ## Limitações conhecidas e próximos passos
 
-- **Latência ~72 ms**: ótima para mixar, ruim para gravar ouvindo. Um modo de baixa latência (afinação com janela menor, sem redução espectral) seria bem-vindo.
+- **Latência ~72 ms** no modo normal; para gravar ouvindo existe o modo de baixa latência (~32 ms com afinação, 0 ms sem). Abaixo disso a afinação precisaria de outro algoritmo (os grãos PSOLA de dois períodos são o limite).
 - **Prévia da afinação manual** toca só a afinação (sem o resto da cadeia).
 - **Detecção de tom** usa só a melodia; pode errar entre tons relativos.
-- **Windows/Linux**: o código é JUCE puro e deve compilar, mas ainda não foi testado nem está no CI.
-- Ideias: assinatura/notarização, modo de baixa latência, mais perfis de microfone, presets em JSON.
+- Ideias: assinatura/notarização, mais perfis de microfone, presets em JSON.
