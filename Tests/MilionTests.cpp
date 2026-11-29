@@ -1959,6 +1959,34 @@ public:
             expect (sameSet (r.key, r.scaleIndex, 9), r.summary);
             expect (r.summary.startsWith ("Tom: "), r.summary);
         }
+
+        beginTest ("Tom: botão mostra as candidatas e escolher aplica na afinação"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            expect (! ed.getKeyButton().isVisible());
+
+            milion::dsp::AnalysisResult r;
+            r.valid = true; r.key = 6; r.scaleIndex = 2; r.keyConfident = false;
+            r.keyCandidates = { { 6, 2, 0.97f }, { 1, 2, 0.9f }, { 11, 1, 0.85f } };
+            const float keyBefore = p.apvts.getRawParameterValue (milion::id::pitchKey)->load();
+            p.applyAnalysis (r);
+            expectEquals (p.apvts.getRawParameterValue (milion::id::pitchKey)->load(), keyBefore, "incerto não troca o tom");
+            expectEquals ((int) p.keyCandidates.size(), 3);
+
+            ed.timerCallbackForTests();
+            expect (ed.getKeyButton().isVisible());
+            expectEquals (ed.keyMenu().getNumItems(), 7); // título + 3 candidatas com as relativas
+
+            p.chooseKey (6, 2);
+            expectEquals ((int) p.apvts.getRawParameterValue (milion::id::pitchKey)->load(), 6);
+            expectEquals ((int) p.apvts.getRawParameterValue (milion::id::pitchScale)->load(), 2);
+            ed.timerCallbackForTests();
+            expect (ed.getKeyButton().getButtonText().contains ("menor"), ed.getKeyButton().getButtonText());
+
+            r.guitar = true; p.applyAnalysis (r);
+            expect (p.keyCandidates.empty(), "violão ainda não tem candidatas");
+        }
     }
 };
 

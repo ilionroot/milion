@@ -89,6 +89,9 @@ public:
     void switchSource (int newSource);
     int getSource() const { return choice (milion::id::source); }
     void applyAnalysis (const milion::dsp::AnalysisResult& r);
+    // Tons prováveis da última análise (a melhor primeiro) e a escolha de um deles pelo usuário.
+    std::vector<milion::dsp::KeyCandidate> keyCandidates;
+    void chooseKey (int key, int scaleIndex);
     // Desfazer a análise: volta só os controles que ela mudou.
     bool canUndoAnalysis() const { return ! analysisUndo.empty() || matchUndoPending; }
     void undoAnalysis();

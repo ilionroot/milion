@@ -246,7 +246,7 @@ public:
             s << "Tom incerto (parece " << keyName (res.key, res.scaleIndex);
             if (res.keyCandidates.size() > 1)
                 s << " ou " << keyName (res.keyCandidates[1].key, res.keyCandidates[1].scaleIndex);
-            s << "; mantive o seu)  |  ";
+            s << "; mantive o seu, escolha em Tom)  |  "_u;
         }
         if (! guitarMode && midis.size() > 10)
         {
