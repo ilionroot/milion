@@ -16,6 +16,7 @@ struct AnalysisResult
     float sibilanceHz = 6500, dsThreshDb = -12;
     float presDeltaDb = 0, airDeltaDb = 0, warmthDeltaDb = 0;
     int key = -1, scaleIndex = -1; float keyConfidence = 0;
+    bool noiseMeasured = true; // false quando o trecho não tinha pausas (piso estimado)
     juce::String summary;
 };
 
@@ -87,8 +88,17 @@ public:
             rmsDb[(size_t) f] = (float) (10.0 * std::log10 (e / frame + 1e-12));
         }
         auto sorted = rmsDb; std::sort (sorted.begin(), sorted.end());
-        res.noiseFloorDb = sorted[(size_t) (nFrames / 10)];
-        const float activeThr = std::max (res.noiseFloorDb + 15.0f, -55.0f);
+        const float quietDb = sorted[(size_t) (nFrames / 10)];      // trechos mais baixos
+        const float loudDb = sorted[(size_t) (nFrames * 9 / 10)];   // trechos mais altos
+        // Material contínuo (base em loop, violão sem pausas) não tem silêncio: os trechos mais
+        // baixos ainda são música. Aí o "piso" medido não é ruído e não serve de régua. Só
+        // confiamos nele quando há pelo menos 15 dB entre os trechos baixos e os altos.
+        const bool hasSilence = loudDb - quietDb >= 15.0f;
+        res.noiseMeasured = hasSilence;
+        res.noiseFloorDb = hasSilence ? quietDb : std::min (quietDb, loudDb - 45.0f);
+        // Ativo: acima do ruído (quando há silêncio) ou perto dos trechos altos (quando não há),
+        // nunca abaixo de -55 dB, para chiado sozinho não virar "sinal".
+        const float activeThr = std::max (std::min (quietDb + 15.0f, loudDb - 20.0f), -55.0f);
         std::vector<int> active;
         double sumE = 0;
         for (int f = 0; f < nFrames; ++f)
@@ -258,7 +268,8 @@ public:
             const int ln = (int) std::lround (hzToMidi (res.lowestHz));
             s << "Nota mais grave: " << nn[(ln % 12 + 12) % 12] << (ln / 12 - 1) << "  |  ";
         }
-        s << "Ruído: "_u << juce::String (juce::roundToInt (res.noiseFloorDb)) << " dB  |  ";
+        if (res.noiseMeasured) s << "Ruído: "_u << juce::String (juce::roundToInt (res.noiseFloorDb)) << " dB  |  ";
+        else s << "Ruído: sem pausas para medir  |  "_u;
         s << (guitarMode ? "Boom: " : "Abafado: ") << juce::String (juce::roundToInt (res.mudHz)) << " Hz  |  ";
         s << "Sibilância: "_u << juce::String (res.sibilanceHz / 1000.0f, 1) << " kHz";
         res.summary = s;
