@@ -352,6 +352,126 @@ public:
     }
 };
 
+class OneKnobTests : public juce::UnitTest
+{
+public:
+    OneKnobTests() : juce::UnitTest ("Modo um botão (macros)"_u, "Milion") {}
+
+    static float bandDb (const juce::AudioBuffer<float>& b, bool high, float hz, int len)
+    {
+        juce::AudioBuffer<float> x (b);
+        milion::dsp::StereoBiquad f;
+        f.set (high ? milion::dsp::BiquadCoeffs::highPass (kSr, hz, 0.707) : milion::dsp::BiquadCoeffs::bandPass (kSr, hz, 1.0));
+        f.process (x.getArrayOfWritePointers(), 2, x.getNumSamples());
+        return rmsDb (x, 4096, len - 4096);
+    }
+    // Desvio-padrão do nível em janelas de 50 ms: quanto menor, mais constante.
+    static float levelSpreadDb (const juce::AudioBuffer<float>& b, int len)
+    {
+        const int w = (int) (0.05 * kSr);
+        std::vector<float> v;
+        for (int s = 8192; s + w <= len; s += w) v.push_back (rmsDb (b, s, w));
+        float mean = 0; for (auto x : v) mean += x; mean /= (float) v.size();
+        float var = 0; for (auto x : v) var += (x - mean) * (x - mean);
+        return std::sqrt (var / (float) v.size());
+    }
+
+    void runTest() override
+    {
+        const auto in = voiceLike (3.0);
+        const int len = in.getNumSamples();
+
+        beginTest ("Macros no zero não mudam nada"_u);
+        {
+            milion::dsp::Macros m;
+            expectEquals (m.presGainDb (2.f), 2.f);
+            expectEquals (m.airGainDb (-3.f), -3.f);
+            expectEquals (m.dsThreshDb (-12.f), -12.f);
+            const auto c = m.comp (false, -22.f, 4.f);
+            expect (! c.on); expectEquals (c.ratio, 4.f);
+            expect (! m.grit (false, 0.35f, 0.3f).on);
+            const auto r = m.reverb (true, 0.13f, 1.2f);
+            expectEquals (r.mix01, 0.13f); expectEquals (r.decayS, 1.2f);
+
+            // E no plugin, com um preset completo, a saída é idêntica com e sem passar pelas macros.
+            MilionProcessor a; a.setCurrentProgram (2);
+            MilionProcessor b; b.setCurrentProgram (2);
+            setParam (b, "macroSpace", 40); setParam (b, "macroSpace", 0);
+            expectLessThan (residualDb (render (a, in), render (b, in)), -100.f);
+        }
+
+        beginTest ("Presença e Brilho mexem nas faixas certas"_u);
+        {
+            // Ruído branco: tem energia em todas as faixas.
+            juce::AudioBuffer<float> noise (2, len);
+            juce::Random rnd (5);
+            for (int i = 0; i < len; ++i) { const float v = 0.05f * (rnd.nextFloat() * 2 - 1); noise.setSample (0, i, v); noise.setSample (1, i, v); }
+            MilionProcessor ref; allOff (ref);
+            const auto base = render (ref, noise);
+            MilionProcessor p; allOff (p); setParam (p, "macroPresence", 100);
+            const float d = bandDb (render (p, noise), false, 3000, len) - bandDb (base, false, 3000, len);
+            logMessage ("presença +100: "_u + juce::String (d, 1) + " dB em 3 kHz");
+            expectGreaterThan (d, 3.f);
+            MilionProcessor q; allOff (q); setParam (q, "macroBright", -100);
+            const float e = bandDb (render (q, noise), true, 10000, len) - bandDb (base, true, 10000, len);
+            logMessage ("brilho -100: "_u + juce::String (e, 1) + " dB acima de 10 kHz");
+            expectLessThan (e, -3.f);
+        }
+
+        beginTest ("Espaço liga o reverb e deixa cauda"_u);
+        {
+            MilionProcessor ref; allOff (ref);
+            MilionProcessor p; allOff (p); setParam (p, "macroSpace", 100);
+            const int t0 = len + (int) (0.1 * kSr), tl = (int) (0.5 * kSr);
+            const float dry = rmsDb (render (ref, in), t0, tl), wet = rmsDb (render (p, in), t0, tl);
+            logMessage ("cauda: "_u + juce::String (dry, 1) + " -> " + juce::String (wet, 1) + " dB");
+            expectGreaterThan (wet, dry + 30.f);
+            expectGreaterThan (wet, -70.f);
+        }
+
+        beginTest ("Controle deixa o nível mais constante"_u);
+        {
+            MilionProcessor ref; allOff (ref);
+            MilionProcessor p; allOff (p); setParam (p, "macroControl", 100);
+            const float a = levelSpreadDb (render (ref, in), len), b = levelSpreadDb (render (p, in), len);
+            logMessage ("variação do nível: "_u + juce::String (a, 2) + " -> " + juce::String (b, 2) + " dB");
+            expectLessThan (b, a * 0.8f);
+        }
+
+        beginTest ("Rouquidão liga a textura"_u);
+        {
+            MilionProcessor ref; allOff (ref);
+            MilionProcessor p; allOff (p); setParam (p, "macroRasp", 100);
+            const float r = residualDb (render (ref, in), render (p, in));
+            logMessage ("diferença: "_u + juce::String (r, 1) + " dB");
+            expectGreaterThan (r, -40.f);
+        }
+
+        beginTest ("Macros no máximo e no mínimo não estouram"_u);
+        for (float v : { -100.f, 100.f })
+        {
+            MilionProcessor p; p.setCurrentProgram (0);
+            for (auto pid : { "macroPresence", "macroRasp", "macroSpace", "macroBright", "macroControl" }) setParam (p, pid, v);
+            const auto out = render (p, in);
+            expect (allFinite (out));
+            expectLessOrEqual (out.getMagnitude (0, out.getNumSamples()), 1.0f);
+        }
+
+        beginTest ("Trocar de preset zera as macros e salvar guarda elas"_u);
+        {
+            MilionProcessor p;
+            setParam (p, "macroSpace", 60); setParam (p, "macroBright", -30);
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            expectWithinAbsoluteError (q.apvts.getRawParameterValue ("macroSpace")->load(), 60.f, 0.01f);
+            expectWithinAbsoluteError (q.apvts.getRawParameterValue ("macroBright")->load(), -30.f, 0.01f);
+            p.setCurrentProgram (1);
+            expectEquals (p.apvts.getRawParameterValue ("macroSpace")->load(), 0.f);
+            expectEquals (p.apvts.getRawParameterValue ("macroBright")->load(), 0.f);
+        }
+    }
+};
+
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
@@ -359,6 +479,7 @@ static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
 static PlatformTests platformTests;
+static OneKnobTests oneKnobTests;
 
 int main()
 {
