@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
+#include "../Source/ui/PitchEditor.h"
 #include "../Source/ui/EqGraph.h"
 
 namespace
@@ -313,6 +314,128 @@ public:
     }
 };
 
+class LowLatencyTests : public juce::UnitTest
+{
+public:
+    LowLatencyTests() : juce::UnitTest ("Baixa latência"_u, "Milion") {}
+    void runTest() override
+    {
+        auto ms = [] (int samples) { return 1000.0 * samples / kSr; };
+        beginTest ("Latência cai para gravar ouvindo"_u);
+        {
+            MilionProcessor p; allOff (p);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock);
+            p.prepareToPlay (kSr, kBlock);
+            const int normal = p.getLatencySamples();
+            const int lowPitch = p.latencyFor (true, true), lowDry = p.latencyFor (true, false);
+            logMessage ("normal " + juce::String (ms (normal), 1) + " ms / baixa com afinação "_u + juce::String (ms (lowPitch), 1)
+                        + " ms / baixa sem afinação "_u + juce::String (ms (lowDry), 1) + " ms");
+            expectGreaterThan (ms (normal), 60.0);
+            expectLessThan (ms (lowPitch), 35.0);
+            expectEquals (lowDry, 0);
+
+            p.setLowLatency (true);
+            p.prepareToPlay (kSr, kBlock);
+            expectEquals (p.getLatencySamples(), 0);
+            setParam (p, "pitchOn", 1);
+            juce::AudioBuffer<float> blk (2, kBlock); blk.clear(); juce::MidiBuffer m;
+            p.processBlock (blk, m); // a troca acontece no próximo bloco
+            expectEquals (p.currentLatencySamples(), lowPitch);
+            p.setLowLatency (false);
+            p.processBlock (blk, m);
+            expectEquals (p.currentLatencySamples(), normal);
+            // Harmonias sem afinação também passam pelo motor: a latência baixa precisa contar com ele.
+            p.setLowLatency (true); setParam (p, "pitchOn", 0); setParam (p, "harmOn", 1);
+            p.processBlock (blk, m);
+            expectEquals (p.currentLatencySamples(), lowPitch);
+        }
+        beginTest ("O afinador sai alinhado logo depois de ligar, nos dois modos"_u);
+        for (int lowMode = 0; lowMode < 2; ++lowMode)
+        {
+            // Motor direto, sem o atraso do redutor de ruído na frente: a voz começa no primeiro bloco.
+            milion::dsp::PitchEngine e; milion::dsp::NoteStore ns; e.notes = &ns;
+            e.prepare (kSr, lowMode == 1);
+            e.settings.amount = 0;
+            const auto in = voiceLike (3.0);
+            std::vector<float> y ((size_t) in.getNumSamples());
+            for (int i = 0; i < in.getNumSamples(); ++i) y[(size_t) i] = in.getSample (0, i);
+            for (int pos = 0; pos < (int) y.size(); pos += kBlock) e.process (y.data() + pos, std::min (kBlock, (int) y.size() - pos));
+            const int lat = e.getLatency();
+            double err = 0, sig = 0;
+            for (int i = 8192; i < (int) y.size(); ++i)
+            {
+                const double d = in.getSample (0, i - lat) - y[(size_t) i];
+                err += d * d; sig += (double) y[(size_t) i] * y[(size_t) i];
+            }
+            const float r = (float) (10.0 * std::log10 (err / std::max (sig, 1e-20) + 1e-20));
+            logMessage ((lowMode ? "baixa latência"_u : juce::String ("normal")) + ": resíduo "_u + juce::String (r, 1) + " dB");
+            expectLessThan (r, -60.f);
+        }
+        beginTest ("Com tudo desligado a saída é idêntica à entrada, sem atraso"_u);
+        {
+            const auto in = voiceLike (3.0);
+            MilionProcessor p; allOff (p); p.setLowLatency (true);
+            const auto out = render (p, in);
+            const float r = residualDb (in, out);
+            logMessage ("resíduo: "_u + juce::String (r, 1) + " dB");
+            expectLessThan (r, -80.f);
+        }
+        beginTest ("Afinação com intensidade 0 não altera o som nem o alinhamento"_u);
+        {
+            const auto in = voiceLike (3.0);
+            MilionProcessor p; allOff (p); p.setLowLatency (true);
+            setParam (p, "pitchOn", 1); setParam (p, "pitchAmount", 0);
+            const auto out = render (p, in);
+            const float r = residualDb (in, out);
+            logMessage ("resíduo: "_u + juce::String (r, 1) + " dB");
+            expectLessThan (r, -60.f);
+        }
+        beginTest ("Nota desafinada (+35 cents) sai na nota da escala também na baixa latência"_u);
+        {
+            MilionProcessor p; allOff (p); p.setLowLatency (true);
+            setParam (p, "pitchOn", 1); setParam (p, "pitchKey", 4); setParam (p, "pitchScale", 2);
+            setParam (p, "pitchSpeed", 0); setParam (p, "pitchHumanize", 0); setParam (p, "pitchTolerance", 0); setParam (p, "pitchVibrato", 0);
+            const auto in = voiceLike (4.0, 220.f, 35.f);
+            const auto out = render (p, in);
+            expect (allFinite (out));
+            const float after = measuredMidi (out);
+            logMessage ("depois " + juce::String (after, 2) + " (alvo 57)");
+            expectWithinAbsoluteError (after, 57.0f, 0.08f);
+        }
+        beginTest ("Ligar e desligar no meio do som não gera valores inválidos"_u);
+        {
+            MilionProcessor p; p.setCurrentProgram (1); setParam (p, "pitchOn", 1); setParam (p, "dnOn", 1);
+            p.setPlayConfigDetails (2, 2, kSr, kBlock);
+            p.prepareToPlay (kSr, kBlock);
+            const auto in = voiceLike (2.0);
+            juce::AudioBuffer<float> blk (2, kBlock); juce::MidiBuffer m;
+            bool ok = true;
+            for (int pos = 0, k = 0; pos + kBlock <= in.getNumSamples(); pos += kBlock, ++k)
+            {
+                if (k % 20 == 10) p.setLowLatency (! p.isLowLatency());
+                for (int c = 0; c < 2; ++c) blk.copyFrom (c, 0, in, c, pos, kBlock);
+                p.processBlock (blk, m);
+                ok = ok && allFinite (blk) && blk.getMagnitude (0, kBlock) < 4.f;
+            }
+            expect (ok);
+        }
+        beginTest ("Fica ligado ao trocar preset ou modo, e volta ao reabrir o projeto"_u);
+        {
+            MilionProcessor a; a.setLowLatency (true);
+            a.setCurrentProgram (2);
+            expect (a.isLowLatency());
+            a.switchSource (1); a.switchSource (0);
+            expect (a.isLowLatency());
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            MilionProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (b.isLowLatency());
+            MilionProcessor c; c.getStateInformation (mb);
+            b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (! b.isLowLatency());
+        }
+    }
+};
+
 class RobustnessTests : public juce::UnitTest
 {
 public:
@@ -479,6 +602,117 @@ public:
         expectEquals ((int) val (q, "ampOn"), 1);
         q.switchSource (0);
         expectWithinAbsoluteError (val (q, "presGain"), 7.f, 0.01f);
+    }
+};
+
+class PianoRollTests : public juce::UnitTest
+{
+public:
+    PianoRollTests() : juce::UnitTest ("Piano-roll"_u, "Milion") {}
+
+    static std::vector<milion::dsp::PitchNote> sampleNotes()
+    {
+        std::vector<milion::dsp::PitchNote> ns (3);
+        const float det[] = { 60.3f, 63.6f, 66.8f };
+        for (int i = 0; i < 3; ++i)
+        {
+            ns[(size_t) i].start = i * 0.5; ns[(size_t) i].end = i * 0.5 + 0.4;
+            ns[(size_t) i].detected = det[i]; ns[(size_t) i].target = det[i];
+        }
+        return ns;
+    }
+
+    void runTest() override
+    {
+        using milion::dsp::NoteHistory;
+        using milion::dsp::PitchNote;
+
+        beginTest ("Desfazer e refazer voltam exatamente ao estado anterior"_u);
+        {
+            NoteHistory h;
+            auto cur = sampleNotes();
+            const auto original = cur;
+            expect (! h.canUndo() && ! h.canRedo());
+            h.push (cur); cur[0].target = 62.f;
+            h.push (cur); cur[1].enabled = false;
+            expect (h.undo (cur));
+            expect (cur[1].enabled);
+            expectWithinAbsoluteError (cur[0].target, 62.f, 1e-6f);
+            expect (h.undo (cur));
+            expectWithinAbsoluteError (cur[0].target, original[0].target, 1e-6f);
+            expect (! h.undo (cur), "nada mais para desfazer");
+            expect (h.redo (cur) && h.redo (cur));
+            expect (! cur[1].enabled);
+            expect (! h.redo (cur), "nada mais para refazer");
+
+            beginTest ("Uma edição nova apaga o Refazer"_u);
+            h.undo (cur);
+            expect (h.canRedo());
+            h.push (cur); cur[2].target = 70.f;
+            expect (! h.canRedo());
+        }
+
+        beginTest ("Valores seguidos de um slider viram uma etapa só"_u);
+        {
+            NoteHistory h;
+            auto cur = sampleNotes();
+            for (int i = 1; i <= 5; ++i) { h.push (cur, 7); cur[0].flatten = i * 0.2f; }
+            expect (h.undo (cur));
+            expectWithinAbsoluteError (cur[0].flatten, 0.f, 1e-6f);
+            expect (! h.canUndo());
+            // Depois de breakCoalescing o mesmo tag abre uma etapa nova.
+            h.push (cur, 7); cur[0].flatten = 0.5f;
+            h.breakCoalescing();
+            h.push (cur, 7); cur[0].flatten = 0.9f;
+            expect (h.undo (cur));
+            expectWithinAbsoluteError (cur[0].flatten, 0.5f, 1e-6f);
+        }
+
+        beginTest ("O histórico tem limite"_u);
+        {
+            NoteHistory h;
+            auto cur = sampleNotes();
+            for (size_t i = 0; i < NoteHistory::kMaxSteps + 50; ++i) h.push (cur);
+            int n = 0;
+            while (h.undo (cur)) ++n;
+            expectEquals (n, (int) NoteHistory::kMaxSteps);
+        }
+
+        beginTest ("Corrigir centro: 0%, 50% e 100%"_u);
+        {
+            using milion::ui::PitchEditor;
+            const int cMajor = 0b101010110101; // Dó maior: C D E F G A B
+            auto ns = sampleNotes();
+            PitchEditor::applyCenterCorrection (ns, {}, 0.f, 0, cMajor);
+            for (size_t i = 0; i < ns.size(); ++i) expectWithinAbsoluteError (ns[i].target, ns[i].detected, 1e-5f);
+            PitchEditor::applyCenterCorrection (ns, {}, 1.f, 0, cMajor);
+            expectWithinAbsoluteError (ns[0].target, 60.f, 1e-5f); // C
+            expectWithinAbsoluteError (ns[1].target, 64.f, 1e-5f); // 63,6 -> E (D# não está na escala)
+            expectWithinAbsoluteError (ns[2].target, 67.f, 1e-5f); // G
+            ns = sampleNotes();
+            PitchEditor::applyCenterCorrection (ns, { 1 }, 0.5f, 0, cMajor);
+            expectWithinAbsoluteError (ns[1].target, 63.8f, 1e-5f);
+            expectWithinAbsoluteError (ns[0].target, ns[0].detected, 1e-5f); // fora da seleção: intacta
+        }
+
+        beginTest ("Editor: macro entra no histórico e o Desfazer restaura"_u);
+        {
+            MilionProcessor p;
+            milion::ui::PitchEditor ed (p);
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); p.notes.notes = sampleNotes(); }
+            expect (! ed.canUndo());
+            ed.correctCenter (1.f);
+            expect (ed.canUndo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectWithinAbsoluteError (p.notes.notes[0].target, std::round (p.notes.notes[0].target), 1e-5f); }
+            ed.snapToScale();
+            expect (ed.undo() && ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectWithinAbsoluteError (p.notes.notes[1].target, 63.6f, 1e-5f); }
+            expect (ed.redo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectWithinAbsoluteError (p.notes.notes[1].target, 64.f, 1e-5f); }
+            ed.clearAll();
+            expect (ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 3); }
+        }
     }
 };
 
@@ -650,11 +884,11 @@ class OneKnobTests : public juce::UnitTest
 public:
     OneKnobTests() : juce::UnitTest ("Modo um botão (macros)"_u, "Milion") {}
 
-    static float bandDb (const juce::AudioBuffer<float>& b, bool high, float hz, int len)
+    static float bandDb (const juce::AudioBuffer<float>& b, bool high, float hz, int len, double q = 1.0)
     {
         juce::AudioBuffer<float> x (b);
         milion::dsp::StereoBiquad f;
-        f.set (high ? milion::dsp::BiquadCoeffs::highPass (kSr, hz, 0.707) : milion::dsp::BiquadCoeffs::bandPass (kSr, hz, 1.0));
+        f.set (high ? milion::dsp::BiquadCoeffs::highPass (kSr, hz, 0.707) : milion::dsp::BiquadCoeffs::bandPass (kSr, hz, q));
         f.process (x.getArrayOfWritePointers(), 2, x.getNumSamples());
         return rmsDb (x, 4096, len - 4096);
     }
@@ -748,6 +982,50 @@ public:
             const auto out = render (p, in);
             expect (allFinite (out));
             expectLessOrEqual (out.getMagnitude (0, out.getNumSamples()), 1.0f);
+        }
+
+        beginTest ("Num preset de verdade, cada macro muda o som de forma clara"_u);
+        {
+            // Equilíbrio tonal: faixa medida menos os médios (700 Hz), para não depender do volume geral.
+            auto tilt = [&] (const juce::AudioBuffer<float>& b, bool high, float hz) { return bandDb (b, high, hz, len, 4.0) - bandDb (b, false, 700, len, 4.0); };
+            // Voz + ruído (para ter energia nos agudos) com 0,5 s de silêncio no meio para ouvir a cauda.
+            auto sig = voiceLike (3.0);
+            juce::Random rnd (9);
+            const int g0 = (int) (1.5 * kSr), g1 = (int) (2.0 * kSr);
+            for (int i = 0; i < len; ++i)
+            {
+                const float v = (i >= g0 && i < g1) ? 0.f : sig.getSample (0, i) + 0.02f * (rnd.nextFloat() * 2 - 1);
+                sig.setSample (0, i, v); sig.setSample (1, i, v);
+            }
+            const auto& list = milion::factoryPresets();
+            int idx = 0;
+            for (int k = 0; k < (int) list.size(); ++k) if (list[(size_t) k].name == "Rouco Presente") { idx = k; break; }
+            auto run = [&] (const char* pid, float v)
+            {
+                MilionProcessor p; p.setCurrentProgram (idx);
+                if (pid != nullptr) setParam (p, pid, v);
+                return render (p, sig);
+            };
+            const auto base = run (nullptr, 0);
+            const int gapStart = g0 + (int) (0.1 * kSr), gapLen = (int) (0.35 * kSr);
+            struct Check { const char* pid; float v; std::function<float (const juce::AudioBuffer<float>&)> measure; float minDelta; const char* what; };
+            const Check checks[] = {
+                { "macroPresence",  100, [&] (auto& b) { return tilt (b, false, 3200); },  3.f, "3 kHz" },
+                { "macroPresence", -100, [&] (auto& b) { return -tilt (b, false, 3200); }, 3.f, "3 kHz (negativo)" },
+                { "macroBright",    100, [&] (auto& b) { return tilt (b, true, 5000); },   4.f, "acima de 5 kHz" },
+                { "macroBright",   -100, [&] (auto& b) { return -tilt (b, true, 5000); },  4.f, "acima de 5 kHz (negativo)" },
+                { "macroSpace",     100, [&] (auto& b) { return rmsDb (b, gapStart, gapLen); },  6.f, "cauda no silêncio" },
+                { "macroControl",   100, [&] (auto& b) { return -levelSpreadDb (b, g0); },       0.8f, "variação do nível (menor)" },
+            };
+            for (auto& c : checks)
+            {
+                const float d = c.measure (run (c.pid, c.v)) - c.measure (base);
+                logMessage (juce::String (c.pid) + " " + juce::String (c.v) + ": "_u + juce::String (d, 1) + " dB em " + juce::String::fromUTF8 (c.what));
+                expectGreaterThan (d, c.minDelta, juce::String (c.pid) + " " + juce::String (c.v));
+            }
+            const float r = residualDb (base, run ("macroRasp", 100));
+            logMessage ("macroRasp 100: diferença "_u + juce::String (r, 1) + " dB");
+            expectGreaterThan (r, -22.f);
         }
 
         beginTest ("Trocar de preset zera as macros e salvar guarda elas"_u);
@@ -877,9 +1155,11 @@ public:
 static NullTests nullTests;
 static ModeTests modeTests;
 static PitchTests pitchTests;
+static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static PianoRollTests pianoRollTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;

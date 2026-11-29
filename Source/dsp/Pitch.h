@@ -19,13 +19,14 @@ class YinDetector
 public:
     struct Result { float hz = 0; float confidence = 0; bool voiced = false; };
 
-    void prepare (double sampleRate, float minHz = 70.0f, float maxHz = 1100.0f)
+    // analysisRate: taxa (aprox.) do sinal decimado. minInteg: janela mínima de integração (amostras decimadas).
+    void prepare (double sampleRate, float minHz = 70.0f, float maxHz = 1100.0f, double analysisRate = 22050.0, int minInteg = 256)
     {
-        decim = std::max (1, (int) std::lround (sampleRate / 22050.0));
+        decim = std::max (1, (int) std::lround (sampleRate / analysisRate));
         dsr = sampleRate / decim;
         tauMin = std::max (2, (int) std::floor (dsr / maxHz));
         tauMax = (int) std::ceil (dsr / minHz);
-        integ = std::max (256, tauMax / 2);
+        integ = std::max (minInteg, tauMax / 2);
         window = integ + tauMax + 2;
         d.assign ((size_t) tauMax + 2, 0.f);
         cmnd.assign ((size_t) tauMax + 2, 1.f);
@@ -122,6 +123,50 @@ public:
         }
         return true;
     }
+};
+
+// Histórico de edições do piano-roll (Desfazer/Refazer). Guarda cópias inteiras das notas:
+// são poucas (centenas) e assim cada ação desfaz exatamente o que fez.
+class NoteHistory
+{
+public:
+    static constexpr size_t kMaxSteps = 200;
+
+    // Chame ANTES de mudar as notas, com o estado atual. Um `tag` diferente de zero junta
+    // pushes seguidos com o mesmo tag numa única etapa (ex.: vários valores de um slider).
+    void push (const std::vector<PitchNote>& before, int tag = 0)
+    {
+        if (tag != 0 && tag == lastTag && ! undoStack.empty()) { redoStack.clear(); return; }
+        undoStack.push_back (before);
+        if (undoStack.size() > kMaxSteps) undoStack.erase (undoStack.begin());
+        redoStack.clear();
+        lastTag = tag;
+    }
+
+    // Encerra a junção de pushes (ex.: a seleção mudou).
+    void breakCoalescing() { lastTag = 0; }
+
+    bool undo (std::vector<PitchNote>& current) { return swapTop (undoStack, redoStack, current); }
+    bool redo (std::vector<PitchNote>& current) { return swapTop (redoStack, undoStack, current); }
+
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
+    void clear() { undoStack.clear(); redoStack.clear(); lastTag = 0; }
+
+private:
+    bool swapTop (std::vector<std::vector<PitchNote>>& from, std::vector<std::vector<PitchNote>>& to,
+                  std::vector<PitchNote>& current)
+    {
+        if (from.empty()) return false;
+        to.push_back (std::move (current));
+        current = std::move (from.back());
+        from.pop_back();
+        lastTag = 0;
+        return true;
+    }
+
+    std::vector<std::vector<PitchNote>> undoStack, redoStack;
+    int lastTag = 0;
 };
 
 // Gravação da melodia para o modo manual (um escritor: áudio; um leitor: editor).
@@ -458,12 +503,20 @@ public:
     static constexpr int ringSize = 1 << 15, ringMask = ringSize - 1;
     static constexpr int kHarmony = HarmonySettings::kVoices;
 
-    void prepare (double sampleRate)
+    // Modo de baixa latência: análise mais curta (YIN a ~11 kHz, janela menor), saltos menores e voz a
+    // partir de 100 Hz. A latência cai de ~49 ms para ~32 ms a 44,1 kHz, com detecção um pouco menos estável.
+    static constexpr float normalMinHz = 70.0f, lowLatencyMinHz = 100.0f;
+
+    void prepare (double sampleRate, bool lowLatencyMode = false)
     {
         sr = sampleRate;
-        yin.prepare (sr);
-        hop = std::max (128, (int) std::lround (256.0 * sr / 44100.0));
-        maxPeriod = (int) std::ceil (sr / 70.0);
+        lowLatency = lowLatencyMode;
+        const float minHz = lowLatency ? lowLatencyMinHz : normalMinHz;
+        if (lowLatency) yin.prepare (sr, minHz, 1100.0f, 11025.0, 96);
+        else            yin.prepare (sr, minHz);
+        hop = lowLatency ? std::max (32, (int) std::lround (64.0 * sr / 44100.0))
+                         : std::max (128, (int) std::lround (256.0 * sr / 44100.0));
+        maxPeriod = (int) std::ceil (sr / minHz);
         latency = yin.windowFullRate() / 2 + 2 * maxPeriod + hop + 64;
         inRing.assign (ringSize, 0.f); lpRing.assign (ringSize, 0.f);
         for (auto& v : voices) { v.out.assign (ringSize, 0.f); v.w.assign (ringSize, 0.f); }
@@ -482,7 +535,7 @@ public:
         for (auto& v : voices)
         {
             std::fill (v.out.begin(), v.out.end(), 0.f); std::fill (v.w.begin(), v.w.end(), 0.f);
-            v.next = 0; v.head = 0;
+            v.next = 0; v.head = 0; v.synced = false;
         }
         aaf.reset(); smooth.reset();
         std::fill (decRing.begin(), decRing.end(), 0.f); decPos = 0;
@@ -492,6 +545,7 @@ public:
     }
 
     int getLatency() const { return latency; }
+    bool isLowLatency() const { return lowLatency; }
 
     PitchCorrector::Settings settings;
     float formantSemis = 0;
@@ -567,7 +621,7 @@ private:
         int64_t t; float period; float ratio;
         std::array<float, kHarmony> hRatio, hGain; // razão e volume de cada voz extra neste ponto
     };
-    struct Voice { std::vector<float> out, w; double next = 0; size_t head = 0; };
+    struct Voice { std::vector<float> out, w; double next = 0; size_t head = 0; bool synced = false; };
 
     bool voiceSounding (int k) const
     {
@@ -668,13 +722,14 @@ private:
         if (marks.empty()) return;
         auto& v = voices[(size_t) voice];
         const int64_t limit = tIn - yin.windowFullRate() / 2;
-        if ((int64_t) v.next < tIn - latency + maxPeriod)
+        if (! v.synced || (int64_t) v.next < tIn - latency + maxPeriod)
         {
             // (Re)sincroniza a síntese numa marca de análise: com razão 1 a saída fica idêntica à entrada.
             const int64_t want = tIn - latency + maxPeriod;
             v.head = std::min (v.head, marks.size() - 1);
             while (v.head + 1 < marks.size() && marks[v.head].t < want) ++v.head;
             v.next = (double) marks[v.head].t;
+            v.synced = true; // logo após o reset "want" pode ser negativo: sem isso a síntese começaria fora das marcas
         }
 
         while (true)
@@ -723,6 +778,6 @@ private:
     std::array<float, kHarmony> hRatio { 1, 1, 1 }, hGain { 0, 0, 0 };
     bool harmonyRunning = false;
     std::optional<double> blockHostTime;
-    bool hostPlaying = false;
+    bool hostPlaying = false, lowLatency = false;
 };
 } // namespace milion::dsp

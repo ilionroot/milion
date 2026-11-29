@@ -50,6 +50,13 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     status.setColour (juce::Label::textColourId, colours::dim);
     status.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (status);
+    lowLatencyButton.setClickingTogglesState (true);
+    lowLatencyButton.setTooltip ("Para gravar ouvindo o efeito. A afinação usa uma janela menor (vozes a partir de ~100 Hz) "
+                                 "e a redução de ruído fica pausada. Sem afinação, a latência vai a zero. "
+                                 "Desligue de novo para mixar com a qualidade máxima."_u);
+    lowLatencyButton.setToggleState (proc.isLowLatency(), juce::dontSendNotification);
+    lowLatencyButton.onClick = [this] { proc.setLowLatency (lowLatencyButton.getToggleState()); };
+    addAndMakeVisible (lowLatencyButton);
 
     // ---------------- Página Mix
     auto panel = [&] (const juce::String& title, const juce::String& power = {}) -> ModulePanel&
@@ -152,6 +159,24 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     snapButton.onClick = [this] { pitchEditor.snapToScale(); };
     resetButton.onClick = [this] { pitchEditor.resetTargets(); };
     clearButton.onClick = [this] { pitchEditor.clearAll(); };
+
+    // Desfazer/Refazer das edições de notas e macro "Corrigir centro".
+    for (auto* b : { &undoEditButton, &redoEditButton, &centerButton }) pitchPage.addAndMakeVisible (*b);
+    undoEditButton.setTooltip ("Desfaz a última edição das notas (Cmd+Z)."_u);
+    redoEditButton.setTooltip ("Refaz a edição desfeita (Cmd+Shift+Z)."_u);
+    undoEditButton.onClick = [this] { pitchEditor.undo(); };
+    redoEditButton.onClick = [this] { pitchEditor.redo(); };
+    pitchEditor.onHistoryChanged = [this] { updateEditHistoryButtons(); };
+    updateEditHistoryButtons();
+    centerSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    centerSlider.setRange (0, 100, 1);
+    centerSlider.setTextValueSuffix (" %");
+    centerSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 18);
+    centerSlider.setValue (100, juce::dontSendNotification);
+    centerSlider.setTooltip ("Quanto aproximar o centro das notas da nota da escala: 100% = no centro, 50% = metade do caminho."_u);
+    pitchPage.addAndMakeVisible (centerSlider);
+    centerButton.setTooltip ("Aproxima o centro de cada nota (selecionadas ou todas) da nota da escala mais próxima, na porcentagem ao lado."_u);
+    centerButton.onClick = [this] { pitchEditor.correctCenter ((float) centerSlider.getValue() / 100.f); };
     flattenSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     flattenSlider.setRange (0, 100, 1);
     flattenSlider.setTextValueSuffix (" %");
@@ -370,7 +395,11 @@ void MilionEditor::resized()
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
     outMeter.setBounds (meters.reduced (0, 2));
 
-    status.setBounds (r.removeFromBottom (26).reduced (14, 2));
+    {
+        auto bar = r.removeFromBottom (26).reduced (14, 2);
+        lowLatencyButton.setBounds (bar.removeFromRight (130).reduced (0, 1));
+        status.setBounds (bar.withTrimmedRight (8));
+    }
 
     auto body = r.reduced (8, 2);
     mixPage.setBounds (body);
@@ -441,13 +470,32 @@ void MilionEditor::resized()
     auto row = m.removeFromTop (28);
     snapButton.setBounds (row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (4));
     resetButton.setBounds (row.withTrimmedLeft (4)); m.removeFromTop (8);
-    clearButton.setBounds (m.removeFromTop (24)); m.removeFromTop (14);
+    {
+        auto r3 = m.removeFromTop (24);
+        const int w3 = r3.getWidth() / 3;
+        undoEditButton.setBounds (r3.removeFromLeft (w3).withTrimmedRight (4));
+        redoEditButton.setBounds (r3.removeFromLeft (w3).withTrimmedLeft (2).withTrimmedRight (2));
+        clearButton.setBounds (r3.withTrimmedLeft (4));
+    }
+    m.removeFromTop (8);
+    {
+        auto rc = m.removeFromTop (26);
+        centerButton.setBounds (rc.removeFromLeft (rc.getWidth() / 2).withTrimmedRight (4));
+        centerSlider.setBounds (rc.withTrimmedLeft (4));
+    }
+    m.removeFromTop (14);
     flattenLabel.setBounds (m.removeFromTop (18));
     flattenSlider.setBounds (m.removeFromTop (26));
     auto hints = m.removeFromTop (16).withTrimmedRight (60);
     flattenHintL.setBounds (hints.removeFromLeft (hints.getWidth() / 2));
     flattenHintR.setBounds (hints);
     pitchEditor.setBounds (pb.reduced (4));
+}
+
+void MilionEditor::updateEditHistoryButtons()
+{
+    undoEditButton.setEnabled (pitchEditor.canUndo());
+    redoEditButton.setEnabled (pitchEditor.canRedo());
 }
 
 void MilionEditor::timerCallback()
@@ -532,12 +580,16 @@ void MilionEditor::timerCallback()
         c->setEnabled (hasNotes);
     recordButton.setToggleState (pitchEditor.isRecording(), juce::dontSendNotification);
 
-    const double latMs = 1000.0 * proc.getLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
+    const bool low = proc.isLowLatency();
+    lowLatencyButton.setToggleState (low, juce::dontSendNotification);
+    const double latMs = 1000.0 * proc.currentLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
     juce::String st = analysisSummary.isNotEmpty() ? analysisSummary
                                                   : juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u);
     st << "     |     Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB"
        << "   Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB"
        << "   Latência "_u << juce::roundToInt (latMs) << " ms";
+    if (low && proc.apvts.getRawParameterValue (id::dnOn)->load() > 0.5f)
+        st << " (redução de ruído pausada)"_u;
     if (proc.apvts.getRawParameterValue (id::riderOn)->load() > 0.5f)
         st << "   Rider " << (m.riderDb.load() >= 0 ? "+" : "") << juce::String (m.riderDb.load(), 1) << " dB";
     status.setText (st, juce::dontSendNotification);

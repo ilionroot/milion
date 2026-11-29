@@ -24,6 +24,27 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 | **Desfazer** | Volta só os controles que o Analisar mudou. |
 | **Simples / Mix / Afinação / Harmonias / Referência** | Alternam entre o modo simples (cinco botões), a tela de efeitos, a de afinação, a de harmonias e a de referência. |
 | **IN / OUT** | Medidores de entrada e saída. |
+| **Baixa latência** (barra de baixo, à direita) | Para **gravar ouvindo o efeito**. Ver abaixo. |
+
+## Baixa latência (para gravar)
+
+Normalmente o Milion trabalha ~72 ms "à frente" do som: a afinação e a redução de ruído precisam ouvir um pouco do futuro. Para mixar não importa (a DAW compensa), mas para gravar ouvindo o plugin no fone o atraso atrapalha.
+
+Ligue **Baixa latência** no canto direito da barra de baixo antes de gravar:
+
+| | Latência a 44,1 kHz |
+|---|---|
+| Normal | ~72 ms |
+| Baixa latência, com Afinação ou Harmonias ligadas | ~32 ms |
+| Baixa latência, sem Afinação nem Harmonias | **0 ms** |
+
+O que muda enquanto ela está ligada:
+
+- A **redução de ruído** fica pausada (a barra de baixo avisa). O gate, o anti-pop e o resto continuam.
+- A **afinação** usa uma janela de análise menor: segue a voz a partir de ~100 Hz (vozes muito graves, abaixo de Sol2, passam sem correção) e pode ficar um pouco menos estável em notas longas.
+- O botão vale para o projeto inteiro: não muda ao trocar de preset nem entre Voz e Violão, e fica salvo com o projeto.
+
+Depois de gravar, desligue para mixar com a qualidade máxima. A latência atual aparece sempre na barra de baixo.
 
 ## Fluxo recomendado
 
@@ -39,10 +60,10 @@ Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e 
 
 | Botão | Para a esquerda | Para a direita | O que ele mexe |
 |---|---|---|---|
-| **Presença** | voz recuada | voz à frente | Presença do Tom (±6 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
+| **Presença** | voz recuada | voz à frente | Presença do Tom (±9 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
 | **Rouquidão** (no violão, **Saturação**) | (zero = como está) | mais rouca / com pegada | Liga a Textura e aumenta Rouquidão e Mistura. |
-| **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento; aumenta o Delay se ele estiver ligado. |
-| **Brilho** | mais escuro | mais ar e brilho | Ar do Tom (±6 dB). Para a direita o de-esser trabalha mais, para o "s" não estourar. |
+| **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento e diminui o ducking (o reverb não some enquanto você canta); aumenta o Delay se ele estiver ligado. |
+| **Brilho** | mais escuro | mais ar e brilho | Agudos a partir de 4,5 kHz (±8 dB) e um pouco do Ar do Tom. Para a direita o de-esser trabalha mais, para o "s" não estourar. |
 | **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. |
 
 **Zerar macros** volta os cinco para o zero. Trocar de preset também zera. As macros ficam salvas no projeto e no preset do usuário, e cada modo (Voz e Violão) guarda as suas. Dá para automatizar na DAW (aparecem como "Macro: …").
@@ -110,9 +131,11 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 1. Clique em **Gravar melodia**, dê play na DAW no trecho cantado e clique de novo para parar.
 2. As notas aparecem no piano-roll. **Arraste** uma nota para cima ou para baixo (com **Option**, ajuste fino em cents).
 3. **Firmeza das notas**: 0% só move a nota inteira (mantém deslizes); 100% deixa a nota reta e cravada.
+   **Corrigir centro**: aproxima o centro das notas (selecionadas ou todas) da nota da escala mais próxima. Use a porcentagem ao lado: 100% = no centro, 50% = metade do caminho.
+   **Desfazer / Refazer**: voltam uma edição por vez (também com **Cmd+Z** e **Cmd+Shift+Z**).
 4. **Prévia**: com a DAW parada, **clique na régua de tempo** para ouvir dali; **Espaço** pausa. A prévia toca direto na saída de som do computador (só a afinação, sem os outros efeitos).
 
-Atalhos: Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
+Atalhos: Cmd+Z desfaz e Cmd+Shift+Z refaz · Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
 
 ## Aba Harmonias
 
@@ -159,7 +182,7 @@ Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do 
 
 ## Perguntas frequentes
 
-**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~72 ms de latência (afinação e limpeza de ruído trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, desligue o plugin durante a gravação.
+**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~72 ms de latência (afinação e limpeza de ruído trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, ligue **Baixa latência** na barra de baixo (~32 ms com afinação, 0 ms sem). Veja [Baixa latência](#baixa-latência-para-gravar).
 
 **O Analisar ficou em "Ouvindo 0%".** Ele só ouve enquanto há som chegando na faixa. Dê play num trecho com voz.
 
