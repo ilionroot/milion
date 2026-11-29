@@ -59,9 +59,11 @@ Entrada → Limpeza → Ruído → Microfone/Violão → Afinação → EQ corre
 
 ### Edição manual (gráficos)
 
-Os blocos com o botão **Editar** no cabeçalho abrem uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
+Todos os blocos da página Mix, menos o EQ corretivo e o Tom (que ganham o EQ visual), têm o botão **Editar** no cabeçalho, que abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
+- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
+- **Limpeza**: o filtro de graves (arraste o corte), a faixa vigiada pelo anti-pop (frequência e sensibilidade) e os entalhes do anti-zumbido.
 - **Compressor**: curva de entrada x saída (arraste o limiar, a razão na ponta direita e o joelho na base) e o desenho do ataque e do relaxamento. O ponto verde é o seu som ao vivo. A curva mostra o que o estilo realmente usa: no Bus a razão para em 4:1, no Óptico o joelho é de pelo menos 10 dB, no Limitador razão e ataque são fixos. A linha tracejada é o que os botões pedem.
 - **Ruído e chiado** (gate): curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
 - **De-esser**: arraste o ponto principal para escolher a frequência (horizontal) e o limiar (vertical); o segundo ponto define a redução máxima. A curva verde mostra quanto ele está abaixando agora.
@@ -70,6 +72,8 @@ Os blocos com o botão **Editar** no cabeçalho abrem uma tela com o gráfico do
 - **Modulação**: a onda do LFO. Arraste o pico para mudar a velocidade (horizontal) e a profundidade (vertical); a barra à direita é a mistura. A linha verde é o lado direito.
 - **Amp / guitarra**: à esquerda a curva de saturação do tipo escolhido (arraste para cima = mais drive); à direita o timbre com tom, médios e gabinete (arraste os pontos em 5 kHz e 750 Hz).
 - **Textura**: a faixa onde ela age (arraste o pico para frequência e mistura, o ponto lateral para a largura) e a curva de saturação (rouquidão).
+- **Punch e doubler**: a curva da compressão paralela (pressão = limiar, ponto de baixo = mistura) e onde as vozes dobradas ficam no estéreo (abertura x atraso), com a barra da dobra.
+- **Saída**: volume e teto do limitador na curva de entrada x saída, abertura estéreo (de mono até mais largo) e mix geral.
 
 ## Aba Afinação
 

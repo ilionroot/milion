@@ -421,8 +421,12 @@ public:
             MilionEditor ed (p);
             setParam (p, "dlySync", 0); // tempo livre; o sincronizado tem teste próprio
             using M = MilionEditor::Manual;
-            for (auto which : { M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb, M::Modulation, M::Amp, M::Texture })
+            setParam (p, "micProfile", 1); // um microfone com curva, para o ponto de correção existir
+            for (int src : { 0, 1 })
+            for (auto which : { M::Input, M::Cleanup, M::Compressor, M::Gate, M::DeEsser, M::Delay, M::Reverb, M::Modulation, M::Amp, M::Texture,
+                                M::PunchDoubler, M::Output })
             {
+                setParam (p, "source", (float) src);
                 ed.openManual (which);
                 auto* g = ed.getManualEditor().getGraph();
                 expect (g != nullptr);
@@ -453,6 +457,26 @@ public:
             using milion::dsp::Grit;
             expectWithinAbsoluteError (Grit::transfer (0.001f, 0.5f, 0.f), 0.001f, 0.0001f);
             expectLessThan (Grit::transfer (0.3f, 1.f, 0.f), 0.1f);
+        }
+
+        beginTest ("Saída e punch: os gráficos seguem o processamento"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            ed.openManual (MilionEditor::Manual::Output);
+            auto* g = ed.getManualEditor().getGraph();
+            // Arrastar "Saída" 6 dB para cima = +6 dB no ganho.
+            setParam (p, "outGain", 0.f);
+            const auto h = g->handle (0).position();
+            setParam (p, "outGain", 6.f);
+            const auto h6 = g->handle (0).position();
+            setParam (p, "outGain", 0.f);
+            g->simulateDrag (0, h6);
+            expectWithinAbsoluteError (val (p, "outGain"), 6.f, 0.15f);
+            expect (h6.y < h.y);
+            // Punch: a pressão muda o limiar do compressor paralelo.
+            expectEquals (MilionProcessor::punchSettings (0.f).threshDb, -18.f);
+            expectEquals (MilionProcessor::punchSettings (1.f).threshDb, -42.f);
         }
 
         beginTest ("Delay: tempo sincronizado e filtro do tipo Fita"_u);

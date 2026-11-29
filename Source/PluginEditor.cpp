@@ -60,11 +60,71 @@ static void buildModulationPanel (ModulePanel& m)
      .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profund.").knob (id::chMix, "Mistura").knob (id::chWidth, "Abertura");
 }
 
+static void buildInputPanel (ModulePanel& m)
+{
+    m.combo (id::micProfile).toggle (id::autoLevel, "Nível auto"_u)
+     .combo (id::gtrString).combo (id::gtrPickup)
+     .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
+     .knob (id::micAmount, "Corr. mic").knob (id::gtrAmount, "Corr. violão"_u);
+}
+
+static void buildCleanupPanel (ModulePanel& m)
+{
+    m.combo (id::hpfSlope).toggle (id::popOn, "Anti-pop")
+     .toggle (id::humOn, "Anti-zumbido").combo (id::humFreq)
+     .knob (id::hpfFreq, "Corte graves").knob (id::popAmount, "Pop sens.").knob (id::popFreq, "Pop freq");
+}
+
+static void buildPunchPanel (ModulePanel& m)
+{
+    m.toggle (id::punchOn, "Punch").toggle (id::dblOn, "Doubler")
+     .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u).knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Abertura")
+     .knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
+}
+
+static void buildOutputPanel (ModulePanel& m)
+{
+    m.toggle (id::limOn, "Limitador")
+     .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto");
+}
+
 void MilionEditor::openManual (Manual which)
 {
     auto& s = proc.apvts;
+    const bool guitar = (int) s.getRawParameterValue (id::source)->load() == 1;
     switch (which)
     {
+        case Manual::Input:
+        {
+            const auto title = guitar ? "Entrada e captação"_u : juce::String ("Entrada e microfone");
+            auto pnl = std::make_unique<ModulePanel> (s, title);
+            buildInputPanel (*pnl);
+            for (auto pid : { id::gtrString, id::gtrPickup, id::gtrAmount }) pnl->setControlVisible (pid, guitar);
+            manual.open (title, std::make_unique<InputGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Cleanup:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Limpeza", id::hpfOn);
+            buildCleanupPanel (*pnl);
+            for (auto pid : { id::popOn, id::popAmount, id::popFreq }) pnl->setControlVisible (pid, ! guitar);
+            manual.open ("Limpeza", std::make_unique<CleanupGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::PunchDoubler:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Punch e doubler");
+            buildPunchPanel (*pnl);
+            manual.open ("Punch e doubler", std::make_unique<PunchDoublerGraph> (proc), std::move (pnl));
+            break;
+        }
+        case Manual::Output:
+        {
+            auto pnl = std::make_unique<ModulePanel> (s, "Saída"_u);
+            buildOutputPanel (*pnl);
+            manual.open ("Saída"_u, std::make_unique<OutputGraph> (proc), std::move (pnl));
+            break;
+        }
         case Manual::Compressor:
         {
             auto pnl = std::make_unique<ModulePanel> (s, "Compressor", id::compOn);
@@ -174,16 +234,11 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         mixPage.addAndMakeVisible (*panels.back());
         return *panels.back();
     };
-    panel ("Entrada e microfone")
-        .combo (id::micProfile).toggle (id::autoLevel, "Nível auto"_u)
-        .combo (id::gtrString).combo (id::gtrPickup)
-        .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
-        .knob (id::micAmount, "Corr. mic").knob (id::gtrAmount, "Corr. violão"_u);
-    panel ("Limpeza", id::hpfOn)
-        .combo (id::hpfSlope).toggle (id::popOn, "Anti-pop")
-        .toggle (id::humOn, "Anti-zumbido").combo (id::humFreq)
-        .knob (id::hpfFreq, "Corte graves").knob (id::popAmount, "Pop sens.").knob (id::popFreq, "Pop freq")
-        .meter (&popMeter);
+    panel ("Entrada e microfone").editable ([this] { openManual (Manual::Input); });
+    buildInputPanel (*panels.back());
+    panel ("Limpeza", id::hpfOn).editable ([this] { openManual (Manual::Cleanup); });
+    buildCleanupPanel (*panels.back());
+    panels.back()->meter (&popMeter);
     panel ("Ruído e chiado"_u, id::dnOn).editable ([this] { openManual (Manual::Gate); });
     buildNoisePanel (*panels.back());
     panel ("EQ corretivo", id::eqcOn)
@@ -206,18 +261,15 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     buildAmpPanel (*panels.back());
     panel ("Modulação"_u, id::chOn).editable ([this] { openManual (Manual::Modulation); });
     buildModulationPanel (*panels.back());
-    panel ("Punch e doubler")
-        .toggle (id::punchOn, "Punch").toggle (id::dblOn, "Doubler")
-        .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u).knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Abertura")
-        .knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
+    panel ("Punch e doubler").editable ([this] { openManual (Manual::PunchDoubler); });
+    buildPunchPanel (*panels.back());
     panel ("Delay", id::dlyOn).editable ([this] { openManual (Manual::Delay); });
     buildDelayPanel (*panels.back());
     panel ("Reverb", id::rvbOn).editable ([this] { openManual (Manual::Reverb); });
     buildReverbPanel (*panels.back());
-    panel ("Saída"_u)
-        .toggle (id::limOn, "Limitador")
-        .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto")
-        .meter (&limMeter);
+    panel ("Saída"_u).editable ([this] { openManual (Manual::Output); });
+    buildOutputPanel (*panels.back());
+    panels.back()->meter (&limMeter);
     addAndMakeVisible (mixPage);
     addChildComponent (manual);
 

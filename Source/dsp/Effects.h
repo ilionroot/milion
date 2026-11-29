@@ -507,6 +507,15 @@ class ProfileEq
 public:
     void prepare (double sampleRate) { sr = sampleRate; for (auto& b : bands) b.reset(); }
 
+    // Resposta da curva com a intensidade dada (para a interface).
+    template <typename Profile>
+    static double magnitudeDb (const Profile& p, float amount01, double sr, double f)
+    {
+        double db = 0;
+        for (const auto& b : p.bands) db += coeffs (b, amount01, sr).magnitudeDb (sr, f);
+        return db;
+    }
+
     template <typename Profile>
     void set (const Profile& p, float amount01)
     {
@@ -514,15 +523,8 @@ public:
         for (size_t i = 0; i < bands.size(); ++i)
         {
             const auto& b = p.bands[i];
-            const double g = b.gainDb * amount01;
-            if (std::abs (g) > 0.05) active = true;
-            switch (b.type)
-            {
-                case milion::BandType::LowShelf:  bands[i].set (BiquadCoeffs::lowShelf (sr, b.freq, b.q, g)); break;
-                case milion::BandType::HighShelf: bands[i].set (BiquadCoeffs::highShelf (sr, b.freq, b.q, g)); break;
-                case milion::BandType::Peak:
-                default:                         bands[i].set (BiquadCoeffs::peak (sr, b.freq, b.q, g)); break;
-            }
+            if (std::abs (b.gainDb * amount01) > 0.05) active = true;
+            bands[i].set (coeffs (b, amount01, sr));
         }
     }
 
@@ -533,6 +535,19 @@ public:
     }
 
 private:
+    template <typename Band>
+    static BiquadCoeffs coeffs (const Band& b, float amount01, double sr)
+    {
+        const double g = b.gainDb * amount01;
+        switch (b.type)
+        {
+            case milion::BandType::LowShelf:  return BiquadCoeffs::lowShelf (sr, b.freq, b.q, g);
+            case milion::BandType::HighShelf: return BiquadCoeffs::highShelf (sr, b.freq, b.q, g);
+            case milion::BandType::Peak:
+            default:                         return BiquadCoeffs::peak (sr, b.freq, b.q, g);
+        }
+    }
+
     double sr = 44100;
     std::array<StereoBiquad, 5> bands;
     bool active = false;
@@ -543,15 +558,20 @@ class HumRemover
 {
 public:
     void prepare (double sampleRate) { sr = sampleRate; for (auto& b : notches) b.reset(); }
+    static constexpr int kNotches = 4;
+    // Entalhe i: na fundamental (i = 0) e nos harmônicos, cada vez mais estreito.
+    static BiquadCoeffs notchFor (double sr, float mainsHz, int i)
+    {
+        return BiquadCoeffs::notch (sr, mainsHz * (double) (i + 1), 25.0 + 5.0 * (double) i);
+    }
     void set (float mainsHz)
     {
-        for (size_t i = 0; i < notches.size(); ++i)
-            notches[i].set (BiquadCoeffs::notch (sr, mainsHz * (double) (i + 1), 25.0 + 5.0 * (double) i));
+        for (size_t i = 0; i < notches.size(); ++i) notches[i].set (notchFor (sr, mainsHz, (int) i));
     }
     void process (float* const* data, int numCh, int n) { for (auto& b : notches) b.process (data, numCh, n); }
 
 private:
     double sr = 44100;
-    std::array<StereoBiquad, 4> notches;
+    std::array<StereoBiquad, kNotches> notches;
 };
 } // namespace milion::dsp

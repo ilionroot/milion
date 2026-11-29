@@ -79,8 +79,9 @@ void MilionProcessor::updateModules()
     const float hf = p (id::hpfFreq);
     hpf1.active = on (id::hpfOn);
     hpf2.active = on (id::hpfOn) && choice (id::hpfSlope) == 1;
-    hpf1.set (BiquadCoeffs::highPass (sr, hf, hpf2.active ? 0.541 : 0.707));
-    hpf2.set (BiquadCoeffs::highPass (sr, hf, 1.307));
+    const auto hpStages = highPassStages (sr, hf, true);
+    hpf1.set (hpf2.active ? hpStages[0] : highPassStages (sr, hf, false)[0]);
+    hpf2.set (hpStages[1]);
     antiPop.set (p (id::popFreq), p (id::popAmount) / 100.f);
     hum.set (choice (id::humFreq) == 0 ? 60.f : 50.f);
     denoiser.set (on (id::dnOn), p (id::dnReduction), p (id::dnSensitivity) / 100.f, p (id::dnHiss) / 100.f);
@@ -121,11 +122,7 @@ void MilionProcessor::updateModules()
     cs.autoRelease = on (id::compAutoRelease); cs.autoMakeup = on (id::compAutoMakeup); cs.style = choice (id::compStyle);
     comp.set (cs);
 
-    Compressor::Settings pc;
-    const float drive = p (id::punchDrive) / 100.f;
-    pc.threshDb = -18.f - 24.f * drive; pc.ratio = 8.f; pc.attackMs = 1.f; pc.releaseMs = 60.f; pc.kneeDb = 3.f;
-    pc.autoMakeup = true; pc.makeupDb = 6.f * drive; pc.autoRelease = false; pc.style = Compressor::Clean;
-    punchComp.set (pc);
+    punchComp.set (punchSettings (p (id::punchDrive) / 100.f));
 
     deEsser.set (p (id::dsFreq), p (id::dsThresh), p (id::dsRange), on (id::dsListen));
     grit.set (p (id::gritFreq), p (id::gritWidth), p (id::gritDrive) / 100.f, p (id::gritCharacter) / 100.f,

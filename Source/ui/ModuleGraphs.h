@@ -64,6 +64,7 @@ public:
         std::function<juce::String()> readout;               // texto ao passar o mouse
         std::function<bool()> enabled = [] { return true; };
         std::function<void (float)> wheel;                   // opcional
+        bool hideWhenDisabled = false;                       // some em vez de ficar cinza
     };
 
     GraphView() { startTimerHz (30); setRepaintsOnMouseActivity (true); }
@@ -110,8 +111,9 @@ protected:
         for (int i = 0; i < (int) handles.size(); ++i)
         {
             auto& h = handles[(size_t) i];
-            const auto p = h.position();
             const bool on = h.enabled(), hot = i == hover || i == active;
+            if (! on && h.hideWhenDisabled) continue;
+            const auto p = h.position();
             const float rad = hot ? 7.f : 5.5f;
             g.setColour (on ? (hot ? colours::amber : colours::ember) : colours::dim);
             g.fillEllipse (p.x - rad, p.y - rad, rad * 2, rad * 2);
@@ -746,7 +748,7 @@ protected:
         if (pingPong) note << (note.isEmpty() ? "" : "   ") << "ping-pong: laranja = esquerda, verde = direita";
         caption (g, note, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
         if (mode == dsp::StereoDelay::Reverse)
-            caption (g, "Reverso: cada repetição toca de trás para frente", { tx.p0, yLvl.p1 + 2, tx.p1 - tx.p0, 12 }, juce::Justification::centredRight);
+            caption (g, "Reverso: cada repetição toca de trás para frente"_u, { tx.p0, yLvl.p1 + 2, tx.p1 - tx.p0, 12 }, juce::Justification::centredRight);
 
         const float lpUsed = dsp::StereoDelay::effectiveLowPassHz (lp.get(), mode);
         strip.draw (g, lpUsed < lp.get() - 1.f ? "FILTROS DAS REPETIÇÕES (o tipo limita o agudo a "_u + juce::String (lpUsed / 1000.f, 1) + " kHz)"
@@ -1202,6 +1204,512 @@ private:
     ParamLink freq, width, blend, drive;
     juce::Rectangle<float> bandArea, satArea;
     Axis fx, yb, xs, ys;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Barra vertical arrastável (ganho, alvo, mistura...), desenhada dentro de um gráfico.
+struct ValueBar
+{
+    juce::Rectangle<float> r;
+    Axis y;
+    void layout (juce::Rectangle<float> area, float lo, float hi) { r = area; y = { lo, hi, area.getBottom(), area.getY() }; }
+    juce::Point<float> handleAt (float v) const { return { r.getCentreX(), y.toPx (v) }; }
+    void draw (juce::Graphics& g, const juce::String& label, float v, float from, bool on, float live = -1000.f) const
+    {
+        auto bar = r.withSizeKeepingCentre (14, r.getHeight());
+        g.setColour (colours::track);
+        g.fillRoundedRectangle (bar, 4);
+        const float a = y.toPx (from), b = y.toPx (v);
+        g.setColour ((on ? colours::ember : colours::dim).withAlpha (0.7f));
+        g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (bar.getX(), std::min (a, b), bar.getRight(), std::max (a, b) + 1), 4);
+        if (live > -999.f)
+        {
+            g.setColour (colours::ok);
+            const float ly = y.toPx (live);
+            g.drawLine (bar.getX() - 4, ly, bar.getRight() + 4, ly, 2.f);
+        }
+        g.setColour (colours::dim);
+        g.setFont (juce::FontOptions (10.5f));
+        g.drawText (label, juce::Rectangle<float> (r.getX() - 20, r.getBottom() + 4, r.getWidth() + 40, 12), juce::Justification::centred);
+    }
+};
+
+// Grade de frequência comum.
+inline void freqGrid (juce::Graphics& g, const Axis& fx, const Axis& yd, std::initializer_list<float> hzs, std::initializer_list<float> dbs)
+{
+    g.setFont (juce::FontOptions (10.5f));
+    for (float hz : hzs)
+    {
+        g.setColour (juce::Colour (0xff2c241f)); g.drawLine (fx.toPx (hz), yd.p1, fx.toPx (hz), yd.p0, 1.f);
+        g.setColour (colours::dim);
+        g.drawText (hz >= 1000 ? juce::String (hz / 1000.f, hz < 10000.f && hz != std::floor (hz / 1000.f) * 1000.f ? 1 : 0) + "k" : juce::String ((int) hz),
+                    juce::Rectangle<float> (fx.toPx (hz) - 18, yd.p0 + 4, 36, 12), juce::Justification::centred);
+    }
+    for (float db : dbs)
+    {
+        g.setColour (db == 0.f ? juce::Colour (0xff4a3c32) : juce::Colour (0xff2c241f)); g.drawLine (fx.p0, yd.toPx (db), fx.p1, yd.toPx (db), 1.f);
+        g.setColour (colours::dim);
+        g.drawText ((db > 0 ? "+" : "") + juce::String ((int) db) + " dB", juce::Rectangle<float> (fx.p0 - 46, yd.toPx (db) - 6, 42, 12), juce::Justification::centredRight);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Entrada: curva de correção do microfone (e do violão), ganho de entrada e alvo do nível automático.
+class InputGraph : public GraphView
+{
+public:
+    explicit InputGraph (MilionProcessor& p)
+        : proc (p), micAmt (p.apvts, id::micAmount), gtrAmt (p.apvts, id::gtrAmount), gain (p.apvts, id::inGain), target (p.apvts, id::autoLevelTarget)
+    {
+        addHandle ({ "Corr. mic", { &micAmt },
+                     [this] { return juce::Point<float> (fx.toPx (micHz()), yd.toPx (micDb (micAmt.get()))); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float t = yd.fromPx (m.y);
+                         micAmt.set (solveMonotonic (0.f, 100.f, t, [this] (float a) { return micDb (a); }));
+                     },
+                     [this] { return micAmt.text(); },
+                     [this] { return micIndex() > 0; }, {}, true });
+        addHandle ({ "Corr. violão"_u, { &gtrAmt },
+                     [this] { return juce::Point<float> (fx.toPx (gtrHz()), yd.toPx (gtrDb (gtrAmt.get()))); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float t = yd.fromPx (m.y);
+                         gtrAmt.set (solveMonotonic (0.f, 100.f, t, [this] (float a) { return gtrDb (a); }));
+                     },
+                     [this] { return gtrAmt.text(); },
+                     [this] { return guitar(); }, {}, true });
+        addHandle ({ "Ganho", { &gain },
+                     [this] { return gainBar.handleAt (gain.get()); },
+                     [this] (juce::Point<float> m) { gain.set (gainBar.y.fromPx (m.y)); },
+                     [this] { return gain.text(); } });
+        addHandle ({ "Alvo", { &target },
+                     [this] { return targetBar.handleAt (target.get()); },
+                     [this] (juce::Point<float> m) { target.set (targetBar.y.fromPx (m.y)); },
+                     [this] { return target.text() + (raw (id::autoLevel) > 0.5f ? juce::String() : juce::String (" (nível auto desligado)"_u)); } });
+    }
+
+    void resized() override
+    {
+        area = getLocalBounds().toFloat().reduced (8);
+        auto plot = area.reduced (48, 32).withTrimmedTop (6);
+        auto bars = plot.removeFromRight (150);
+        plot.removeFromRight (16);
+        fx = { 40.f, 18000.f, plot.getX(), plot.getRight(), Axis::Log };
+        yd = { -9.f, 9.f, plot.getBottom(), plot.getY() };
+        gainBar.layout (bars.removeFromLeft (75), -24.f, 24.f);
+        targetBar.layout (bars, -40.f, 0.f);
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        drawFrame (g, area);
+        caption (g, guitar() ? "CORREÇÃO DO MICROFONE E DO VIOLÃO"_u : "CORREÇÃO DO MICROFONE"_u, area.reduced (12, 8).removeFromTop (14),
+                 juce::Justification::centredLeft, colours::text);
+        freqGrid (g, fx, yd, { 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f }, { -6.f, -3.f, 0.f, 3.f, 6.f });
+        auto trace = [&] (std::function<float (float)> dbAt)
+        {
+            juce::Path p;
+            for (int i = 0; i <= 200; ++i)
+            {
+                const float x = fx.p0 + (fx.p1 - fx.p0) * (float) i / 200.f;
+                const float y = yd.toPx (juce::jlimit (-9.f, 9.f, dbAt (fx.fromPx (x))));
+                if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+            }
+            return p;
+        };
+        const float ma = micAmt.get() / 100.f, ga = guitar() ? gtrAmt.get() / 100.f : 0.f;
+        const auto& mic = micProfiles()[(size_t) micIndex()];
+        const auto& gp = guitarProfiles()[(size_t) gtrIndex()];
+        if (guitar())
+        {
+            g.setColour (colours::ok.withAlpha (0.7f));
+            g.strokePath (trace ([&] (float hz) { return (float) dsp::ProfileEq::magnitudeDb (gp, ga, kSr, hz); }), juce::PathStrokeType (1.3f));
+        }
+        if (micIndex() > 0)
+        {
+            g.setColour (colours::dim);
+            g.strokePath (trace ([&] (float hz) { return (float) dsp::ProfileEq::magnitudeDb (mic, ma, kSr, hz); }), juce::PathStrokeType (1.3f));
+        }
+        g.setColour (colours::amber);
+        g.strokePath (trace ([&] (float hz) { return (float) (dsp::ProfileEq::magnitudeDb (mic, ma, kSr, hz) + dsp::ProfileEq::magnitudeDb (gp, ga, kSr, hz)); }),
+                      juce::PathStrokeType (2.2f));
+        juce::String legend = micIndex() > 0 ? "cinza = microfone " + mic.name : juce::String ("microfone: Nenhum");
+        if (guitar()) legend << "   verde = " << gp.name;
+        legend << "   laranja = total";
+        caption (g, legend, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+
+        gainBar.draw (g, "ganho", gain.get(), 0.f, true);
+        targetBar.draw (g, "alvo do nível"_u, target.get(), -40.f, raw (id::autoLevel) > 0.5f);
+        caption (g, "+24", { gainBar.r.getX(), gainBar.r.getY() - 14, gainBar.r.getWidth(), 12 }, juce::Justification::centred);
+        caption (g, "0 dB", { targetBar.r.getX(), targetBar.r.getY() - 14, targetBar.r.getWidth(), 12 }, juce::Justification::centred);
+    }
+
+private:
+    static constexpr double kSr = 48000.0;
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    bool guitar() const { return (int) raw (id::source) == 1; }
+    int micIndex() const { return juce::jlimit (0, 3, (int) raw (id::micProfile)); }
+    int gtrIndex() const { return juce::jlimit (0, 1, (int) raw (id::gtrString)) * 2 + juce::jlimit (0, 1, (int) raw (id::gtrPickup)); }
+    // Frequência onde a curva mais se afasta de 0 dB (é onde fica o ponto).
+    template <typename Prof> static float peakHz (const Prof& pr)
+    {
+        float best = 1000.f, bestAbs = -1.f;
+        for (float hz = 60.f; hz < 16000.f; hz *= 1.05f)
+            if (const float a = (float) std::abs (dsp::ProfileEq::magnitudeDb (pr, 1.f, kSr, hz)); a > bestAbs) { bestAbs = a; best = hz; }
+        return best;
+    }
+    float micHz() const { return peakHz (micProfiles()[(size_t) micIndex()]); }
+    float gtrHz() const { return peakHz (guitarProfiles()[(size_t) gtrIndex()]); }
+    float micDb (float pct) const
+    {
+        return (float) (dsp::ProfileEq::magnitudeDb (micProfiles()[(size_t) micIndex()], pct / 100.f, kSr, micHz())
+                        + (guitar() ? dsp::ProfileEq::magnitudeDb (guitarProfiles()[(size_t) gtrIndex()], gtrAmt.get() / 100.f, kSr, micHz()) : 0.0));
+    }
+    float gtrDb (float pct) const
+    {
+        return (float) (dsp::ProfileEq::magnitudeDb (guitarProfiles()[(size_t) gtrIndex()], pct / 100.f, kSr, gtrHz())
+                        + dsp::ProfileEq::magnitudeDb (micProfiles()[(size_t) micIndex()], micAmt.get() / 100.f, kSr, gtrHz()));
+    }
+
+    MilionProcessor& proc;
+    ParamLink micAmt, gtrAmt, gain, target;
+    juce::Rectangle<float> area;
+    Axis fx, yd;
+    ValueBar gainBar, targetBar;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Limpeza: filtro de graves, faixa do anti-pop e entalhes do anti-zumbido.
+class CleanupGraph : public GraphView
+{
+public:
+    explicit CleanupGraph (MilionProcessor& p)
+        : proc (p), hpf (p.apvts, id::hpfFreq), popFreq (p.apvts, id::popFreq), popAmt (p.apvts, id::popAmount)
+    {
+        addHandle ({ "Corte de graves", { &hpf },
+                     [this] { return juce::Point<float> (fx.toPx (hpf.get()), yd.toPx (hpfDb (hpf.get()))); },
+                     [this] (juce::Point<float> m) { hpf.set (fx.fromPx (m.x)); },
+                     [this] { return hpf.text(); } });
+        addHandle ({ "Anti-pop", { &popFreq, &popAmt },
+                     [this] { return juce::Point<float> (fx.toPx (popFreq.get()), ySens.toPx (popAmt.get())); },
+                     [this] (juce::Point<float> m) { popFreq.set (fx.fromPx (m.x)); popAmt.set (ySens.fromPx (m.y)); },
+                     [this] { return popFreq.text() + ", sensibilidade " + popAmt.text(); },
+                     [this] { return raw (id::source) < 0.5f; }, {}, true });
+    }
+
+    void resized() override
+    {
+        area = getLocalBounds().toFloat().reduced (8);
+        auto plot = area.reduced (48, 32).withTrimmedTop (6);
+        fx = { 20.f, 2000.f, plot.getX(), plot.getRight(), Axis::Log };
+        yd = { -48.f, 6.f, plot.getBottom(), plot.getY() };
+        ySens = { 0.f, 100.f, yd.toPx (-40.f), yd.toPx (-12.f) };
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool hpOn = raw (id::hpfOn) > 0.5f, humOn = raw (id::humOn) > 0.5f, popOn = raw (id::popOn) > 0.5f, voice = raw (id::source) < 0.5f;
+        drawFrame (g, area);
+        caption (g, "LIMPEZA DOS GRAVES", area.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        freqGrid (g, fx, yd, { 30.f, 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f }, { -36.f, -24.f, -12.f, 0.f });
+
+        // Faixa vigiada pelo anti-pop (graves abaixo da frequência do pop).
+        if (voice)
+        {
+            g.setColour ((popOn ? colours::ok : colours::dim).withAlpha (0.10f));
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (fx.p0, yd.p1, fx.toPx (popFreq.get()), yd.p0));
+            caption (g, popOn ? "anti-pop: abaixa só estes graves quando vem um 'p' ou 'b'"_u : juce::String ("anti-pop desligado"),
+                     { fx.p0 + 6, yd.toPx (-44.f), 360, 12 }, juce::Justification::centredLeft, popOn ? colours::ok : colours::dim);
+            caption (g, "+ sensível"_u, { fx.toPx (popFreq.get()) + 8, ySens.p1 - 6, 70, 12 });
+            caption (g, "- sensível"_u, { fx.toPx (popFreq.get()) + 8, ySens.p0 - 6, 70, 12 });
+        }
+
+        juce::Path c;
+        for (int i = 0; i <= 300; ++i)
+        {
+            const float x = fx.p0 + (fx.p1 - fx.p0) * (float) i / 300.f, hz = fx.fromPx (x);
+            float db = hpOn ? hpfDb (hz) : 0.f;
+            if (humOn)
+                for (int k = 0; k < dsp::HumRemover::kNotches; ++k)
+                    db += (float) dsp::HumRemover::notchFor (kSr, mains(), k).magnitudeDb (kSr, hz);
+            const float y = yd.toPx (juce::jlimit (-48.f, 6.f, db));
+            if (i == 0) c.startNewSubPath (x, y); else c.lineTo (x, y);
+        }
+        g.setColour (hpOn || humOn ? colours::amber : colours::dim);
+        g.strokePath (c, juce::PathStrokeType (2.2f));
+        juce::String note = (raw (id::hpfSlope) > 0.5f ? "24 dB/oit" : "12 dB/oit");
+        if (! hpOn) note = "filtro de graves desligado";
+        if (humOn) note << "   anti-zumbido: entalhes em " << juce::roundToInt (mains()) << " Hz e harmônicos"_u;
+        caption (g, note, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+    }
+
+private:
+    static constexpr double kSr = 48000.0;
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    float mains() const { return raw (id::humFreq) > 0.5f ? 50.f : 60.f; }
+    float hpfDb (float hz) const
+    {
+        const auto st = dsp::highPassStages (kSr, hpf.get(), raw (id::hpfSlope) > 0.5f);
+        return (float) (st[0].magnitudeDb (kSr, hz) + st[1].magnitudeDb (kSr, hz));
+    }
+
+    MilionProcessor& proc;
+    ParamLink hpf, popFreq, popAmt;
+    juce::Rectangle<float> area;
+    Axis fx, yd, ySens;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Punch e doubler: curva da compressão paralela e o campo estéreo das vozes dobradas.
+class PunchDoublerGraph : public GraphView
+{
+public:
+    explicit PunchDoublerGraph (MilionProcessor& p)
+        : proc (p), amount (p.apvts, id::punchAmount), drive (p.apvts, id::punchDrive),
+          dblAmt (p.apvts, id::dblAmount), dblWidth (p.apvts, id::dblWidth), dblDelay (p.apvts, id::dblDelay)
+    {
+        addHandle ({ "Pressão"_u, { &drive },
+                     [this] { const float t = MilionProcessor::punchSettings (drive.get() / 100.f).threshDb; return pt (t, outDb (t, amount.get(), drive.get())); },
+                     [this] (juce::Point<float> m) { drive.set (100.f * (-18.f - xIn.fromPx (m.x)) / 24.f); },
+                     [this] { return drive.text() + " (limiar do punch)"; } });
+        addHandle ({ "Punch (mistura)", { &amount },
+                     [this] { return pt (kProbe, outDb (kProbe, amount.get(), drive.get())); },
+                     [this] (juce::Point<float> m)
+                     {
+                         const float t = yOut.fromPx (m.y);
+                         amount.set (solveMonotonic (0.f, 100.f, t, [this] (float a) { return outDb (kProbe, a, drive.get()); }));
+                     },
+                     [this] { return amount.text(); } });
+        addHandle ({ "Doubler (abertura / atraso)"_u, { &dblWidth, &dblDelay },
+                     [this] { return juce::Point<float> (xPan.toPx (-dblWidth.get() / 100.f), yDly.toPx (dblDelay.get())); },
+                     [this] (juce::Point<float> m) { dblWidth.set (-100.f * xPan.fromPx (m.x)); dblDelay.set (yDly.fromPx (m.y)); },
+                     [this] { return "abertura " + dblWidth.text() + ", atraso " + dblDelay.text(); } });
+        addHandle ({ "Dobra", { &dblAmt },
+                     [this] { return amtBar.handleAt (dblAmt.get()); },
+                     [this] (juce::Point<float> m) { dblAmt.set (amtBar.y.fromPx (m.y)); },
+                     [this] { return dblAmt.text(); } });
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().toFloat().reduced (8);
+        punchArea = r.removeFromLeft (juce::jmin (r.getHeight(), r.getWidth() * 0.5f));
+        r.removeFromLeft (12);
+        dblArea = r;
+        auto pp = punchArea.reduced (40, 30).withTrimmedTop (6);
+        xIn = { -60.f, 0.f, pp.getX(), pp.getRight() };
+        yOut = { -60.f, 6.f, pp.getBottom(), pp.getY() };
+        auto dp = dblArea.reduced (44, 30).withTrimmedTop (6);
+        amtBar.layout (dp.removeFromRight (60), 0.f, 100.f);
+        dp.removeFromRight (16);
+        xPan = { -1.f, 1.f, dp.getX(), dp.getRight() };
+        yDly = { 0.f, 60.f, dp.getY(), dp.getBottom() }; // atraso cresce para baixo (mais longe)
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool pOn = raw (id::punchOn) > 0.5f, dOn = raw (id::dblOn) > 0.5f;
+        drawFrame (g, punchArea);
+        caption (g, "PUNCH (seco + comprimido)", punchArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float db = -60.f; db <= 0.f; db += 12.f)
+        {
+            gridLine (g, xIn.toPx (db), yOut.p1, xIn.toPx (db), yOut.p0, db == 0.f);
+            gridLine (g, xIn.p0, yOut.toPx (db), xIn.p1, yOut.toPx (db), db == 0.f);
+            caption (g, juce::String ((int) db), { xIn.toPx (db) - 16, yOut.p0 + 4, 32, 12 }, juce::Justification::centred);
+            caption (g, juce::String ((int) db), { xIn.p0 - 34, yOut.toPx (db) - 6, 30, 12 }, juce::Justification::centredRight);
+        }
+        caption (g, "entrada (dB)", { xIn.p0, yOut.p0 + 15, xIn.p1 - xIn.p0, 12 }, juce::Justification::centred);
+        g.setColour (juce::Colour (0xff4a3c32));
+        g.drawLine (xIn.p0, yOut.toPx (-60.f), xIn.p1, yOut.toPx (0.f), 1.f);
+        juce::Path c;
+        for (int i = 0; i <= 120; ++i)
+        {
+            const float in = -60.f + 60.f * (float) i / 120.f;
+            const auto q = pt (in, outDb (in, amount.get(), drive.get()));
+            if (i == 0) c.startNewSubPath (q); else c.lineTo (q);
+        }
+        g.setColour (pOn ? colours::amber : colours::dim);
+        g.strokePath (c, juce::PathStrokeType (2.2f));
+        caption (g, "baixos sobem, picos quase não mudam"_u, punchArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+
+        drawFrame (g, dblArea);
+        caption (g, "DOUBLER (onde as vozes dobradas ficam)", dblArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        gridLine (g, xPan.toPx (0.f), yDly.p0, xPan.toPx (0.f), yDly.p1, true);
+        for (float ms : { 10.f, 20.f, 30.f, 40.f, 50.f })
+        {
+            gridLine (g, xPan.p0, yDly.toPx (ms), xPan.p1, yDly.toPx (ms));
+            caption (g, juce::String ((int) ms) + " ms", { xPan.p0 - 40, yDly.toPx (ms) - 6, 36, 12 }, juce::Justification::centredRight);
+        }
+        caption (g, "esquerda", { xPan.p0, yDly.p1 + 4, 80, 12 });
+        caption (g, "direita", { xPan.p1 - 80, yDly.p1 + 4, 80, 12 }, juce::Justification::centredRight);
+        caption (g, "centro", { xPan.toPx (0.f) - 40, yDly.p1 + 4, 80, 12 }, juce::Justification::centred);
+        // Voz original no centro; duas cópias abertas pela "Abertura", atrasos base e 1,37x.
+        g.setColour (colours::text.withAlpha (0.7f));
+        g.fillEllipse (xPan.toPx (0.f) - 6, yDly.toPx (0.f) - 6, 12, 12);
+        const float w = dblWidth.get() / 100.f, d = dblDelay.get(), cents = raw (id::dblDetune);
+        const float rad = 6.f + 14.f * dblAmt.get() / 100.f, wob = 2.f + cents * 0.8f;
+        for (auto [pan, ms] : { std::pair<float, float> { -w, d }, { w, d * 1.37f } })
+        {
+            const auto c2 = juce::Point<float> (xPan.toPx (pan), yDly.toPx (ms));
+            g.setColour ((dOn ? colours::ember : colours::dim).withAlpha (0.25f));
+            g.fillEllipse (c2.x - rad - wob, c2.y - rad, (rad + wob) * 2, rad * 2);
+            g.setColour (dOn ? colours::amber : colours::dim);
+            g.drawEllipse (c2.x - rad, c2.y - rad, rad * 2, rad * 2, 1.5f);
+        }
+        caption (g, "tamanho = dobra; largura do halo = desafinação"_u, dblArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+        amtBar.draw (g, "dobra", dblAmt.get(), 0.f, dOn);
+    }
+
+private:
+    static constexpr float kProbe = -40.f;
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    juce::Point<float> pt (float in, float out) const { return { xIn.toPx (in), yOut.toPx (juce::jlimit (-60.f, 6.f, out)) }; }
+    // Saída estática: seco + mistura x (comprimido com o ganho fixo do Punch).
+    static float outDb (float inDb, float amountPct, float drivePct)
+    {
+        const auto s = MilionProcessor::punchSettings (drivePct / 100.f);
+        const float comp = inDb - dsp::Compressor::reductionDb (s, inDb) + s.makeupDb;
+        return dsp::gainToDb (dsp::dbToGain (inDb) + amountPct / 100.f * dsp::dbToGain (comp));
+    }
+
+    MilionProcessor& proc;
+    ParamLink amount, drive, dblAmt, dblWidth, dblDelay;
+    juce::Rectangle<float> punchArea, dblArea;
+    Axis xIn, yOut, xPan, yDly;
+    ValueBar amtBar;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Saída: volume e teto do limitador (entrada x saída), abertura estéreo e mix geral.
+class OutputGraph : public GraphView
+{
+public:
+    explicit OutputGraph (MilionProcessor& p)
+        : proc (p), gain (p.apvts, id::outGain), ceiling (p.apvts, id::limCeiling), width (p.apvts, id::width), mix (p.apvts, id::mix)
+    {
+        addHandle ({ "Saída"_u, { &gain },
+                     [this] { return pt (kProbe, kProbe + gain.get()); },
+                     [this] (juce::Point<float> m) { gain.set (yOut.fromPx (m.y) - kProbe); },
+                     [this] { return gain.text(); } });
+        addHandle ({ "Teto", { &ceiling },
+                     [this] { return pt (-3.f, ceiling.get()); },
+                     [this] (juce::Point<float> m) { ceiling.set (yOut.fromPx (m.y)); },
+                     [this] { return ceiling.text(); },
+                     [this] { return raw (id::limOn) > 0.5f; } });
+        addHandle ({ "Abertura estéreo"_u, { &width },
+                     [this] { return juce::Point<float> (stereoCx + stereoR * width.get() / 200.f, stereoMid); },
+                     [this] (juce::Point<float> m) { width.set (200.f * (m.x - stereoCx) / juce::jmax (1.f, stereoR)); },
+                     [this] { return width.text() + (width.get() < 1.f ? " (mono)" : width.get() > 100.f ? " (mais largo)" : ""); } });
+        addHandle ({ "Mix geral", { &mix },
+                     [this] { return mixBar.handleAt (mix.get()); },
+                     [this] (juce::Point<float> m) { mix.set (mixBar.y.fromPx (m.y)); },
+                     [this] { return mix.text(); } });
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().toFloat().reduced (8);
+        tfArea = r.removeFromLeft (juce::jmin (r.getHeight(), r.getWidth() * 0.5f));
+        r.removeFromLeft (12);
+        stArea = r;
+        auto tp = tfArea.reduced (40, 30).withTrimmedTop (6);
+        xIn = { -48.f, 0.f, tp.getX(), tp.getRight() };
+        yOut = { -48.f, 12.f, tp.getBottom(), tp.getY() };
+        auto sp = stArea.reduced (30, 30).withTrimmedTop (6);
+        mixBar.layout (sp.removeFromRight (60), 0.f, 100.f);
+        sp.removeFromRight (16);
+        stereoBox = sp;
+        stereoMid = sp.getBottom() - 30;
+        stereoCx = sp.getCentreX() - sp.getWidth() * 0.35f; // o arco abre para a direita a partir do mono
+        stereoR = sp.getWidth() * 0.7f;
+    }
+
+protected:
+    void drawGraph (juce::Graphics& g) override
+    {
+        const bool limOn = raw (id::limOn) > 0.5f;
+        drawFrame (g, tfArea);
+        caption (g, "VOLUME E LIMITADOR", tfArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        for (float db = -48.f; db <= 12.f; db += 12.f)
+        {
+            gridLine (g, xIn.p0, yOut.toPx (db), xIn.p1, yOut.toPx (db), db == 0.f);
+            caption (g, juce::String ((int) db), { xIn.p0 - 34, yOut.toPx (db) - 6, 30, 12 }, juce::Justification::centredRight);
+        }
+        for (float db = -48.f; db <= 0.f; db += 12.f)
+        {
+            gridLine (g, xIn.toPx (db), yOut.p1, xIn.toPx (db), yOut.p0, db == 0.f);
+            caption (g, juce::String ((int) db), { xIn.toPx (db) - 16, yOut.p0 + 4, 32, 12 }, juce::Justification::centred);
+        }
+        caption (g, "entrada (dB)", { xIn.p0, yOut.p0 + 15, xIn.p1 - xIn.p0, 12 }, juce::Justification::centred);
+        juce::Path c;
+        for (int i = 0; i <= 120; ++i)
+        {
+            const float in = -48.f + 48.f * (float) i / 120.f;
+            float out = in + gain.get();
+            if (limOn) out = std::min (out, ceiling.get());
+            if (i == 0) c.startNewSubPath (pt (in, out)); else c.lineTo (pt (in, out));
+        }
+        g.setColour (colours::amber);
+        g.strokePath (c, juce::PathStrokeType (2.2f));
+        if (limOn)
+        {
+            g.setColour (juce::Colours::red.withAlpha (0.5f));
+            g.drawLine (xIn.p0, yOut.toPx (ceiling.get()), xIn.p1, yOut.toPx (ceiling.get()), 1.f);
+            caption (g, "teto do limitador: nada passa daqui", { xIn.p0 + 4, yOut.toPx (ceiling.get()) - 14, 260, 12 });
+        }
+        const float lvl = proc.meters.outDb.load();
+        if (lvl > -47.f)
+        {
+            g.setColour (colours::ok);
+            g.drawLine (xIn.p1 + 4, yOut.toPx (lvl), xIn.p1 + 14, yOut.toPx (lvl), 3.f);
+        }
+
+        drawFrame (g, stArea);
+        caption (g, "ABERTURA ESTÉREO E MIX GERAL"_u, stArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        // Campo estéreo: a área cresce para a direita com a abertura (0 = mono, 100% = como gravado).
+        const float h = juce::jmin (stereoBox.getHeight() - 60.f, stereoR * 0.6f);
+        auto shape = [&] (float w)
+        {
+            juce::Path p;
+            const float rx = juce::jmax (1.f, stereoR * w / 200.f);
+            p.startNewSubPath (stereoCx, stereoMid);
+            for (int i = 0; i <= 60; ++i)
+            {
+                const float a = juce::MathConstants<float>::halfPi * (float) i / 60.f;
+                p.lineTo (stereoCx + rx * std::sin (a), stereoMid - h * std::cos (a) * (0.35f + 0.65f * std::min (1.f, w / 100.f)));
+            }
+            p.closeSubPath();
+            return p;
+        };
+        g.setColour (juce::Colour (0xff2c241f));
+        g.strokePath (shape (100.f), juce::PathStrokeType (1.f));
+        g.strokePath (shape (200.f), juce::PathStrokeType (1.f));
+        g.setColour (colours::ember.withAlpha (0.2f));
+        g.fillPath (shape (width.get()));
+        g.setColour (colours::amber);
+        g.strokePath (shape (width.get()), juce::PathStrokeType (2.f));
+        g.setColour (juce::Colour (0xff4a3c32)); g.drawLine (stereoCx, stereoMid, stereoCx + stereoR, stereoMid, 1.f);
+        caption (g, "mono", { stereoCx - 30, stereoMid + 6, 60, 12 }, juce::Justification::centred);
+        caption (g, "como gravado", { stereoCx + stereoR * 0.5f - 50, stereoMid + 6, 100, 12 }, juce::Justification::centred);
+        caption (g, "mais largo", { stereoCx + stereoR - 50, stereoMid + 6, 100, 12 }, juce::Justification::centred);
+        mixBar.draw (g, "mix geral", mix.get(), 0.f, true);
+    }
+
+private:
+    static constexpr float kProbe = -24.f;
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
+    juce::Point<float> pt (float in, float out) const { return { xIn.toPx (in), yOut.toPx (juce::jlimit (-48.f, 12.f, out)) }; }
+
+    MilionProcessor& proc;
+    ParamLink gain, ceiling, width, mix;
+    juce::Rectangle<float> tfArea, stArea, stereoBox;
+    Axis xIn, yOut;
+    ValueBar mixBar;
+    float stereoMid = 0, stereoCx = 0, stereoR = 1;
 };
 
 // ---------------------------------------------------------------------------------------------

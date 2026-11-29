@@ -24,7 +24,7 @@ private:
     void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
 public:
     // Abre a edição manual (gráfico) de um módulo da página Mix. Público para os testes.
-    enum class Manual { Compressor, Gate, DeEsser, Delay, Reverb, Modulation, Amp, Texture };
+    enum class Manual { Input, Cleanup, Compressor, Gate, DeEsser, Delay, Reverb, Modulation, Amp, Texture, PunchDoubler, Output };
     void openManual (Manual which);
     milion::ui::ManualEditor& getManualEditor() { return manual; }
 private:
