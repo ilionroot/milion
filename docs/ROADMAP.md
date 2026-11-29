@@ -58,7 +58,6 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 
 | Recurso | O que é | Prioridade | Esforço |
 |---|---|---|---|
-| **Modo "um botão"** (como o VOXA) | Uma tela simples com 4–6 macros (Presença, Rouquidão, Espaço, Brilho, Controle) por cima da cadeia completa. | 🔴 | M |
 | **Comparação A/B** | Duas memórias para comparar ajustes. | 🔴 | P |
 | **Navegador de presets** | Busca, favoritos, tags por estilo, prévia rápida. | 🟠 | M |
 | **Medidor de loudness (LUFS) e true peak** | Medidores padrão de mercado na saída. | 🟠 | P |
@@ -80,6 +79,6 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 2. **Desfazer/Refazer no piano-roll** e **macros de correção**: rápidos e muito úteis.
 3. **Modo de baixa latência**: para gravar ouvindo o efeito.
 4. **Vocal rider + de-breath**: o "mixador automático" de voz.
-5. **EQ visual com analisador** e **modo "um botão"**.
+5. **EQ visual com analisador**.
 6. **Assinatura/notarização** quando houver conta Apple Developer.
 7. **Builds para Windows e Linux** no CI.
