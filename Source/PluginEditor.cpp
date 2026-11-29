@@ -400,7 +400,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     {
         pitchEditor.setRecording (! pitchEditor.isRecording());
         if (pitchEditor.isRecording())
-            if (auto* prm = proc.apvts.getParameter (id::pitchMode)) prm->setValueNotifyingHost (1.0f); // passa para manual
+            proc.useManualTuning();
     };
     snapButton.onClick = [this] { pitchEditor.snapToScale(); };
     resetButton.onClick = [this] { pitchEditor.resetTargets(); };
@@ -1159,7 +1159,7 @@ void MilionEditor::showPresetMenu()
                             if (r >= 10000)
                             {
                                 const auto f = user[r - 10000];
-                                if (loadUserPreset (proc.apvts, f)) proc.currentPresetName = f.getFileNameWithoutExtension();
+                                proc.loadUserPresetFile (f);
                                 return;
                             }
                             proc.setCurrentProgram (r - 1);

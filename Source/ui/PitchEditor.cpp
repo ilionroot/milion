@@ -191,6 +191,7 @@ float PitchEditor::selectionFlatten() const
 void PitchEditor::pushUndo (int tag)
 {
     history.push (notesCopy(), tag);
+    proc.useManualTuning(); // editar notas só tem efeito na DAW no modo Manual
     historyChanged();
 }
 
@@ -466,6 +467,19 @@ void PitchEditor::paint (juce::Graphics& g)
                           r.reduced (10, 4), juce::Justification::centred, 2);
     }
 
+    // Notas editadas com o Modo em Automático: a prévia toca a edição, mas a DAW não.
+    if (! proc.capture.armed.load() && ! proc.manualTuningActive() && ! notesCopy().empty())
+    {
+        const auto msg = "Modo Automático: as notas editadas só tocam na DAW com o Modo em Manual"_u;
+        const juce::Font f (juce::FontOptions (12.f));
+        const float tw = juce::GlyphArrangement::getStringWidth (f, msg) + 24.f;
+        juce::Rectangle<float> pill ((float) keyW + 10.f, (float) getHeight() - 34.f, tw, 24.f);
+        g.setColour (juce::Colour (0xee2a1d16)); g.fillRoundedRectangle (pill, 12.f);
+        g.setColour (colours::amber); g.drawRoundedRectangle (pill, 12.f, 1.f);
+        g.setFont (f);
+        g.drawText (msg, pill, juce::Justification::centred);
+    }
+
     if (proc.capture.armed.load())
     {
         g.setColour (juce::Colours::red);
@@ -551,6 +565,7 @@ void PitchEditor::mouseDrag (const juce::MouseEvent& e)
     {
         if (delta == 0.f) return; // clique sem mover não entra no histórico
         history.push (dragBefore);
+        proc.useManualTuning();
         dragPushed = true;
         historyChanged();
     }

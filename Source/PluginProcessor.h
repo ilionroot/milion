@@ -85,6 +85,13 @@ public:
     bool isPreviewing() const { return preview.isPlaying(); }
     double previewPosition() const { return preview.position(); }
     juce::String previewError() const { return preview.error(); }
+    // As notas editadas na aba Afinação só valem na DAW com o Modo em Manual (a prévia interna
+    // sempre toca em Manual). Editar uma nota passa para Manual; trocar de preset mantém o Manual
+    // enquanto houver notas, para a edição não sumir da reprodução sem aviso.
+    bool hasManualNotes();
+    bool manualTuningActive() const { return choice (milion::id::pitchMode) == 1; }
+    void useManualTuning();
+    bool loadUserPresetFile (const juce::File& f);
     std::atomic<bool> hostPlaying { false };
     // Posição da DAW em tempos (semínimas) e fórmula de compasso, para a linha do tempo das harmonias.
     std::atomic<double> hostPpq { 0 };
