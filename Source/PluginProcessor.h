@@ -67,6 +67,11 @@ public:
     std::atomic<bool> hostPlaying { false };
 
     juce::String currentPresetName { "Padrão"_u };
+
+    // Modo Voz/Violão: cada modo guarda os próprios ajustes. Trocar salva o modo atual e
+    // restaura o outro (ou carrega o ponto de partida do instrumento na primeira vez).
+    void switchSource (int newSource);
+    int getSource() const { return choice (milion::id::source); }
     void applyAnalysis (const milion::dsp::AnalysisResult& r);
     // Desfazer a análise: volta só os controles que ela mudou.
     bool canUndoAnalysis() const { return ! analysisUndo.empty() || matchUndoPending; }
@@ -95,6 +100,8 @@ private:
 
     std::unordered_map<std::string, std::atomic<float>*> params;
     std::vector<std::pair<juce::String, float>> analysisUndo; // id e valor normalizado anterior
+    std::array<juce::ValueTree, 2> modeSnapshot;
+    std::array<juce::String, 2> modePresetName;
     milion::dsp::PreviewPlayer preview { capture, notes };
     milion::dsp::MatchEq matchEq;
     std::array<std::atomic<float>, milion::dsp::kMatchBands> matchGains {};

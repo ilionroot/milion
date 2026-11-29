@@ -17,7 +17,7 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 |---|---|
 | **< Preset >** | Escolhe um preset. O menu mostra só os presets do modo atual (voz ou violão). As setas andam entre eles. |
 | **Salvar** | Salva o som atual como preset seu (fica em `~/Music/Milion/Presets`). |
-| **Voz / Violão** | Muda o modo: troca a lista de presets, o comportamento do Analisar e as curvas de violão. |
+| **Voz / Violão** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão a aba Afinação some, o De-esser vira **Ruído de cordas**, a Textura vira **Textura / saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
 | **Analisar** | Ouve 10 s do que está tocando **na faixa onde o Milion está** e ajusta a cadeia para essa gravação. |
 | **Desfazer** | Volta só os controles que o Analisar mudou. |
 | **Mix / Afinação** | Alterna entre a tela de efeitos e a tela de afinação. |
