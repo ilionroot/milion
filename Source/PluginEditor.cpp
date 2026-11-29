@@ -225,7 +225,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       protection (p.apvts, { [&p] { return p.meters.limGr.load(); }, [&p] { return p.meters.clipped.load(); },
                              [&p] { return p.meters.saved.load(); }, [&p] { p.resetClipIndicators(); } }),
-      simplePage (p.apvts), pitchEditor (p), harmView (p), matchGraph (p), eqGraph (p)
+      simplePage (p.apvts), pitchEditor (p), harmView (p), harmSections (p), matchGraph (p), eqGraph (p)
 {
     setLookAndFeel (&lnf);
     auto& s = proc.apvts;
@@ -478,9 +478,11 @@ MilionEditor::MilionEditor (MilionProcessor& p)
                       "4. Formante e Humanizar fazem cada voz soar como outra pessoa (timbre, leve atraso e desafinação próprios).\n\n"
                       "Modo MIDI: as notas seguradas no teclado viram as vozes (da mais grave para a mais aguda). "
                       "Precisa de uma DAW que mande MIDI para efeitos (VST3 ou o app independente); no GarageBand use o modo Escala.\n\n"
+                      "Onde entram: na linha do tempo embaixo, escolha Faixa toda ou marque só os trechos (clique ou arraste; duplo clique apaga).\n\n"
                       "As vozes passam pelo EQ, compressor e reverb junto com a voz principal. Funciona melhor com uma nota por vez."_u,
                       juce::dontSendNotification);
     harmPage.addAndMakeVisible (harmView);
+    harmPage.addAndMakeVisible (harmSections);
     harmPage.addAndMakeVisible (harmLive);
     harmPage.addAndMakeVisible (harmHelp);
     addChildComponent (harmPage);
@@ -759,6 +761,7 @@ void MilionEditor::resized()
         auto top = hb.removeFromTop (165);
         const int vw = top.getWidth() / (int) voicePanels.size();
         for (auto& vp : voicePanels) vp->setBounds (top.removeFromLeft (vw));
+        harmSections.setBounds (hb.removeFromBottom (112));
         harmView.setBounds (hb.reduced (0, 2));
     }
     {
@@ -945,6 +948,7 @@ void MilionEditor::timerCallback()
     if (page == 4)
     {
         harmView.poll();
+        harmSections.poll();
         juce::String hl = det > 0 ? "Cantando: " + noteText (det) : juce::String ("Aguardando voz...");
         juce::String vs;
         for (int k = 0; k < 3; ++k)

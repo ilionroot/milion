@@ -1534,6 +1534,213 @@ public:
 };
 
 // =================================================================================================
+// Trechos com/sem harmonia ao longo da música (linha do tempo da aba Harmonias).
+class HarmonySectionTests : public juce::UnitTest
+{
+public:
+    HarmonySectionTests() : juce::UnitTest ("Trechos das harmonias", "Milion") {}
+
+    // DAW de mentira: 120 BPM, 4/4, a posição anda com o áudio.
+    struct FakeHead : juce::AudioPlayHead
+    {
+        double ppq = 0, bpm = 120; bool playing = true;
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo i;
+            i.setBpm (bpm); i.setIsPlaying (playing);
+            i.setPpqPosition (ppq); i.setTimeInSeconds (ppq * 60.0 / bpm);
+            i.setTimeSignature (TimeSignature { 4, 4 });
+            return i;
+        }
+    };
+
+    static juce::AudioBuffer<float> renderWithHead (MilionProcessor& p, const juce::AudioBuffer<float>& in, FakeHead& head)
+    {
+        p.setPlayHead (&head);
+        p.setPlayConfigDetails (2, 2, kSr, kBlock);
+        p.prepareToPlay (kSr, kBlock);
+        const int lat = p.getLatencySamples(), n = in.getNumSamples();
+        juce::AudioBuffer<float> out (2, n + lat), blk (2, kBlock);
+        juce::MidiBuffer m;
+        for (int pos = 0; pos < n + lat; pos += kBlock)
+        {
+            const int k = std::min (kBlock, n + lat - pos);
+            blk.setSize (2, k, false, false, true);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < k; ++i) blk.setSample (c, i, pos + i < n ? in.getSample (c, pos + i) : 0.f);
+            head.ppq = (double) pos / kSr * head.bpm / 60.0;
+            p.processBlock (blk, m);
+            for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, blk, c, 0, k);
+        }
+        p.setPlayHead (nullptr);
+        juce::AudioBuffer<float> aligned (2, n);
+        for (int c = 0; c < 2; ++c) aligned.copyFrom (c, 0, out, c, lat, n);
+        return aligned;
+    }
+
+    // Energia (dB) de a - b entre t0 e t1 segundos.
+    static float diffDb (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, double t0, double t1)
+    {
+        double e = 0; int cnt = 0;
+        for (int c = 0; c < 2; ++c)
+            for (int i = (int) (t0 * kSr); i < (int) (t1 * kSr); ++i) { const double d = a.getSample (c, i) - b.getSample (c, i); e += d * d; ++cnt; }
+        return (float) (10.0 * std::log10 (e / std::max (1, cnt) + 1e-20));
+    }
+
+    void runTest() override
+    {
+        using namespace milion::dsp;
+        beginTest ("Lista de trechos: ordena, junta e acha o tempo"_u);
+        {
+            auto v = HarmonySections::normalised ({ { 16, 20 }, { 4, 8 }, { 6, 10 }, { 3, 3 }, { 30, 24 } });
+            expectEquals ((int) v.size(), 3);
+            expect (v[0] == HarmonySection { 4, 10 });
+            expect (v[1] == HarmonySection { 16, 20 });
+            expect (v[2] == HarmonySection { 24, 30 }, "início e fim trocados são corrigidos"_u);
+            expect (! HarmonySections::contains (v, 3.9));
+            expect (HarmonySections::contains (v, 4.0));
+            expect (HarmonySections::contains (v, 9.99));
+            expect (! HarmonySections::contains (v, 10.0), "o fim do trecho já é sem harmonia"_u);
+            expect (HarmonySections::contains (v, 17));
+
+            HarmonySections hs;
+            hs.set ({ { 8, 16 } });
+            std::vector<float> gate (8, -1.f);
+            expect (! hs.fill (0, 1, gate.data(), 8), "desligado: não decide nada (faixa toda)"_u);
+            hs.setEnabled (true);
+            expect (hs.fill (6, 1, gate.data(), 8));
+            const float want[] = { 0, 0, 1, 1, 1, 1, 1, 1 };
+            for (int i = 0; i < 8; ++i) expectEquals (gate[(size_t) i], want[i]);
+        }
+
+        beginTest ("Rampa curta na entrada e na saída de um trecho (sem clique)"_u);
+        {
+            HarmonyMixer mx; mx.prepare (kSr, kBlock);
+            for (int k = 0; k < 3; ++k) mx.setVoice (k, k == 0, 0.f, 0.f, 0.f);
+            mx.reset();
+            std::vector<float> v ((size_t) kBlock, 0.5f), z ((size_t) kBlock, 0.f), l ((size_t) kBlock), r ((size_t) kBlock), gate ((size_t) kBlock, 1.f);
+            const float* voices[] = { v.data(), z.data(), z.data() };
+            for (int b = 0; b < 8; ++b) { std::fill (l.begin(), l.end(), 0.f); std::fill (r.begin(), r.end(), 0.f); mx.process (voices, l.data(), r.data(), kBlock, gate.data()); }
+            expectWithinAbsoluteError (mx.sectionGain(), 1.f, 1e-6f);
+            std::fill (gate.begin(), gate.end(), 0.f);
+            float maxStep = 0, prev = l.back();
+            for (int b = 0; b < 4; ++b)
+            {
+                std::fill (l.begin(), l.end(), 0.f); std::fill (r.begin(), r.end(), 0.f);
+                mx.process (voices, l.data(), r.data(), kBlock, gate.data());
+                for (float x : l) { maxStep = std::max (maxStep, std::abs (x - prev)); prev = x; }
+            }
+            expectLessThan (maxStep, 0.01f, "a voz deveria sumir em rampa, não de uma vez"_u);
+            expectWithinAbsoluteError (mx.sectionGain(), 0.f, 1e-6f);
+            expectLessThan (std::abs (l.back()), 1e-6f);
+        }
+
+        const auto in = voiceLike (12.0, 220.f, 0.f, 9);
+        beginTest ("No plugin: harmonia só no trecho marcado, tocando"_u);
+        {
+            FakeHead h0, h1;
+            MilionProcessor off; allOff (off); setParam (off, "pitchKey", 9); setParam (off, "pitchScale", 1);
+            const auto dryOut = renderWithHead (off, in, h0);
+            MilionProcessor p; allOff (p);
+            setParam (p, "harmOn", 1); setParam (p, "pitchKey", 9); setParam (p, "pitchScale", 1);
+            p.harmonySections.set ({ { 8, 16 } }); // compassos 3 e 4: de 4 s a 8 s a 120 BPM
+            p.harmonySections.setEnabled (true);
+            const auto out = renderWithHead (p, in, h1);
+            expect (allFinite (out));
+            const float before = diffDb (out, dryOut, 1.0, 3.8), inside = diffDb (out, dryOut, 4.3, 7.7), after = diffDb (out, dryOut, 8.3, 11.5);
+            logMessage ("antes " + juce::String (before, 1) + " dB, no trecho " + juce::String (inside, 1) + " dB, depois " + juce::String (after, 1) + " dB");
+            expectGreaterThan (inside, -40.f, "no trecho marcado as harmonias deveriam soar");
+            expectLessThan (before, inside - 50.f, "antes do trecho: sem harmonia");
+            expectLessThan (after, inside - 50.f, "depois do trecho: sem harmonia");
+
+            // Faixa toda (modo desligado): soa antes e depois também.
+            MilionProcessor w; allOff (w);
+            setParam (w, "harmOn", 1); setParam (w, "pitchKey", 9); setParam (w, "pitchScale", 1);
+            w.harmonySections.set ({ { 8, 16 } });
+            FakeHead h2;
+            const auto whole = renderWithHead (w, in, h2);
+            expectGreaterThan (diffDb (whole, dryOut, 1.0, 3.8), inside - 10.f);
+
+            // DAW parada: os trechos não valem, as harmonias soam como antes.
+            MilionProcessor s; allOff (s);
+            setParam (s, "harmOn", 1); setParam (s, "pitchKey", 9); setParam (s, "pitchScale", 1);
+            s.harmonySections.set ({ { 8, 16 } }); s.harmonySections.setEnabled (true);
+            FakeHead h3, h4; h3.playing = false; h4.playing = false;
+            MilionProcessor offStopped; allOff (offStopped); setParam (offStopped, "pitchKey", 9); setParam (offStopped, "pitchScale", 1);
+            const auto dryStopped = renderWithHead (offStopped, in, h4);
+            expectGreaterThan (diffDb (renderWithHead (s, in, h3), dryStopped, 1.0, 3.8), inside - 10.f);
+        }
+
+        beginTest ("Trechos vão com o projeto, mas não com presets nem modos"_u);
+        {
+            MilionProcessor p;
+            p.harmonySections.set ({ { 4, 8 }, { 32, 48 } });
+            p.harmonySections.setEnabled (true);
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q;
+            q.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (q.harmonySections.isEnabled());
+            const auto v = q.harmonySections.get();
+            expectEquals ((int) v.size(), 2);
+            if (v.size() == 2) { expect (v[0] == milion::dsp::HarmonySection { 4, 8 }); expect (v[1] == milion::dsp::HarmonySection { 32, 48 }); }
+            // Trocar de preset não apaga a marcação da música.
+            q.setCurrentProgram (std::min (3, q.getNumPrograms() - 1));
+            expectEquals ((int) q.harmonySections.get().size(), 2);
+            // Projeto antigo (sem trechos): faixa toda.
+            MilionProcessor fresh;
+            juce::MemoryBlock mb2; fresh.getStateInformation (mb2);
+            q.setStateInformation (mb2.getData(), (int) mb2.getSize());
+            expect (! q.harmonySections.isEnabled());
+            expect (q.harmonySections.get().empty());
+        }
+
+        beginTest ("Linha do tempo: marcar, esticar, mover e apagar trechos"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            auto& tl = ed.getHarmonySections();
+            tl.setView (0, 64);
+            expect (tl.getWholeButton().getToggleState(), "começa na faixa toda"_u);
+            // Clique simples no compasso 2: marca o compasso inteiro e liga "Só nos trechos".
+            tl.press (5.0, 0.2, false); tl.release();
+            auto v = p.harmonySections.get();
+            expectEquals ((int) v.size(), 1);
+            if (! v.empty()) expect (v[0] == milion::dsp::HarmonySection { 4, 8 });
+            expect (p.harmonySections.isEnabled());
+            expect (tl.getPartsButton().getToggleState());
+            // Arrastar com Shift: encaixa no tempo.
+            tl.press (9.0, 0.2, true); tl.dragTo (11.5); tl.release();
+            v = p.harmonySections.get();
+            expectEquals ((int) v.size(), 2);
+            if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 9, 12 });
+            // Esticar pela borda.
+            tl.press (12.05, 0.2, true); tl.dragTo (14.0); tl.release();
+            v = p.harmonySections.get();
+            if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 9, 14 });
+            // Mover o primeiro 2 compassos para frente: encosta no segundo e os dois viram um só.
+            tl.press (6.0, 0.2, false); tl.dragTo (14.0); tl.release();
+            v = p.harmonySections.get();
+            expectEquals ((int) v.size(), 1);
+            if (! v.empty()) expect (v[0] == milion::dsp::HarmonySection { 9, 16 });
+            // Apagar.
+            expect (tl.eraseAt (10.0));
+            expect (p.harmonySections.get().empty());
+            // Voltar para a faixa toda.
+            tl.getWholeButton().setToggleState (true, juce::dontSendNotification);
+            tl.getWholeButton().onClick();
+            expect (! p.harmonySections.isEnabled());
+            // Status com a DAW tocando.
+            setParam (p, "harmOn", 1);
+            p.harmonySections.set ({ { 0, 4 } }); p.harmonySections.setEnabled (true);
+            p.hostHasPpq.store (true); p.hostPlaying.store (true); p.hostPpq.store (100.0);
+            tl.poll();
+            expect (tl.getStatus().getText().startsWith ("Agora"));
+            expect (tl.getViewStart() <= 100.0 && tl.getViewStart() + tl.getViewLength() > 100.0, "a janela segue o cursor");
+        }
+    }
+};
+
+// =================================================================================================
 class InterfaceTests : public juce::UnitTest
 {
 public:
@@ -2338,6 +2545,7 @@ static PianoRollTests pianoRollTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
+static HarmonySectionTests harmonySectionTests;
 static RiderBreathTests riderBreathTests;
 static PresetFeatureTests presetFeatureTests;
 static CustomMicTests customMicTests;

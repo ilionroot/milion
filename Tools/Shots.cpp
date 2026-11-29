@@ -285,9 +285,13 @@ int runShots (const juce::File& dir)
 
     // 7) Harmonias
     loadPreset (proc, "Coro em 3ª e 5ª"_u);
+    proc.harmonySections.set ({ { 8, 24 }, { 40, 56 } }); // (sem) - (com) - (sem) - (com) - (sem)
+    proc.harmonySections.setEnabled (true);
+    head.seconds = 10.0;
     click (editor, "Harmonias");
     wait (2500);
     save (editor, dir, "harmonias");
+    proc.harmonySections.setEnabled (false);
 
     // 8) Violão/Guitarra
     player.voice.guitar = true;
