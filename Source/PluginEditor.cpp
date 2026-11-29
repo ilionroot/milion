@@ -340,6 +340,8 @@ void MilionEditor::applyModeUi (int mode)
     // De-breath é só para voz; no violão o rider nivela as dinâmicas do toque.
     for (auto pid : { id::breathOn, id::breathListen, id::breathSens, id::breathGain }) panels[Rider]->setControlVisible (pid, ! guitar);
     panels[Rider]->setTitle (guitar ? "Nivelador (rider)" : "Rider e respiração"_u);
+    // O amp de guitarra não faz sentido na voz: some da tela (e o áudio também o ignora).
+    panels[Amp]->setVisible (guitar);
     simplePage.setMode (mode);
 
     // A afinação e as harmonias são da voz: no violão as abas somem.
@@ -366,7 +368,7 @@ void MilionEditor::paint (juce::Graphics& g)
     g.drawText ("MILION", 18, 10, 140, 40, juce::Justification::centredLeft);
     g.setColour (colours::dim);
     g.setFont (juce::FontOptions (11.f));
-    g.drawText ("voz & violão"_u, 20, 42, 140, 14, juce::Justification::centredLeft);
+    g.drawText ("voz, violão e guitarra"_u, 20, 42, 150, 14, juce::Justification::centredLeft);
 }
 
 void MilionEditor::resized()
@@ -375,11 +377,11 @@ void MilionEditor::resized()
     auto head = r.removeFromTop (60).reduced (12, 14);
     head.removeFromLeft (140);
     prevButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (4);
-    presetButton.setBounds (head.removeFromLeft (170)); head.removeFromLeft (4);
+    presetButton.setBounds (head.removeFromLeft (150)); head.removeFromLeft (4);
     nextButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (6);
     saveButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (18);
     voiceButton.setBounds (head.removeFromLeft (64));
-    guitarButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (14);
+    guitarButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (14);
     analyseButton.setBounds (head.removeFromLeft (100)); head.removeFromLeft (4);
     undoAnalysisButton.setBounds (head.removeFromLeft (76)); head.removeFromLeft (8);
     simpleTab.setBounds (head.removeFromLeft (66));
@@ -388,8 +390,6 @@ void MilionEditor::resized()
     if (pitchTab.isVisible()) pitchTab.setBounds (head.removeFromLeft (82));
     if (harmTab.isVisible()) harmTab.setBounds (head.removeFromLeft (88));
     refTab.setBounds (head.removeFromLeft (92));
-    if (! pitchTab.isVisible()) head.removeFromLeft (82); // mantém os medidores no mesmo lugar
-    if (! harmTab.isVisible()) head.removeFromLeft (88);
     head.removeFromLeft (14);
     auto meters = head;
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
@@ -456,6 +456,11 @@ void MilionEditor::resized()
                                   { 3, 2, 1 } };                                                     // Rider e respiração
     for (size_t i = 0; i < panels.size() && i < std::size (cells); ++i)
         panels[i]->setBounds (cells[i].col * cw, cells[i].row * rh, cw * cells[i].span, rh);
+    if (! panels[8]->isVisible()) // sem o Amp (modo Voz): o Rider sobe para o lugar dele e o Reverb ocupa duas colunas
+    {
+        panels[14]->setBounds (3 * cw, 1 * rh, cw, rh);
+        panels[12]->setBounds (2 * cw, 2 * rh, cw * 2, rh);
+    }
 
     auto pb = pitchPage.getLocalBounds();
     auto side = pb.removeFromLeft (340);
