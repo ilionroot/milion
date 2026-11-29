@@ -80,3 +80,20 @@ target_compile_definitions(MilionRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL
 target_link_libraries(MilionRender PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_audio_formats
     PUBLIC juce::juce_recommended_config_flags)
 set_target_properties(MilionRender PROPERTIES OSX_ARCHITECTURES arm64)
+
+# Testes automatizados (ctest).
+enable_testing()
+juce_add_console_app(MilionTests PRODUCT_NAME "MilionTests")
+target_sources(MilionTests PRIVATE
+    Tests/MilionTests.cpp
+    Source/Parameters.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/Presets.cpp
+    Source/ui/PitchEditor.cpp)
+target_include_directories(MilionTests PRIVATE Source)
+target_compile_definitions(MilionTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_UNIT_TESTS=1)
+target_link_libraries(MilionTests PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_audio_formats
+    PUBLIC juce::juce_recommended_config_flags)
+add_test(NAME MilionTests COMMAND MilionTests)
+set_tests_properties(MilionTests PROPERTIES TIMEOUT 900)

@@ -121,6 +121,13 @@ build/MilionRender_artefacts/Release/MilionRender entrada.wav saida.wav "Rouco P
 - `analisar` roda o Analisar no arquivo antes de processar (e imprime o resumo).
 - `MILION_DUMP=1` (variável de ambiente) lista todos os parâmetros antes de processar.
 
+### Testes automatizados (MilionTests)
+```bash
+cmake --build build --target MilionTests
+ctest --test-dir build --output-on-failure
+```
+`Tests/MilionTests.cpp` usa `juce::UnitTest` com sinais sintéticos (não depende de gravações). Cobre: teste nulo, afinação neutra e afinação de uma nota desafinada, todos os presets e todas as opções de compressor/delay/reverb/modulação/amp (sem `NaN`, sem passar de 0 dBFS, sem silêncio indevido), salvar/reabrir o estado, Desfazer do Analisar e a Referência. **Todo recurso novo deve vir com teste.**
+
 ### Testes que devem continuar passando
 - **Teste nulo:** com todos os módulos desligados, a saída deve ser idêntica à entrada (resíduo < -80 dB). Roda no CI.
 - **Afinação neutra:** `pitchOn=1 pitchAmount=0` também deve dar resíduo < -70 dB e desalinhamento 0.
@@ -129,7 +136,11 @@ build/MilionRender_artefacts/Release/MilionRender entrada.wav saida.wav "Rouco P
 
 ## CI, instalador e releases
 
-- **CI** (`.github/workflows/build.yml`): em cada push e pull request compila AU, VST3 e Standalone (universal arm64 + x86_64), roda o teste nulo e o `auval`, gera o `.pkg` e publica como artefato.
+- **Fluxo de trabalho:** a `main` é protegida. Todo código entra por **pull request**, e o merge só é liberado quando os checks **Testes** e **Build (AU, VST3, App)** passam.
+- **CI** (`.github/workflows/build.yml`), em cada push e PR:
+  - **Testes:** compila e roda o `MilionTests` (ctest).
+  - **Build (AU, VST3, App):** compila universal (arm64 + x86_64), roda o `auval`, gera o `.pkg` e publica como artefato.
+  - **Publicar releases** (só na `main` e em tags): atualiza a pré-release "Última versão (main)" e, em tags `v*`, cria a release numerada.
 - **Release**: crie uma tag `vX.Y.Z` (`git tag v1.1.0 && git push --tags`). O CI anexa o `.pkg` a uma Release do GitHub. Lembre de atualizar a versão em `project(Milion VERSION ...)` no `CMakeLists.txt`.
 - **Instalador local**: `scripts/make_installer.sh` depois de compilar.
 - **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script.
