@@ -1,0 +1,442 @@
+#include "PluginEditor.h"
+#include "Presets.h"
+
+using namespace milion;
+using namespace milion::ui;
+
+MilionEditor::MilionEditor (MilionProcessor& p)
+    : AudioProcessorEditor (&p), proc (p), pitchEditor (p)
+{
+    setLookAndFeel (&lnf);
+    auto& s = proc.apvts;
+
+    // ---------------- Cabeçalho
+    for (auto* b : { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &mixTab, &pitchTab })
+        addAndMakeVisible (*b);
+    presetButton.onClick = [this] { showPresetMenu(); };
+    prevButton.onClick = [this] { stepPreset (-1); };
+    nextButton.onClick = [this] { stepPreset (1); };
+    saveButton.onClick = [this] { savePreset(); };
+    voiceButton.onClick = [this] { setSource (0); };
+    guitarButton.onClick = [this] { setSource (1); };
+    for (auto* b : { &voiceButton, &guitarButton, &mixTab, &pitchTab }) b->setClickingTogglesState (false);
+    analyseButton.setTooltip ("Ouve 10 segundos de canto/toque e ajusta filtro, ressonâncias, de-esser, compressor, ruído e tom da afinação."_u);
+    analyseButton.onClick = [this]
+    {
+        if (proc.assistant.isCapturing() || proc.assistant.isAnalysing()) return;
+        proc.assistant.start ((int) proc.apvts.getRawParameterValue (id::source)->load() == 1);
+        analysisSummary = "Ouvindo... toque ou cante normalmente (com a DAW tocando).";
+    };
+    addAndMakeVisible (undoAnalysisButton);
+    undoAnalysisButton.setTooltip ("Volta os controles que o Analisar mudou para como estavam antes."_u);
+    undoAnalysisButton.onClick = [this]
+    {
+        if (! proc.canUndoAnalysis()) return;
+        proc.undoAnalysis();
+        analysisSummary = "Análise desfeita: os controles voltaram para como estavam antes."_u;
+    };
+    mixTab.onClick = [this] { showPage (0); };
+    pitchTab.onClick = [this] { showPage (1); };
+    addAndMakeVisible (inMeter); addAndMakeVisible (outMeter);
+    status.setColour (juce::Label::textColourId, colours::dim);
+    status.setFont (juce::FontOptions (12.5f));
+    addAndMakeVisible (status);
+
+    // ---------------- Página Mix
+    auto panel = [&] (const juce::String& title, const juce::String& power = {}) -> ModulePanel&
+    {
+        panels.push_back (std::make_unique<ModulePanel> (s, title, power));
+        mixPage.addAndMakeVisible (*panels.back());
+        return *panels.back();
+    };
+    panel ("Entrada e microfone")
+        .combo (id::micProfile).toggle (id::autoLevel, "Nível auto"_u)
+        .combo (id::gtrString).combo (id::gtrPickup)
+        .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
+        .knob (id::micAmount, "Corr. mic").knob (id::gtrAmount, "Corr. violão"_u);
+    panel ("Limpeza", id::hpfOn)
+        .combo (id::hpfSlope).toggle (id::popOn, "Anti-pop")
+        .toggle (id::humOn, "Anti-zumbido").combo (id::humFreq)
+        .knob (id::hpfFreq, "Corte graves").knob (id::popAmount, "Pop sens.").knob (id::popFreq, "Pop freq")
+        .meter (&popMeter);
+    panel ("Ruído e chiado"_u, id::dnOn)
+        .toggle (id::gateOn, "Gate").toggle (id::gateAuto, "Gate adaptativo")
+        .knob (id::dnReduction, "Redução"_u).knob (id::dnSensitivity, "Sensib.").knob (id::dnHiss, "Chiado")
+        .knob (id::gateThresh, "Gate limiar").knob (id::gateRange, "Gate atenua");
+    panel ("EQ corretivo", id::eqcOn)
+        .knob (id::mudFreq, "Abafado Hz").knob (id::mudGain, "Abafado dB").knob (id::mudQ, "Abafado Q")
+        .knob (id::nasalFreq, "Nasal Hz").knob (id::nasalGain, "Nasal dB").knob (id::nasalQ, "Nasal Q");
+
+    panel ("Compressor", id::compOn)
+        .combo (id::compStyle).toggle (id::compAutoRelease, "Relax. auto")
+        .toggle (id::compAutoMakeup, "Compens. auto")
+        .knob (id::compThresh, "Limiar").knob (id::compRatio, "Razão"_u).knob (id::compAttack, "Ataque").knob (id::compRelease, "Relax.")
+        .knob (id::compKnee, "Joelho").knob (id::compMakeup, "Ganho")
+        .meter (&compMeter);
+    panel ("De-esser", id::dsOn)
+        .toggle (id::dsListen, "Ouvir 's'")
+        .knob (id::dsFreq, "Frequência"_u).knob (id::dsThresh, "Limiar").knob (id::dsRange, "Redução"_u)
+        .meter (&dsMeter);
+    panel ("Tom", id::toneOn)
+        .knob (id::warmthGain, "Calor").knob (id::presGain, "Presença"_u).knob (id::airGain, "Ar").knob (id::presQ, "Pres. Q")
+        .knob (id::warmthFreq, "Calor Hz").knob (id::presFreq, "Pres. Hz").knob (id::airFreq, "Ar Hz");
+    panel ("Textura / rouquidão"_u, id::gritOn)
+        .knob (id::gritDrive, "Rouquidão"_u).knob (id::gritBlend, "Mistura").knob (id::gritFreq, "Faixa Hz").knob (id::gritWidth, "Largura")
+        .knob (id::gritCharacter, "Caráter"_u).knob (id::gritDynamic, "Dinâmica"_u);
+
+    panel ("Amp / guitarra", id::ampOn)
+        .combo (id::ampType).combo (id::ampCab)
+        .knob (id::ampDrive, "Drive").knob (id::ampTone, "Tom").knob (id::ampMid, "Médios"_u).knob (id::ampLevel, "Volume")
+        .knob (id::ampMix, "Mistura");
+    panel ("Modulação"_u, id::chOn)
+        .combo (id::chMode, true)
+        .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profund.").knob (id::chMix, "Mistura").knob (id::chWidth, "Abertura");
+    panel ("Punch e doubler")
+        .toggle (id::punchOn, "Punch").toggle (id::dblOn, "Doubler")
+        .knob (id::punchAmount, "Punch").knob (id::punchDrive, "Pressão"_u).knob (id::dblAmount, "Dobra").knob (id::dblWidth, "Abertura")
+        .knob (id::dblDetune, "Desafinar").knob (id::dblDelay, "Atraso");
+    panel ("Delay", id::dlyOn)
+        .combo (id::dlyMode).toggle (id::dlySync, "Sincronizar").combo (id::dlyDiv)
+        .toggle (id::dlyPingPong, "Ping-pong")
+        .knob (id::dlyMix, "Mistura").knob (id::dlyFeedback, "Repetições"_u).knob (id::dlyTime, "Tempo ms").knob (id::dlyDuck, "Ducking")
+        .knob (id::dlyHP, "Corta grave").knob (id::dlyLP, "Corta agudo");
+    panel ("Reverb", id::rvbOn)
+        .combo (id::rvbType)
+        .knob (id::rvbMix, "Mistura").knob (id::rvbDecay, "Decaimento").knob (id::rvbPredelay, "Pré-atraso"_u).knob (id::rvbSize, "Tamanho")
+        .knob (id::rvbDamp, "Corta agudo").knob (id::rvbLowCut, "Corta grave").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
+    panel ("Saída"_u)
+        .toggle (id::limOn, "Limitador")
+        .knob (id::outGain, "Saída"_u).knob (id::mix, "Mix geral").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto")
+        .meter (&limMeter);
+    addAndMakeVisible (mixPage);
+
+    // ---------------- Página Afinação
+    pitchPanel = std::make_unique<ModulePanel> (s, "Afinação"_u, id::pitchOn);
+    pitchPanel->combo (id::pitchMode, true).combo (id::pitchKey).combo (id::pitchScale);
+    autoPanel = std::make_unique<ModulePanel> (s, "Correção automática"_u);
+    autoPanel->knob (id::pitchSpeed, "Velocidade").knob (id::pitchHumanize, "Humanizar")
+        .knob (id::pitchTolerance, "Tolerância"_u).knob (id::pitchVibrato, "Vibrato");
+    adjPanel = std::make_unique<ModulePanel> (s, "Ajustes");
+    adjPanel->knob (id::pitchAmount, "Intensidade").knob (id::pitchTranspose, "Transpor").knob (id::pitchFormant, "Formante");
+    manualPanel = std::make_unique<ModulePanel> (s, "Edição manual"_u);
+    for (auto* pnl : { pitchPanel.get(), autoPanel.get(), adjPanel.get(), manualPanel.get() }) pitchPage.addAndMakeVisible (*pnl);
+    pitchPage.addAndMakeVisible (pitchEditor);
+    recordButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff5a2620));
+    recordButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd23c2f));
+    clearButton.setColour (juce::TextButton::buttonColourId, colours::panel);
+    clearButton.setColour (juce::TextButton::textColourOffId, colours::dim);
+    for (auto* b : { &recordButton, &snapButton, &resetButton, &clearButton }) pitchPage.addAndMakeVisible (*b);
+    recordButton.setTooltip ("Grava a melodia enquanto a DAW toca. Clique de novo para parar e gerar as notas.");
+    recordButton.onClick = [this]
+    {
+        pitchEditor.setRecording (! pitchEditor.isRecording());
+        if (pitchEditor.isRecording())
+            if (auto* prm = proc.apvts.getParameter (id::pitchMode)) prm->setValueNotifyingHost (1.0f); // passa para manual
+    };
+    snapButton.onClick = [this] { pitchEditor.snapToScale(); };
+    resetButton.onClick = [this] { pitchEditor.resetTargets(); };
+    clearButton.onClick = [this] { pitchEditor.clearAll(); };
+    flattenSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    flattenSlider.setRange (0, 100, 1);
+    flattenSlider.setTextValueSuffix (" %");
+    flattenSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 18);
+    flattenSlider.setValue (30, juce::dontSendNotification);
+    flattenSlider.onValueChange = [this] { pitchEditor.setFlattenForSelection ((float) flattenSlider.getValue() / 100.f); };
+    flattenSlider.setTooltip ("0% só move a nota inteira (mantém deslizes e vibrato). 100% afina reto no alvo."_u);
+    pitchEditor.onSelectionChanged = [this] { flattenSlider.setValue (pitchEditor.selectionFlatten() * 100.0, juce::dontSendNotification); };
+    flattenLabel.setText ("Firmeza das notas (selecionadas ou todas)"_u, juce::dontSendNotification);
+    flattenHintL.setText ("natural: mantém deslizes"_u, juce::dontSendNotification);
+    flattenHintR.setText ("reta: cravada na nota", juce::dontSendNotification);
+    flattenHintR.setJustificationType (juce::Justification::centredRight);
+    for (auto* l : { &flattenHintL, &flattenHintR })
+    {
+        l->setFont (juce::FontOptions (10.5f));
+        l->setColour (juce::Label::textColourId, colours::dim);
+        pitchPage.addAndMakeVisible (*l);
+    }
+    flattenLabel.setFont (juce::FontOptions (12.f));
+    liveLabel.setFont (juce::FontOptions (16.f, juce::Font::bold));
+    liveLabel.setColour (juce::Label::textColourId, colours::amber);
+    liveLabel.setColour (juce::Label::backgroundColourId, juce::Colour (0xff1a1512));
+    liveLabel.setColour (juce::Label::outlineColourId, colours::panelEdge);
+    liveLabel.setJustificationType (juce::Justification::centred);
+    for (auto* c : std::initializer_list<juce::Component*> { &flattenSlider, &flattenLabel, &liveLabel }) pitchPage.addAndMakeVisible (*c);
+    addChildComponent (pitchPage);
+
+    setResizable (true, true);
+    setResizeLimits (1300, 760, 2400, 1500);
+    setSize (1420, 820);
+    showPage (0);
+    startTimerHz (24);
+}
+
+MilionEditor::~MilionEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+void MilionEditor::showPage (int pg)
+{
+    page = pg;
+    mixPage.setVisible (pg == 0);
+    pitchPage.setVisible (pg == 1);
+    mixTab.setToggleState (pg == 0, juce::dontSendNotification);
+    pitchTab.setToggleState (pg == 1, juce::dontSendNotification);
+    if (pg == 1) pitchEditor.grabKeyboardFocus();
+}
+
+void MilionEditor::setSource (int sIdx)
+{
+    if (auto* prm = proc.apvts.getParameter (id::source))
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) sIdx));
+}
+
+void MilionEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (colours::bg);
+    auto head = getLocalBounds().removeFromTop (60).toFloat();
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff241b15), 0, 0, colours::bg, 0, head.getBottom(), false));
+    g.fillRect (head);
+    // Logotipo
+    g.setGradientFill (juce::ColourGradient (colours::ember, 16, 0, colours::amber, 140, 0, false));
+    g.setFont (juce::FontOptions (30.f, juce::Font::bold));
+    g.drawText ("MILION", 18, 10, 140, 40, juce::Justification::centredLeft);
+    g.setColour (colours::dim);
+    g.setFont (juce::FontOptions (11.f));
+    g.drawText ("voz & violão"_u, 20, 42, 140, 14, juce::Justification::centredLeft);
+}
+
+void MilionEditor::resized()
+{
+    auto r = getLocalBounds();
+    auto head = r.removeFromTop (60).reduced (12, 14);
+    head.removeFromLeft (140);
+    prevButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (4);
+    presetButton.setBounds (head.removeFromLeft (300)); head.removeFromLeft (4);
+    nextButton.setBounds (head.removeFromLeft (28)); head.removeFromLeft (6);
+    saveButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (18);
+    voiceButton.setBounds (head.removeFromLeft (64));
+    guitarButton.setBounds (head.removeFromLeft (70)); head.removeFromLeft (14);
+    analyseButton.setBounds (head.removeFromLeft (124)); head.removeFromLeft (4);
+    undoAnalysisButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (14);
+    mixTab.setBounds (head.removeFromLeft (70));
+    pitchTab.setBounds (head.removeFromLeft (90)); head.removeFromLeft (16);
+    auto meters = head;
+    inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
+    outMeter.setBounds (meters.reduced (0, 2));
+
+    status.setBounds (r.removeFromBottom (26).reduced (14, 2));
+
+    auto body = r.reduced (8, 2);
+    mixPage.setBounds (body);
+    pitchPage.setBounds (body);
+
+    // Grade de 5 colunas x 3 linhas; o Reverb ocupa duas colunas na última linha.
+    auto mb = mixPage.getLocalBounds();
+    const int cw = mb.getWidth() / 5, rh = mb.getHeight() / 3;
+    struct Cell { int col, row, span; };
+    static const Cell cells[] = { { 0, 0, 1 }, { 1, 0, 1 }, { 2, 0, 1 }, { 3, 0, 1 }, { 4, 0, 1 },   // Entrada, Limpeza, Ruído, EQ, Compressor
+                                  { 0, 1, 1 }, { 1, 1, 1 }, { 2, 1, 1 }, { 3, 1, 1 }, { 4, 1, 1 },   // De-esser, Tom, Textura, Amp, Chorus
+                                  { 0, 2, 1 }, { 1, 2, 1 }, { 2, 2, 2 }, { 4, 2, 1 } };              // Punch/doubler, Delay, Reverb, Saída
+    for (size_t i = 0; i < panels.size() && i < std::size (cells); ++i)
+        panels[i]->setBounds (cells[i].col * cw, cells[i].row * rh, cw * cells[i].span, rh);
+
+    auto pb = pitchPage.getLocalBounds();
+    auto side = pb.removeFromLeft (340);
+    pitchPanel->setBounds (side.removeFromTop (92));
+    autoPanel->setBounds (side.removeFromTop (124));
+    adjPanel->setBounds (side.removeFromTop (124));
+    liveLabel.setBounds (side.removeFromTop (46).reduced (6, 4));
+    manualPanel->setBounds (side);
+    auto m = side.reduced (16, 10);
+    m.removeFromTop (26); // título do painel
+    recordButton.setBounds (m.removeFromTop (34)); m.removeFromTop (8);
+    auto row = m.removeFromTop (28);
+    snapButton.setBounds (row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (4));
+    resetButton.setBounds (row.withTrimmedLeft (4)); m.removeFromTop (8);
+    clearButton.setBounds (m.removeFromTop (24)); m.removeFromTop (14);
+    flattenLabel.setBounds (m.removeFromTop (18));
+    flattenSlider.setBounds (m.removeFromTop (26));
+    auto hints = m.removeFromTop (16).withTrimmedRight (60);
+    flattenHintL.setBounds (hints.removeFromLeft (hints.getWidth() / 2));
+    flattenHintR.setBounds (hints);
+    pitchEditor.setBounds (pb.reduced (4));
+}
+
+void MilionEditor::timerCallback()
+{
+    auto& m = proc.meters;
+    inMeter.setValue (m.inDb.load());
+    outMeter.setValue (m.outDb.load());
+    compMeter.setValue (m.compGr.load());
+    dsMeter.setValue (m.dsGr.load());
+    popMeter.setValue (m.popGr.load());
+    limMeter.setValue (m.limGr.load());
+
+    const int src = (int) proc.apvts.getRawParameterValue (id::source)->load();
+    voiceButton.setToggleState (src == 0, juce::dontSendNotification);
+    guitarButton.setToggleState (src == 1, juce::dontSendNotification);
+    presetButton.setButtonText (proc.currentPresetName + "   v");
+
+    // Assistente
+    undoAnalysisButton.setEnabled (proc.canUndoAnalysis());
+    proc.assistant.poll();
+    if (proc.assistant.isCapturing())
+        analyseButton.setButtonText ("Ouvindo " + juce::String (juce::roundToInt (proc.assistant.progress() * 100)) + "%");
+    else if (proc.assistant.isAnalysing())
+        analyseButton.setButtonText ("Analisando...");
+    else
+        analyseButton.setButtonText ("Analisar");
+    dsp::AnalysisResult res;
+    if (proc.assistant.takeResult (res))
+    {
+        proc.applyAnalysis (res);
+        analysisSummary = res.valid ? "Ajustado pela análise. "_u + res.summary : res.summary;
+    }
+
+    // Afinação ao vivo
+    const float det = proc.pitchDetectedMidi(), tgt = proc.pitchTargetMidi();
+    const auto names = noteNames();
+    auto noteText = [&] (float mm)
+    {
+        const int n = (int) std::lround (mm);
+        const int c = (int) std::lround ((mm - (float) n) * 100.f);
+        return names[(n % 12 + 12) % 12] + juce::String (n / 12 - 1) + (c == 0 ? juce::String() : (c > 0 ? " +" : " ") + juce::String (c) + "c");
+    };
+    liveLabel.setText (det > 0 ? "Cantando: " + noteText (det) + (tgt > 0 ? "   >   " + noteText (tgt) : juce::String()) : "Aguardando voz...",
+                       juce::dontSendNotification);
+    recordButton.setButtonText (pitchEditor.isRecording() ? "Parar e gerar notas" : "Gravar melodia");
+    bool hasNotes = false;
+    {
+        const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
+        hasNotes = ! proc.notes.notes.empty();
+    }
+    for (auto* c : std::initializer_list<juce::Component*> { &snapButton, &resetButton, &clearButton, &flattenSlider, &flattenLabel, &flattenHintL, &flattenHintR })
+        c->setEnabled (hasNotes);
+    recordButton.setToggleState (pitchEditor.isRecording(), juce::dontSendNotification);
+
+    const double latMs = 1000.0 * proc.getLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
+    juce::String st = analysisSummary.isNotEmpty() ? analysisSummary
+                                                  : juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u);
+    st << "     |     Nível auto "_u << juce::String (m.autoGainDb.load(), 1) << " dB"
+       << "   Ruído "_u << juce::roundToInt (m.noiseFloorDb.load()) << " dB"
+       << "   Latência "_u << juce::roundToInt (latMs) << " ms";
+    status.setText (st, juce::dontSendNotification);
+}
+
+// Presets do modo atual (Voz ou Violão).
+static bool isGuitarPreset (const Preset& p) { return p.category == "Violão"_u; }
+
+static int userPresetSource (const juce::File& f)
+{
+    if (auto xml = juce::XmlDocument::parse (f))
+        for (auto* e : xml->getChildIterator())
+            if (e->getStringAttribute ("id") == "source") return e->getIntAttribute ("value", 0);
+    return 0;
+}
+
+void MilionEditor::showPresetMenu()
+{
+    const bool guitar = (int) proc.apvts.getRawParameterValue (id::source)->load() == 1;
+    juce::PopupMenu menu;
+    const auto& list = factoryPresets();
+    auto item = [&] (size_t i)
+    {
+        juce::PopupMenu::Item it (list[i].name);
+        it.itemID = (int) i + 1;
+        it.isTicked = list[i].name == proc.currentPresetName;
+        return it;
+    };
+
+    if (guitar)
+    {
+        // Violão: tudo no primeiro nível, separado por tipo.
+        const std::pair<juce::String, std::function<bool (const juce::String&)>> groups[] = {
+            { "Aço"_u,   [] (const juce::String& n) { return n.startsWith ("Aço"_u); } },
+            { "Nylon",   [] (const juce::String& n) { return n.startsWith ("Nylon"); } },
+            { "Som de guitarra", [] (const juce::String& n) { return n.startsWith ("Guitarra"); } },
+            { "Estilos", [] (const juce::String& n) { return ! n.startsWith ("Aço"_u) && ! n.startsWith ("Nylon") && ! n.startsWith ("Guitarra"); } } };
+        for (auto& [title, match] : groups)
+        {
+            menu.addSectionHeader (title);
+            for (size_t i = 0; i < list.size(); ++i)
+                if (isGuitarPreset (list[i]) && match (list[i].name)) menu.addItem (item (i));
+        }
+    }
+    else
+    {
+        std::map<juce::String, juce::PopupMenu> cats;
+        juce::StringArray order;
+        for (size_t i = 0; i < list.size(); ++i)
+        {
+            if (isGuitarPreset (list[i])) continue;
+            if (! order.contains (list[i].category)) order.add (list[i].category);
+            cats[list[i].category].addItem (item (i));
+        }
+        for (auto& c : order) menu.addSubMenu (c, cats[c]);
+    }
+
+    // Presets do usuário, filtrados pelo modo em que foram salvos.
+    juce::Array<juce::File> user;
+    for (auto& f : userPresets())
+        if ((userPresetSource (f) == 1) == guitar) user.add (f);
+    juce::PopupMenu mine;
+    for (int i = 0; i < user.size(); ++i) mine.addItem (10000 + i, user[i].getFileNameWithoutExtension());
+    if (user.isEmpty()) mine.addItem (-1, "(nenhum ainda)", false);
+    menu.addSeparator();
+    menu.addSubMenu ("Meus presets", mine);
+    menu.addItem (9999, "Salvar preset atual...");
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetButton),
+                        [this, user] (int r)
+                        {
+                            if (r <= 0) return;
+                            if (r == 9999) { savePreset(); return; }
+                            if (r >= 10000)
+                            {
+                                const auto f = user[r - 10000];
+                                if (loadUserPreset (proc.apvts, f)) proc.currentPresetName = f.getFileNameWithoutExtension();
+                                return;
+                            }
+                            proc.setCurrentProgram (r - 1);
+                            proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withProgramChanged (true));
+                        });
+}
+
+void MilionEditor::stepPreset (int delta)
+{
+    // Anda só entre os presets do modo atual.
+    const bool guitar = (int) proc.apvts.getRawParameterValue (id::source)->load() == 1;
+    const auto& list = factoryPresets();
+    std::vector<int> idx;
+    for (size_t i = 0; i < list.size(); ++i)
+        if (isGuitarPreset (list[i]) == guitar) idx.push_back ((int) i);
+    if (idx.empty()) return;
+    int pos = -1;
+    for (size_t k = 0; k < idx.size(); ++k) if (idx[k] == proc.getCurrentProgram()) pos = (int) k;
+    const int n = (int) idx.size();
+    pos = pos < 0 ? (delta > 0 ? 0 : n - 1) : (pos + delta + n) % n;
+    proc.setCurrentProgram (idx[(size_t) pos]);
+    proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withProgramChanged (true));
+}
+
+void MilionEditor::savePreset()
+{
+    auto* w = new juce::AlertWindow ("Salvar preset", "Nome do preset:", juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor ("name", proc.currentPresetName);
+    w->addButton ("Salvar", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<MilionEditor> safe (this);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
+    {
+        if (result != 1 || safe == nullptr) return;
+        const auto name = w->getTextEditorContents ("name").trim();
+        if (name.isEmpty()) return;
+        if (saveUserPreset (safe->proc.apvts, name))
+        {
+            safe->proc.currentPresetName = name;
+            safe->analysisSummary = "Preset salvo em " + userPresetFolder().getFullPathName();
+        }
+    }), true);
+}

@@ -1,0 +1,386 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "../Text.h"
+#include "Help.h"
+
+namespace milion::ui
+{
+namespace colours
+{
+    inline const juce::Colour bg        { 0xff14110f };
+    inline const juce::Colour panel     { 0xff201a16 };
+    inline const juce::Colour panelEdge { 0xff352a22 };
+    inline const juce::Colour text      { 0xfff2e6dc };
+    inline const juce::Colour dim       { 0xff9c8b7e };
+    inline const juce::Colour ember     { 0xffff6a2b };
+    inline const juce::Colour amber     { 0xffffb347 };
+    inline const juce::Colour track     { 0xff3a2f28 };
+    inline const juce::Colour ok        { 0xff7bd88f };
+}
+
+// Maiúsculas que respeitam os acentos do português.
+inline juce::String upperPt (const juce::String& t)
+{
+    auto u = t.toUpperCase();
+    const juce::String lo = "áàâãéêíóôõúüç"_u, up = "ÁÀÂÃÉÊÍÓÔÕÚÜÇ"_u;
+    for (int i = 0; i < lo.length(); ++i)
+        u = u.replace (juce::String::charToString (lo[i]), juce::String::charToString (up[i]));
+    return u;
+}
+
+class MilionLookAndFeel : public juce::LookAndFeel_V4
+{
+public:
+    MilionLookAndFeel()
+    {
+        using namespace colours;
+        setColour (juce::ResizableWindow::backgroundColourId, bg);
+        setColour (juce::Label::textColourId, text);
+        setColour (juce::ComboBox::backgroundColourId, track);
+        setColour (juce::ComboBox::outlineColourId, panelEdge);
+        setColour (juce::ComboBox::textColourId, text);
+        setColour (juce::ComboBox::arrowColourId, amber);
+        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff221b17));
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, ember.withAlpha (0.8f));
+        setColour (juce::PopupMenu::textColourId, text);
+        setColour (juce::PopupMenu::headerTextColourId, amber);
+        setColour (juce::TextButton::buttonColourId, track);
+        setColour (juce::TextButton::buttonOnColourId, ember);
+        setColour (juce::TextButton::textColourOffId, text);
+        setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        setColour (juce::ToggleButton::textColourId, text);
+        setColour (juce::ToggleButton::tickColourId, ember);
+        setColour (juce::Slider::textBoxTextColourId, text);
+        setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        setColour (juce::Slider::trackColourId, ember);
+        setColour (juce::Slider::backgroundColourId, track);
+        setColour (juce::Slider::thumbColourId, amber);
+        setColour (juce::TextEditor::backgroundColourId, track);
+        setColour (juce::TextEditor::textColourId, text);
+        setColour (juce::AlertWindow::backgroundColourId, panel);
+        setColour (juce::AlertWindow::textColourId, text);
+    }
+
+    void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override
+    {
+        const auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (4);
+        const float r = std::min (b.getWidth(), b.getHeight()) * 0.5f;
+        const auto c = b.getCentre();
+        const float ang = a0 + pos * (a1 - a0);
+        const bool enabled = s.isEnabled();
+
+        juce::Path track;
+        track.addCentredArc (c.x, c.y, r - 3, r - 3, 0, a0, a1, true);
+        g.setColour (colours::track);
+        g.strokePath (track, juce::PathStrokeType (4.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // Arco de valor (bipolar quando o parâmetro tem zero no meio).
+        const double mn = s.getMinimum(), mx = s.getMaximum();
+        float from = a0;
+        if (mn < 0 && mx > 0) from = a0 + (float) s.valueToProportionOfLength (0.0) * (a1 - a0);
+        juce::Path val;
+        val.addCentredArc (c.x, c.y, r - 3, r - 3, 0, std::min (from, ang), std::max (from, ang), true);
+        juce::ColourGradient grad (colours::ember, c.x - r, c.y + r, colours::amber, c.x + r, c.y - r, false);
+        g.setGradientFill (grad);
+        if (! enabled) g.setColour (colours::dim);
+        g.strokePath (val, juce::PathStrokeType (4.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        g.setColour (juce::Colour (0xff2b231e));
+        g.fillEllipse (c.x - r + 8, c.y - r + 8, (r - 8) * 2, (r - 8) * 2);
+        juce::Path ptr;
+        ptr.addRoundedRectangle (-1.5f, -(r - 9), 3.f, (r - 9) * 0.55f, 1.5f);
+        g.setColour (enabled ? colours::text : colours::dim);
+        g.fillPath (ptr, juce::AffineTransform::rotation (ang).translated (c.x, c.y));
+    }
+
+    void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool) override
+    {
+        auto r = b.getLocalBounds().toFloat();
+        const bool onState = b.getToggleState();
+        auto box = r.removeFromLeft (r.getHeight()).reduced (3);
+        g.setColour (onState ? colours::ember : colours::track);
+        g.fillRoundedRectangle (box, 4);
+        if (highlighted) { g.setColour (colours::amber.withAlpha (0.5f)); g.drawRoundedRectangle (box, 4, 1); }
+        if (onState)
+        {
+            juce::Path tick;
+            tick.startNewSubPath (box.getX() + box.getWidth() * 0.22f, box.getCentreY());
+            tick.lineTo (box.getX() + box.getWidth() * 0.42f, box.getBottom() - box.getHeight() * 0.25f);
+            tick.lineTo (box.getRight() - box.getWidth() * 0.2f, box.getY() + box.getHeight() * 0.25f);
+            g.setColour (juce::Colours::white);
+            g.strokePath (tick, juce::PathStrokeType (1.8f));
+        }
+        g.setColour (b.isEnabled() ? colours::text : colours::dim);
+        g.setFont (juce::FontOptions (12.5f));
+        g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (4), juce::Justification::centredLeft, 1);
+    }
+
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::FontOptions (12.5f); }
+    juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (std::min (14.f, h * 0.55f)); }
+    juce::Font getPopupMenuFont() override { return juce::FontOptions (14.f); }
+};
+
+// Botão de liga/desliga circular para o cabeçalho de cada módulo.
+class PowerButton : public juce::ToggleButton
+{
+public:
+    void paintButton (juce::Graphics& g, bool highlighted, bool) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (2);
+        const bool on = getToggleState();
+        g.setColour (on ? colours::ember : colours::track);
+        g.fillEllipse (r);
+        if (highlighted) { g.setColour (colours::amber); g.drawEllipse (r, 1); }
+        auto c = r.getCentre(); const float rad = r.getWidth() * 0.28f;
+        juce::Path p;
+        p.addCentredArc (c.x, c.y, rad, rad, 0, 0.7f, juce::MathConstants<float>::twoPi - 0.7f, true);
+        g.setColour (on ? juce::Colours::white : colours::dim);
+        g.strokePath (p, juce::PathStrokeType (1.6f));
+        g.drawLine (c.x, c.y - rad - 1, c.x, c.y - 1, 1.6f);
+    }
+};
+
+// Conteúdo do balão de ajuda.
+class HelpView : public juce::Component
+{
+public:
+    explicit HelpView (const juce::String& t)
+    {
+        juce::AttributedString a;
+        a.append (t, juce::FontOptions (14.f), colours::text);
+        a.setLineSpacing (3.f);
+        layout.createLayout (a, (float) width - 28.f);
+        setSize (width, (int) std::ceil (layout.getHeight()) + 28);
+    }
+    void paint (juce::Graphics& g) override { layout.draw (g, getLocalBounds().reduced (14).toFloat()); }
+private:
+    static constexpr int width = 420;
+    juce::TextLayout layout;
+};
+
+// Botão "i" que abre a explicação do bloco.
+class InfoButton : public juce::Button
+{
+public:
+    explicit InfoButton (juce::String t) : juce::Button ("info"), text (std::move (t))
+    {
+        setTooltip ("O que é isto?"_u);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (1.5f);
+        g.setColour ((over || down) ? colours::amber : colours::dim);
+        g.drawEllipse (r, 1.3f);
+        g.setFont (juce::FontOptions (r.getHeight() * 0.72f, juce::Font::bold));
+        g.drawText ("i", r, juce::Justification::centred);
+    }
+    void clicked() override
+    {
+        auto* top = getTopLevelComponent();
+        auto& box = juce::CallOutBox::launchAsynchronously (std::make_unique<HelpView> (text),
+                                                            top->getLocalArea (this, getLocalBounds()), top);
+        box.setArrowSize (10.f);
+    }
+private:
+    juce::String text;
+};
+
+// Botão giratório com nome em cima e valor embaixo, ligado a um parâmetro.
+class Knob : public juce::Component
+{
+public:
+    Knob (juce::AudioProcessorValueTreeState& s, const juce::String& pid, const juce::String& label)
+    {
+        slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
+        slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+        slider.setColour (juce::Slider::textBoxTextColourId, colours::amber);
+        addAndMakeVisible (slider);
+        name.setText (label, juce::dontSendNotification);
+        name.setJustificationType (juce::Justification::centred);
+        name.setFont (juce::FontOptions (11.5f));
+        name.setColour (juce::Label::textColourId, colours::dim);
+        name.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (name);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, pid, slider);
+        const auto tip = help::param (pid);
+        if (tip.isNotEmpty()) slider.setTooltip (tip);
+        else if (auto* prm = s.getParameter (pid)) slider.setTooltip (prm->getName (64));
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        name.setBounds (r.removeFromTop (14));
+        slider.setBounds (r);
+    }
+    juce::Slider slider;
+
+private:
+    juce::Label name;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+};
+
+class ParamToggle : public juce::ToggleButton
+{
+public:
+    ParamToggle (juce::AudioProcessorValueTreeState& s, const juce::String& pid, const juce::String& label)
+    {
+        setButtonText (label);
+        setTooltip (help::param (pid));
+        att = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, pid, *this);
+    }
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
+};
+
+class ParamCombo : public juce::ComboBox
+{
+public:
+    ParamCombo (juce::AudioProcessorValueTreeState& s, const juce::String& pid)
+    {
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (s.getParameter (pid)))
+            addItemList (c->choices, 1);
+        setTooltip (help::param (pid));
+        att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, pid, *this);
+    }
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
+};
+
+// Medidor horizontal simples (nível ou redução de ganho).
+class Meter : public juce::Component
+{
+public:
+    Meter (juce::String l, bool reduction, float range = 24.f) : label (std::move (l)), isGr (reduction), rangeDb (range) {}
+    void setValue (float db)
+    {
+        // Pico com queda suave.
+        value = isGr ? std::max (db, value * 0.85f) : std::max (db, value - 1.5f);
+        repaint();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (colours::dim);
+        g.setFont (juce::FontOptions (10.5f));
+        auto lab = r.removeFromLeft (label.isEmpty() ? 0.f : 26.f);
+        g.drawText (label, lab, juce::Justification::centredLeft);
+        g.setColour (colours::track);
+        g.fillRoundedRectangle (r, 3);
+        float frac;
+        if (isGr) frac = juce::jlimit (0.f, 1.f, value / rangeDb);
+        else frac = juce::jlimit (0.f, 1.f, (value + 60.f) / 60.f);
+        auto fill = isGr ? r.withLeft (r.getRight() - r.getWidth() * frac) : r.withWidth (r.getWidth() * frac);
+        g.setColour (isGr ? colours::amber : (value > -3 ? juce::Colours::red : value > -12 ? colours::amber : colours::ok));
+        g.fillRoundedRectangle (fill, 3);
+    }
+private:
+    juce::String label;
+    bool isGr;
+    float rangeDb, value = -100;
+};
+
+// Painel de módulo: título, botão de liga/desliga, escolhas e botões giratórios em grade.
+class ModulePanel : public juce::Component
+{
+public:
+    ModulePanel (juce::AudioProcessorValueTreeState& s, juce::String t, const juce::String& powerParam = {})
+        : state (s), title (std::move (t))
+    {
+        const auto helpText = help::module (title);
+        if (helpText.isNotEmpty())
+        {
+            info = std::make_unique<InfoButton> (helpText);
+            addAndMakeVisible (*info);
+        }
+        if (powerParam.isNotEmpty())
+        {
+            power = std::make_unique<PowerButton>();
+            power->setTooltip ("Liga ou desliga este bloco."_u);
+            powerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, powerParam, *power);
+            addAndMakeVisible (*power);
+        }
+    }
+
+    ModulePanel& knob (const juce::String& pid, const juce::String& label)
+    {
+        knobs.push_back (std::make_unique<Knob> (state, pid, label));
+        addAndMakeVisible (*knobs.back());
+        return *this;
+    }
+    ModulePanel& toggle (const juce::String& pid, const juce::String& label, bool fullRow = false)
+    {
+        smalls.push_back (std::make_unique<ParamToggle> (state, pid, label));
+        smallFull.push_back (fullRow);
+        addAndMakeVisible (*smalls.back());
+        return *this;
+    }
+    ModulePanel& combo (const juce::String& pid, bool fullRow = false)
+    {
+        smalls.push_back (std::make_unique<ParamCombo> (state, pid));
+        smallFull.push_back (fullRow);
+        addAndMakeVisible (*smalls.back());
+        return *this;
+    }
+    ModulePanel& meter (Meter* m) { headerMeter = m; addAndMakeVisible (*m); return *this; }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (3);
+        g.setColour (colours::panel);
+        g.fillRoundedRectangle (r, 8);
+        g.setColour (colours::panelEdge);
+        g.drawRoundedRectangle (r, 8, 1);
+        g.setColour (colours::text);
+        g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+        g.drawText (upperPt (title), r.reduced (12, 6).removeFromTop (16).withTrimmedLeft (power ? 22.f : 0.f),
+                    juce::Justification::centredLeft);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10, 8);
+        auto head = r.removeFromTop (18);
+        if (power) power->setBounds (head.removeFromLeft (18));
+        if (info) { info->setBounds (head.removeFromRight (18)); head.removeFromRight (8); }
+        if (headerMeter) headerMeter->setBounds (head.removeFromRight (head.getWidth() / 2).reduced (0, 3));
+        r.removeFromTop (4);
+
+        // Escolhas e alternadores: duas colunas, ou linha inteira quando pedido.
+        const int rowH = 22;
+        for (size_t i = 0; i < smalls.size();)
+        {
+            auto row = r.removeFromTop (rowH);
+            r.removeFromTop (2);
+            if (smallFull[i]) { smalls[i]->setBounds (row.reduced (2, 1)); ++i; continue; }
+            const int half = row.getWidth() / 2;
+            smalls[i]->setBounds (row.removeFromLeft (half).reduced (2, 1));
+            if (i + 1 < smalls.size() && ! smallFull[i + 1]) { smalls[i + 1]->setBounds (row.reduced (2, 1)); i += 2; }
+            else ++i;
+        }
+        if (! smalls.empty()) r.removeFromTop (4);
+
+        // Botões giratórios: até 4 por linha.
+        const int n = (int) knobs.size();
+        if (n == 0) return;
+        const int perRow = std::min (4, n);
+        const int rows = (n + perRow - 1) / perRow;
+        const int kh = std::min (84, r.getHeight() / rows), kw = r.getWidth() / perRow;
+        for (int i = 0; i < n; ++i)
+            knobs[(size_t) i]->setBounds (r.getX() + (i % perRow) * kw, r.getY() + (i / perRow) * kh, kw, kh);
+    }
+
+private:
+    juce::AudioProcessorValueTreeState& state;
+    juce::String title;
+    std::unique_ptr<PowerButton> power;
+    std::unique_ptr<InfoButton> info;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt;
+    std::vector<std::unique_ptr<Knob>> knobs;
+    std::vector<std::unique_ptr<juce::Component>> smalls;
+    std::vector<bool> smallFull;
+    Meter* headerMeter = nullptr;
+};
+} // namespace milion::ui

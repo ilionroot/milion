@@ -1,0 +1,261 @@
+#pragma once
+#include "../Text.h"
+#include <map>
+
+// Explicações para quem está aprendendo: um texto por bloco (botão ⓘ) e uma frase por controle (dica do mouse).
+namespace milion::help
+{
+inline juce::String module (const juce::String& title)
+{
+    static const std::map<juce::String, juce::String> m {
+        { "Entrada e microfone"_u,
+          "Prepara o som antes de tudo.\n\n"
+          "• Ganho: volume que entra no plugin.\n"
+          "• Nível auto: ajusta sozinho o volume médio para o Alvo. Assim os presets soam iguais com gravação alta ou baixa.\n"
+          "• Microfone: escolha o seu (BM-800, lapela, celular) para corrigir os defeitos típicos dele. Corr. mic = quanto dessa correção usar.\n"
+          "• Cordas / Captação / Corr. violão: só no modo Violão. Compensam aço ou nylon e violão microfonado ou plugado (no cabo)."_u },
+        { "Limpeza"_u,
+          "Tira sons que não são a voz.\n\n"
+          "• Corte de graves: remove ronco, vento e batidas no pedestal, que ficam abaixo da voz e só embolam. 24 dB/oit corta mais firme que 12.\n"
+          "• Anti-pop: o 'p' e o 'b' sopram o microfone e geram um estouro grave. Ele percebe e abaixa só esse estouro.\n"
+          "• Anti-zumbido: tira o 'hummm' da rede elétrica (60 Hz no Brasil)."_u },
+        { "Ruído e chiado"_u,
+          "• Redução de ruído: aprende o chiado de fundo (ventilador, ar-condicionado, chiado do microfone) nos momentos em que você não canta, e tira só isso.\n"
+          "   Redução = quanto tirar (exagerar deixa a voz 'metálica'). Sensib. = quão agressivo. Chiado = foca nos agudos, no 'ssshhh' de fundo.\n\n"
+          "• Gate: abaixa o som quando você não está cantando, para o ruído não aparecer nas pausas.\n"
+          "   Gate adaptativo = descobre sozinho o nível do ruído. Limiar = abaixo de que volume fecha. Atenua = quanto abaixa."_u },
+        { "EQ corretivo"_u,
+          "EQ (equalizador) sobe ou desce faixas de frequência, do grave ao agudo. Aqui ele TIRA problemas:\n\n"
+          "• Abafado (~200–400 Hz): som de 'caixa', embolado. Sua voz tem bastante energia aqui.\n"
+          "• Nasal (~800–1500 Hz): som de 'nariz', fanhoso.\n\n"
+          "Hz = onde mexe. dB = quanto (negativo corta). Q = largura: Q alto é um corte estreito e cirúrgico, Q baixo é largo e suave."_u },
+        { "Compressor"_u,
+          "Diminui a diferença entre as partes fortes e fracas. A voz fica mais constante, presente e 'na cara'.\n\n"
+          "• Limiar: a partir de que volume ele começa a agir.\n"
+          "• Razão: quão forte. 4:1 = a cada 4 dB acima do limiar, só 1 dB passa.\n"
+          "• Ataque: quão rápido segura. Rápido demais tira a vida das sílabas.\n"
+          "• Relax.: quão rápido solta.\n"
+          "• Joelho: transição mais suave no começo da compressão.\n"
+          "• Ganho / Compens. auto: devolve o volume que a compressão tirou.\n"
+          "• Estilos:\n"
+          "   Limpo: transparente, não muda a cor.\n"
+          "   Óptico: suave e musical, ótimo para voz.\n"
+          "   Vintage: válvula, mais cor e calor.\n"
+          "   FET (rápido): agressivo e com pegada, deixa a voz 'na cara' (estilo 1176).\n"
+          "   Bus / Glue: compressão leve que 'cola' e encorpa sem aparecer.\n"
+          "   Limitador: segura tudo num teto, não deixa passar nenhum pico.\n"
+          "• GR (no topo): quanto ele está abaixando agora."_u },
+        { "De-esser"_u,
+          "Sibilância é o chiado exagerado do 'S', 'X', 'Z' e 'CH', aquele som que 'fura' o ouvido. Aumenta quando a voz é comprimida ou ganha brilho.\n\n"
+          "O de-esser abaixa só esses momentos, sem deixar a voz abafada.\n"
+          "• Frequência: onde está o seu 'S' (normalmente 5–8 kHz).\n"
+          "• Limiar: sensibilidade.\n"
+          "• Redução: quanto no máximo ele abaixa.\n"
+          "• Ouvir 's': toca só o que ele está pegando, para você achar a frequência certa."_u },
+        { "Tom"_u,
+          "EQ de 'cor', para deixar a voz bonita:\n\n"
+          "• Calor (~150–250 Hz): corpo, grave gostoso.\n"
+          "• Presença (~2–5 kHz): deixa a voz à frente e fácil de entender. Ótimo para realçar a voz rouca.\n"
+          "• Ar (~10 kHz ou mais): brilho e sopro nos agudos.\n\n"
+          "Os botões de Hz escolhem a região. Pres. Q é a largura da presença."_u },
+        { "Textura / rouquidão"_u,
+          "Satura (esquenta, distorce de leve) só a faixa onde mora a rouquidão. Isso realça o 'rasgado' da sua voz sem distorcer o resto.\n\n"
+          "• Rouquidão: intensidade.\n"
+          "• Mistura: quanto do efeito entra.\n"
+          "• Faixa Hz / Largura: onde ele age.\n"
+          "• Caráter: mais redondo ou mais áspero.\n"
+          "• Dinâmica: mais rouquidão quando você canta forte, como numa voz real."_u },
+        { "Amp / guitarra"_u,
+          "Simula um amplificador de guitarra e a caixa do alto-falante, para o violão ganhar som de guitarra elétrica.\n\n"
+          "• Tipo: Limpo (sem distorção), Crunch (leve rasgado, blues), Overdrive (rock clássico), Distorção (rock pesado), Fuzz (anos 70, bem sujo).\n"
+          "• Drive: quanto o amp satura.\n"
+          "• Tom: mais escuro ou mais brilhante.\n"
+          "• Médios: realça ou tira o 'miolo' do som (médios altos = guitarra mais à frente).\n"
+          "• Volume: o nível já é ajustado sozinho; aqui você acerta por cima.\n"
+          "• Mistura: 100% = só o amp; menos = mistura com o violão limpo.\n"
+          "• Gabinete: a caixa do alto-falante. Combo 1x12 (mais aberto), Stack 4x12 (grande, pesado). É o que transforma distorção em som de guitarra.\n\n"
+          "Dica: em distorção, ligue o Gate (bloco Ruído) para cortar o chiado nas pausas."_u },
+        { "Modulação"_u,
+          "Efeitos que fazem o som 'ondular':\n"
+          "• Chorus: cópias que oscilam de afinação, brilho largo e ondulante (guitarra limpa, anos 80, indie).\n"
+          "• Flanger: som de 'avião passando', jato metálico que sobe e desce.\n"
+          "• Phaser: 'redemoinho' suave, clássico em guitarra funk e psicodélica.\n"
+          "• Vibrato: a afinação inteira balança, como alavanca de guitarra ou fita velha.\n\n"
+          "• Velocidade: quão rápido ondula.\n"
+          "• Profund.: quão forte é a ondulação.\n"
+          "• Mistura: quanto do efeito entra.\n"
+          "• Abertura: quanto o efeito se espalha para esquerda e direita."_u },
+        { "Punch e doubler"_u,
+          "• Punch (compressão paralela): uma cópia da voz é comprimida com força e misturada por baixo da original. A voz fica mais firme e cheia sem perder a naturalidade.\n"
+          "   Pressão = quanto a cópia é 'esmagada'. Punch = quanto dela entra.\n\n"
+          "• Doubler (dobra): imita você ter gravado a mesma voz duas vezes. Cria cópias levemente atrasadas e desafinadas, abertas para os lados, e a voz fica mais larga. Bom em refrões.\n"
+          "   Dobra = volume das cópias. Abertura = quanto vão para os lados. Desafinar = diferença de afinação. Atraso = distância entre elas."_u },
+        { "Delay"_u,
+          "Eco: repetições da sua voz.\n\n"
+          "• Tipo: Digital (limpo e fiel), Fita (oscila e satura, as repetições vão 'envelhecendo'), Analógico (repetições escuras e quentes), Reverso (cada repetição toca de trás para frente; lindo em finais de frase).\n"
+          "• Sincronizar: casa as repetições com o andamento da música (1/4 = uma por tempo, 1/8 = duas por tempo).\n"
+          "• Repetições: quantas vezes ecoa.\n"
+          "• Mistura: volume do eco.\n"
+          "• Ducking: abaixa o eco enquanto você canta e solta nas pausas, para não embolar.\n"
+          "• Ping-pong: alterna as repetições entre esquerda e direita.\n"
+          "• Corta grave / agudo: deixa o eco mais fino e discreto."_u },
+        { "Reverb"_u,
+          "Simula o som de um ambiente: sala, salão, placa metálica.\n\n"
+          "• Tipo: Plate (brilhante, clássico em voz), Sala, Hall (grande), Câmara (vintage), Ambiente (bem curto), "
+          "Catedral (enorme), Mola (o 'boing' dos amps antigos), Shimmer (cauda brilhante com oitava acima, etérea) "
+          "e Gated (anos 80: o reverb é cortado de repente quando o som para).\n"
+          "• Mistura: quanto ambiente.\n"
+          "• Decaimento: quanto tempo o som demora para sumir.\n"
+          "• Pré-atraso: um intervalo antes do reverb entrar, que mantém a voz clara.\n"
+          "• Tamanho: tamanho do espaço.\n"
+          "• Corta agudo / grave: reverb mais escuro e limpo.\n"
+          "• Modulação: movimento suave na cauda.\n"
+          "• Ducking: abaixa o reverb enquanto você canta."_u },
+        { "Saída"_u,
+          "• Saída: volume final do plugin.\n"
+          "• Mix geral: mistura a voz original (0%) com a processada (100%).\n"
+          "• Estéreo: abre (mais de 100%) ou fecha (menos de 100%) a imagem entre esquerda e direita.\n"
+          "• Limitador / Teto: impedem que o som passe do máximo e distorça (clipe)."_u },
+        { "Afinação"_u,
+          "Corrige notas fora do tom.\n\n"
+          "• Automático: puxa cada nota para a nota mais próxima da escala escolhida, em tempo real.\n"
+          "• Manual: você grava a melodia e decide nota por nota no quadro à direita.\n"
+          "• Tom e Escala: o tom da música, por exemplo Mi + Menor natural = Mi menor. Se não souber, o botão Analisar tenta descobrir."_u },
+        { "Correção automática"_u,
+          "• Velocidade: quão rápido ele puxa para a nota certa. 0 ms dá o efeito 'robótico' do trap; 30–60 ms soa natural.\n"
+          "• Humanizar: deixa as notas longas mais livres, para não soarem 'retas' demais.\n"
+          "• Tolerância: notas que já estão quase certas (dentro desses cents) não são mexidas. 100 cents = 1 semitom.\n"
+          "• Vibrato: preserva a sua oscilação natural nas notas longas."_u },
+        { "Ajustes"_u,
+          "• Intensidade: quanto da correção aplicar (100% = toda).\n"
+          "• Transpor: sobe ou desce a voz em semitons (12 = uma oitava).\n"
+          "• Formante: muda o 'tamanho' do timbre, voz mais fina ou mais grossa, sem mudar a nota."_u },
+        { "Edição manual"_u,
+          "Para corrigir nota por nota, como no Melodyne:\n\n"
+          "1. Clique em Gravar melodia e dê play na DAW no trecho cantado.\n"
+          "2. Clique de novo para parar: as notas aparecem no quadro.\n"
+          "3. Arraste uma nota para cima ou para baixo para mudar a altura (Option = ajuste fino).\n\n"
+          "• Encaixar na escala: coloca todas as notas na nota da escala mais próxima.\n"
+          "• Voltar ao original: desfaz as mudanças.\n"
+          "• Correção das notas: 0% só move a nota inteira e mantém deslizes e vibrato; 100% deixa a nota reta, cravada no alvo."_u },
+    };
+    auto it = m.find (title);
+    return it != m.end() ? it->second : juce::String();
+}
+
+inline juce::String param (const juce::String& pid)
+{
+    static const std::map<juce::String, juce::String> m {
+        { "inGain", "Volume que entra no plugin."_u },
+        { "autoLevel", "Ajusta sozinho o volume médio da voz para o Alvo."_u },
+        { "autoLevelTarget", "Volume médio desejado para o nível automático."_u },
+        { "micProfile", "Seu microfone: corrige os defeitos típicos dele."_u },
+        { "micAmount", "Quanto da correção do microfone usar."_u },
+        { "gtrString", "Violão de cordas de aço ou de nylon (modo Violão)."_u },
+        { "gtrPickup", "Violão gravado com microfone ou plugado no cabo (modo Violão)."_u },
+        { "gtrAmount", "Quanto da correção do violão usar."_u },
+        { "hpfFreq", "Abaixo desta frequência tudo é cortado (ronco, vento, batidas)."_u },
+        { "hpfSlope", "Quão firme é o corte de graves."_u },
+        { "popOn", "Abaixa o estouro grave do 'p' e do 'b'."_u },
+        { "popAmount", "Sensibilidade do anti-pop."_u },
+        { "popFreq", "Até que frequência o anti-pop atua."_u },
+        { "humOn", "Remove o zumbido da rede elétrica."_u },
+        { "humFreq", "Frequência da rede: 60 Hz no Brasil."_u },
+        { "dnReduction", "Quanto de ruído tirar. Exagerar deixa a voz metálica."_u },
+        { "dnSensitivity", "Quão agressiva é a redução de ruído."_u },
+        { "dnHiss", "Foca a limpeza no chiado agudo."_u },
+        { "gateOn", "Abaixa o som nas pausas, quando você não canta."_u },
+        { "gateAuto", "O gate descobre sozinho o nível do ruído."_u },
+        { "gateThresh", "Abaixo deste volume o gate fecha."_u },
+        { "gateRange", "Quanto o gate abaixa quando fecha."_u },
+        { "mudFreq", "Onde está o som abafado/embolado."_u },
+        { "mudGain", "Quanto cortar do abafado (negativo = corta)."_u },
+        { "mudQ", "Largura do corte do abafado (alto = estreito)."_u },
+        { "nasalFreq", "Onde está o som nasal/fanhoso."_u },
+        { "nasalGain", "Quanto cortar do nasal (negativo = corta)."_u },
+        { "nasalQ", "Largura do corte do nasal."_u },
+        { "compStyle", "Limpo = transparente, Óptico = suave, Vintage = com cor."_u },
+        { "compThresh", "Volume a partir do qual o compressor age."_u },
+        { "compRatio", "Força da compressão (4:1 = forte o bastante para voz)."_u },
+        { "compAttack", "Quão rápido ele segura os picos."_u },
+        { "compRelease", "Quão rápido ele solta depois."_u },
+        { "compAutoRelease", "Solta mais devagar em notas longas e rápido em sílabas curtas."_u },
+        { "compKnee", "Transição suave no começo da compressão."_u },
+        { "compMakeup", "Volume extra depois de comprimir."_u },
+        { "compAutoMakeup", "Devolve sozinho o volume que a compressão tirou."_u },
+        { "dsFreq", "Onde está o seu 'S' (normalmente 5–8 kHz)."_u },
+        { "dsThresh", "Sensibilidade do de-esser."_u },
+        { "dsRange", "Quanto no máximo ele abaixa o 'S'."_u },
+        { "dsListen", "Toca só o 'S' que ele está pegando."_u },
+        { "warmthGain", "Corpo / grave gostoso da voz."_u },
+        { "warmthFreq", "Região do calor."_u },
+        { "presGain", "Deixa a voz à frente e inteligível."_u },
+        { "presFreq", "Região da presença (2–5 kHz)."_u },
+        { "presQ", "Largura da presença."_u },
+        { "airGain", "Brilho e sopro nos agudos."_u },
+        { "airFreq", "A partir de onde entra o ar."_u },
+        { "gritDrive", "Intensidade da rouquidão realçada."_u },
+        { "gritBlend", "Quanto do efeito de rouquidão entra."_u },
+        { "gritFreq", "Faixa onde a rouquidão é realçada."_u },
+        { "gritWidth", "Largura dessa faixa."_u },
+        { "gritCharacter", "Mais redondo ou mais áspero."_u },
+        { "gritDynamic", "Mais rouquidão quando você canta forte."_u },
+        { "ampType", "Tipo de amplificador: do limpo ao fuzz."_u },
+        { "ampDrive", "Quanto o amp satura."_u },
+        { "ampTone", "Som mais escuro ou mais brilhante."_u },
+        { "ampMid", "Realça ou tira os médios do amp."_u },
+        { "ampLevel", "Volume do amp (o nível já é automático)."_u },
+        { "ampMix", "Mistura do amp com o som limpo."_u },
+        { "ampCab", "Caixa do alto-falante simulada."_u },
+        { "chMode", "Chorus, Flanger, Phaser ou Vibrato."_u },
+        { "dlyMode", "Digital, Fita, Analógico ou Reverso."_u },
+        { "chRate", "Velocidade da ondulação."_u },
+        { "chDepth", "Intensidade da ondulação."_u },
+        { "chMix", "Quanto do chorus entra."_u },
+        { "chWidth", "Quanto o chorus se abre no estéreo."_u },
+        { "punchOn", "Liga a compressão paralela (voz mais firme)."_u },
+        { "punchAmount", "Quanto da cópia comprimida entra."_u },
+        { "punchDrive", "Quanto a cópia é comprimida."_u },
+        { "dblOn", "Liga a dobra (voz mais larga, como gravada 2 vezes)."_u },
+        { "dblAmount", "Volume das cópias da dobra."_u },
+        { "dblWidth", "Quanto as cópias vão para os lados."_u },
+        { "dblDetune", "Diferença de afinação das cópias."_u },
+        { "dblDelay", "Atraso das cópias."_u },
+        { "dlySync", "Casa o eco com o andamento da música."_u },
+        { "dlyDiv", "Ritmo do eco (1/4 = um por tempo)."_u },
+        { "dlyTime", "Tempo do eco quando não está sincronizado."_u },
+        { "dlyFeedback", "Quantas vezes o eco se repete."_u },
+        { "dlyMix", "Volume do eco."_u },
+        { "dlyDuck", "Abaixa o eco enquanto você canta."_u },
+        { "dlyPingPong", "Eco alternando entre esquerda e direita."_u },
+        { "dlyHP", "Tira grave do eco."_u },
+        { "dlyLP", "Tira agudo do eco (mais discreto)."_u },
+        { "rvbType", "Tipo de ambiente."_u },
+        { "rvbMix", "Quanto ambiente."_u },
+        { "rvbDecay", "Quanto tempo o reverb demora para sumir."_u },
+        { "rvbPredelay", "Intervalo antes do reverb entrar (voz mais clara)."_u },
+        { "rvbSize", "Tamanho do espaço."_u },
+        { "rvbDamp", "Tira agudo do reverb (mais escuro)."_u },
+        { "rvbLowCut", "Tira grave do reverb (mais limpo)."_u },
+        { "rvbMod", "Movimento suave na cauda do reverb."_u },
+        { "rvbDuck", "Abaixa o reverb enquanto você canta."_u },
+        { "outGain", "Volume final."_u },
+        { "mix", "0% = voz original, 100% = processada."_u },
+        { "width", "Abre ou fecha o estéreo (100% = normal)."_u },
+        { "limOn", "Impede que o som passe do máximo e distorça."_u },
+        { "limCeiling", "Volume máximo permitido na saída."_u },
+        { "pitchMode", "Automático = em tempo real. Manual = nota por nota."_u },
+        { "pitchKey", "Tom da música (a nota principal)."_u },
+        { "pitchScale", "Escala da música (maior, menor...)."_u },
+        { "pitchSpeed", "Rapidez da correção. 0 = robótico, 30–60 ms = natural."_u },
+        { "pitchHumanize", "Deixa as notas longas mais livres."_u },
+        { "pitchTolerance", "Notas quase certas (dentro destes cents) não são mexidas."_u },
+        { "pitchVibrato", "Preserva o seu vibrato natural."_u },
+        { "pitchAmount", "Quanto da correção aplicar."_u },
+        { "pitchTranspose", "Sobe ou desce a voz em semitons."_u },
+        { "pitchFormant", "Timbre mais fino ou mais grosso, sem mudar a nota."_u },
+    };
+    auto it = m.find (pid);
+    return it != m.end() ? it->second : juce::String();
+}
+} // namespace milion::help

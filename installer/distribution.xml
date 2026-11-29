@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Milion @VERSION@</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <license file="LICENSE.txt"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="au"/>
+        <line choice="vst3"/>
+        <line choice="app"/>
+    </choices-outline>
+    <choice id="au" title="Audio Unit (GarageBand, Logic)" description="Instala o Milion.component em /Library/Audio/Plug-Ins/Components.">
+        <pkg-ref id="audio.milion.au"/>
+    </choice>
+    <choice id="vst3" title="VST3 (REAPER, Ableton, Studio One...)" description="Instala o Milion.vst3 em /Library/Audio/Plug-Ins/VST3.">
+        <pkg-ref id="audio.milion.vst3"/>
+    </choice>
+    <choice id="app" title="App independente" description="Instala o Milion.app em /Applications, para usar sem DAW.">
+        <pkg-ref id="audio.milion.app"/>
+    </choice>
+    <pkg-ref id="audio.milion.au" version="@VERSION@">milion-au.pkg</pkg-ref>
+    <pkg-ref id="audio.milion.vst3" version="@VERSION@">milion-vst3.pkg</pkg-ref>
+    <pkg-ref id="audio.milion.app" version="@VERSION@">milion-app.pkg</pkg-ref>
+</installer-gui-script>

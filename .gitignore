@@ -1,0 +1,8 @@
+build/
+deps/
+dist/
+Testes/
+*.pkg
+.DS_Store
+.vscode/
+.idea/

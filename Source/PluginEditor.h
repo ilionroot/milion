@@ -1,0 +1,51 @@
+#pragma once
+#include "PluginProcessor.h"
+#include "ui/Widgets.h"
+#include "ui/PitchEditor.h"
+
+class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit MilionEditor (MilionProcessor&);
+    ~MilionEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    void showPresetMenu();
+    void stepPreset (int delta);
+    void savePreset();
+    void setSource (int s);
+    void showPage (int page);
+
+    MilionProcessor& proc;
+    milion::ui::MilionLookAndFeel lnf;
+    juce::TooltipWindow tooltips { this, 600 };
+
+    // Cabeçalho
+    juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
+    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
+    juce::TextButton mixTab { "Mix" }, pitchTab { "Afinação"_u };
+    milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
+    juce::Label status;
+
+    // Página Mix
+    juce::Component mixPage;
+    std::vector<std::unique_ptr<milion::ui::ModulePanel>> panels;
+    milion::ui::Meter compMeter { "GR", true, 18.f }, dsMeter { "GR", true, 12.f }, popMeter { "POP", true, 18.f },
+                     limMeter { "GR", true, 12.f };
+
+    // Página Afinação
+    juce::Component pitchPage;
+    std::unique_ptr<milion::ui::ModulePanel> pitchPanel, autoPanel, adjPanel, manualPanel;
+    milion::ui::PitchEditor pitchEditor;
+    juce::TextButton recordButton { "Gravar melodia" }, snapButton { "Encaixar na escala" },
+                     resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" };
+    juce::Slider flattenSlider;
+    juce::Label flattenLabel, liveLabel, flattenHintL, flattenHintR;
+
+    juce::String analysisSummary;
+    int page = 0;
+};

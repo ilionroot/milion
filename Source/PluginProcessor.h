@@ -1,0 +1,117 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "Parameters.h"
+#include "dsp/Dynamics.h"
+#include "dsp/Denoiser.h"
+#include "dsp/Pitch.h"
+#include "dsp/Effects.h"
+#include "dsp/Assistant.h"
+#include "dsp/Amp.h"
+#include "dsp/Preview.h"
+
+class MilionProcessor : public juce::AudioProcessor
+{
+public:
+    MilionProcessor();
+    ~MilionProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "Milion"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 6.0; }
+
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return currentProgram; }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    juce::AudioProcessorValueTreeState apvts;
+    milion::dsp::NoteStore notes;
+    milion::dsp::PitchCapture capture;
+    milion::dsp::Assistant assistant;
+
+    // Medidores (lidos pela interface).
+    struct Meters
+    {
+        std::atomic<float> inDb { -100 }, outDb { -100 }, compGr { 0 }, dsGr { 0 }, popGr { 0 }, limGr { 0 },
+                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 };
+        std::atomic<bool> gateOpen { false };
+    } meters;
+
+    std::atomic<double> hostTimeSeconds { 0 }, hostBpm { 100 };
+
+    // Prévia interna: toca a voz gravada a partir de um tempo, com a DAW parada.
+    std::atomic<bool> previewActive { false }; // (legado: prévia pela faixa; desativada)
+    std::atomic<double> previewTime { 0 };
+    std::atomic<int> blocksWhileStopped { 0 };
+    // Prévia da afinação manual: toca direto na saída de som do computador (não depende da DAW).
+    bool startPreview (double t);
+    void stopPreview() { preview.stop(); }
+    bool isPreviewing() const { return preview.isPlaying(); }
+    double previewPosition() const { return preview.position(); }
+    juce::String previewError() const { return preview.error(); }
+    std::atomic<bool> hostPlaying { false };
+
+    juce::String currentPresetName { "Padrão"_u };
+    void applyAnalysis (const milion::dsp::AnalysisResult& r);
+    // Desfazer a análise: volta só os controles que ela mudou.
+    bool canUndoAnalysis() const { return ! analysisUndo.empty(); }
+    void undoAnalysis();
+    float pitchDetectedMidi() const { return pitch.detectedMidi.load(); }
+    float pitchTargetMidi() const { return pitch.targetMidi.load(); }
+    double getSampleRateSafe() const { return currentSr; }
+
+private:
+    float p (const char* pid) const { return params.at (pid)->load(); }
+    bool on (const char* pid) const { return p (pid) > 0.5f; }
+    int choice (const char* pid) const { return (int) std::lround (p (pid)); }
+    void updateModules();
+
+    std::unordered_map<std::string, std::atomic<float>*> params;
+    std::vector<std::pair<juce::String, float>> analysisUndo; // id e valor normalizado anterior
+    milion::dsp::PreviewPlayer preview { capture, notes };
+    int currentProgram = 0;
+    double currentSr = 44100;
+    int maxBlock = 512;
+
+    milion::dsp::AutoLeveler leveler;
+    milion::dsp::StereoBiquad hpf1, hpf2, mudEq, nasalEq, warmthEq, presEq, airEq;
+    milion::dsp::AntiPop antiPop;
+    milion::dsp::HumRemover hum;
+    milion::dsp::Denoiser denoiser;
+    milion::dsp::AdaptiveGate gate;
+    milion::dsp::ProfileEq micEq, gtrEq;
+    milion::dsp::PitchEngine pitch;
+    std::array<milion::dsp::DelayLine, 2> pitchBypassDelay, dryDelay;
+    milion::dsp::Compressor comp, punchComp;
+    milion::dsp::DeEsser deEsser;
+    milion::dsp::Grit grit;
+    milion::dsp::Doubler doubler;
+    milion::dsp::AmpSim amp;
+    milion::dsp::Chorus chorus;
+    milion::dsp::StereoDelay delay;
+    milion::dsp::FdnReverb reverb;
+    milion::dsp::Limiter limiter;
+    milion::dsp::EnvelopeFollower duckEnv;
+
+    juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet;
+    std::vector<float> mono, duckGainDly, duckGainRvb;
+    float inGainSm = 1, outGainSm = 1, mixSm = 1;
+    bool lastPitchOn = false;
+    int totalLatency = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MilionProcessor)
+};

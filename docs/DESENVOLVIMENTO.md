@@ -1,0 +1,140 @@
+# Guia de desenvolvimento
+
+Tudo o que você precisa para compilar, entender e continuar o Milion.
+
+- [Ambiente](#ambiente)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Arquitetura e cadeia de áudio](#arquitetura-e-cadeia-de-áudio)
+- [Regras do código em tempo real](#regras-do-código-em-tempo-real)
+- [Receitas](#receitas)
+- [Testes](#testes)
+- [CI, instalador e releases](#ci-instalador-e-releases)
+- [Limitações conhecidas e próximos passos](#limitações-conhecidas-e-próximos-passos)
+
+## Ambiente
+
+- macOS 11 ou mais novo, **Xcode** com a licença aceita (`sudo xcodebuild -license accept`), **CMake 3.22+** e, de preferência, **Ninja**.
+- O **JUCE 8.0.17** é baixado automaticamente pelo CMake (`FetchContent`). Para trabalhar offline, coloque uma cópia em `deps/JUCE` e o CMake usa ela.
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target Milion_AU Milion_VST3 Milion_Standalone MilionRender
+```
+
+Os produtos ficam em `build/Milion_artefacts/Release/{AU,VST3,Standalone}`. Para testar numa DAW, copie para `~/Library/Audio/Plug-Ins/Components` (AU) e `~/Library/Audio/Plug-Ins/VST3`, e rode `killall -9 AudioComponentRegistrar`. **A DAW precisa ser reiniciada** para carregar uma versão nova do binário.
+
+## Estrutura do projeto
+
+```
+CMakeLists.txt            # alvos do plugin e da ferramenta de testes; baixa o JUCE
+Source/
+  Parameters.h/.cpp       # IDs, faixas e formatos de todos os parâmetros; perfis de microfone/violão; escalas
+  PluginProcessor.h/.cpp  # cadeia de áudio, latência, estado, Analisar/Desfazer, prévia
+  PluginEditor.h/.cpp     # janela: cabeçalho, grade de blocos (aba Mix) e aba Afinação
+  Presets.h/.cpp          # presets de fábrica (por categoria) e presets do usuário
+  Text.h                  # literal "texto"_u para strings UTF-8 com acento
+  dsp/
+    Biquad.h              # filtros RBJ, seguidor de envelope
+    Dynamics.h            # compressor (6 estilos), de-esser, gate adaptativo, nivelador, anti-pop, limitador
+    Denoiser.h            # redução de ruído espectral (STFT 1024/256, rastreio de mínimo)
+    Pitch.h               # YIN, PSOLA, lógica de correção, notas e gravação da melodia
+    Preview.h             # prévia da afinação manual tocando direto na saída do sistema
+    Effects.h             # textura (ADAA), doubler, modulação, delay, reverb FDN, EQs de perfil, anti-zumbido
+    Amp.h                 # simulador de amp (oversampling 4x) e gabinete
+    Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
+  ui/
+    Widgets.h             # look & feel, botões giratórios, painéis, ⓘ
+    Help.h                # textos de ajuda (blocos e controles)
+    PitchEditor.h/.cpp    # piano-roll da afinação manual
+Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
+scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
+installer/                # distribution.xml e recursos do instalador
+.github/workflows/        # CI
+```
+
+## Arquitetura e cadeia de áudio
+
+O processamento acontece em `MilionProcessor::processBlock`, em sub-blocos de até `maxBlock` amostras, sempre em **estéreo interno** (entrada mono é duplicada):
+
+```mermaid
+flowchart LR
+  IN[Entrada + ganho] --> AL[Nível automático] --> HPF[Corte de graves] --> POP[Anti-pop] --> HUM[Anti-zumbido]
+  HUM --> DN[Redução de ruído<br/>latência fixa] --> GATE[Gate] --> MIC[Perfil mic/violão]
+  MIC --> PITCH[Afinação PSOLA<br/>latência fixa] --> EQC[EQ corretivo] --> COMP[Compressor] --> DS[De-esser]
+  DS --> AMP[Amp] --> TONE[EQ de tom] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
+  DBL --> DLY[Delay] & RVB[Reverb]
+  DLY --> OUT[Largura + saída + limitador + mix geral]
+  RVB --> OUT
+```
+
+- **Latência constante.** O redutor de ruído (1024 amostras) e o afinador (~2150 amostras a 44,1 kHz) ficam **sempre** no caminho; quando desligados, linhas de atraso equivalentes mantêm o alinhamento. `setLatencySamples` informa a DAW. O caminho seco do "Mix geral" é atrasado pelo total.
+- **Parâmetros** ficam num `AudioProcessorValueTreeState`. `updateModules()` lê todos no início de cada bloco e reconfigura os módulos (coeficientes de filtro etc.).
+- **Analisar** (`dsp/Assistant.h`): o áudio grava num buffer sem travas; quando enche, uma `juce::Thread` analisa e o editor aplica com `applyAnalysis`, que guarda os valores antigos para o **Desfazer**.
+- **Afinação**: `YinDetector` (detecção), `PitchCorrector` (decide o deslocamento: escala, tolerância, humanizar, vibrato ou notas manuais) e `PitchEngine` (PSOLA com marcas alinhadas aos pulsos glotais). Com intensidade 0 a saída é idêntica à entrada (teste nulo).
+- **Edição manual**: `PitchCapture` guarda altura e áudio durante a gravação; `NoteStore` (protegido por `SpinLock`, o áudio só usa `try-lock`) guarda as notas; `PreviewPlayer` toca a prévia por um `AudioDeviceManager` próprio, independente da DAW.
+
+## Regras do código em tempo real
+
+Dentro de `processBlock` e dos `process()` dos módulos:
+
+- **Nada de alocação** (`new`, `push_back` que cresce, `std::string` montada, etc.). Pré-aloque em `prepare()`.
+- **Nada de travas bloqueantes.** Use atômicos ou `SpinLock::ScopedTryLockType`.
+- **Nada de E/S** (arquivos, logs, rede).
+- Cada módulo segue o padrão `prepare(sampleRate)` → `reset()` → `set(...)` (no começo do bloco) → `process(...)`.
+- Textos com acento: sempre `"Violão"_u` (literal UTF-8 de `Text.h`). Sem o `_u`, o JUCE mostra caracteres quebrados.
+
+## Receitas
+
+### Adicionar um parâmetro
+1. `Parameters.h`: acrescente o ID com `MILION_ID (meuParam)`.
+2. `Parameters.cpp`: crie-o em `createParameterLayout()` com faixa, padrão e formato (`dB()`, `hz()`, `ms()`, `pct()`…). **Em listas de escolha, só acrescente itens no fim**, para não quebrar presets e projetos salvos.
+3. `PluginProcessor.cpp`: leia com `p (id::meuParam)` / `on (...)` / `choice (...)` em `updateModules()` ou no `processBlock`.
+4. `PluginEditor.cpp`: adicione ao painel com `.knob (id::meuParam, "Nome")`, `.toggle (...)` ou `.combo (...)`.
+5. `ui/Help.h`: escreva a dica em `param()` e, se for um bloco novo, o texto em `module()`.
+
+### Adicionar um preset
+Em `Presets.cpp`, dentro de `build()`:
+```cpp
+add ("Categoria", "Nome do preset"_u, "Descrição curta."_u,
+     voice + tone (1, 3, 3000, 2) + comp (Opto, -22, 4, 10, 90) + verb (Plate, 1.2f, 12)
+         + V { { id::dlyMode, 1 } });
+```
+`voice`/`guitar` são as bases; `tone`, `comp`, `verb`, `echo`, `tune`, `rasp`, `amp`, `chorus`, `punch` e `dbl` são atalhos. O que não for definido volta ao padrão. Presets de violão usam a categoria `"Violão"_u` (o menu agrupa por prefixo do nome: `Aço`, `Nylon`, `Guitarra · `).
+
+### Adicionar um módulo de DSP
+1. Crie a classe em `Source/dsp/` seguindo o padrão `prepare/reset/set/process`.
+2. Instancie em `PluginProcessor.h`, prepare em `prepareToPlay`, configure em `updateModules` e chame no ponto certo da cadeia em `processBlock`.
+3. Crie os parâmetros, um painel na grade da aba Mix (`cells[]` em `PluginEditor::resized`) e o texto de ajuda.
+4. Escreva um teste com `MilionRender` (veja abaixo).
+
+## Testes
+
+### MilionRender
+Ferramenta de linha de comando que passa um WAV pela cadeia, com latência compensada:
+```bash
+build/MilionRender_artefacts/Release/MilionRender entrada.wav saida.wav "Rouco Presente" [analisar] [param=valor ...]
+```
+- `-` no lugar do preset usa os valores padrão.
+- `analisar` roda o Analisar no arquivo antes de processar (e imprime o resumo).
+- `MILION_DUMP=1` (variável de ambiente) lista todos os parâmetros antes de processar.
+
+### Testes que devem continuar passando
+- **Teste nulo:** com todos os módulos desligados, a saída deve ser idêntica à entrada (resíduo < -80 dB). Roda no CI.
+- **Afinação neutra:** `pitchOn=1 pitchAmount=0` também deve dar resíduo < -70 dB e desalinhamento 0.
+- **auval:** `auval -v aufx Mil1 Miln` deve terminar com `AU VALIDATION SUCCEEDED`. Roda no CI.
+- Ao mexer em DSP, renderize presets reais e confira pico (sem clipping), RMS e ausência de `NaN`.
+
+## CI, instalador e releases
+
+- **CI** (`.github/workflows/build.yml`): em cada push e pull request compila AU, VST3 e Standalone (universal arm64 + x86_64), roda o teste nulo e o `auval`, gera o `.pkg` e publica como artefato.
+- **Release**: crie uma tag `vX.Y.Z` (`git tag v1.1.0 && git push --tags`). O CI anexa o `.pkg` a uma Release do GitHub. Lembre de atualizar a versão em `project(Milion VERSION ...)` no `CMakeLists.txt`.
+- **Instalador local**: `scripts/make_installer.sh` depois de compilar.
+- **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script.
+
+## Limitações conhecidas e próximos passos
+
+- **Latência ~72 ms**: ótima para mixar, ruim para gravar ouvindo. Um modo de baixa latência (afinação com janela menor, sem redução espectral) seria bem-vindo.
+- **Prévia da afinação manual** toca só a afinação (sem o resto da cadeia).
+- **Detecção de tom** usa só a melodia; pode errar entre tons relativos.
+- **Windows/Linux**: o código é JUCE puro e deve compilar, mas ainda não foi testado nem está no CI.
+- Ideias: correspondência com áudio de referência ("match"), assinatura/notarização, modo de baixa latência, mais perfis de microfone, presets em JSON.
