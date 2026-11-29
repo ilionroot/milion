@@ -39,7 +39,7 @@ private:
 
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "<" }, nextButton { ">" }, saveButton { "Salvar" };
-    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
+    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer" };
     juce::TextButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;

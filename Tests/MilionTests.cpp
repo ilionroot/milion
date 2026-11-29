@@ -603,6 +603,22 @@ public:
         expectEquals ((int) val (q, "ampOn"), 1);
         q.switchSource (0);
         expectWithinAbsoluteError (val (q, "presGain"), 7.f, 0.01f);
+
+        beginTest ("No modo Voz o amp de guitarra não age, mesmo ligado"_u);
+        {
+            const auto in = voiceLike (1.0);
+            MilionProcessor ref; allOff (ref);
+            const auto outRef = render (ref, in);
+            MilionProcessor v; allOff (v);
+            setParam (v, "ampOn", 1); setParam (v, "ampType", 3); setParam (v, "ampDrive", 80);
+            expectLessThan (residualDb (outRef, render (v, in)), -80.f);
+
+            MilionProcessor g; allOff (g); setParam (g, "source", 1);
+            const auto outGtr = render (g, in);
+            MilionProcessor ga; allOff (ga); setParam (ga, "source", 1);
+            setParam (ga, "ampOn", 1); setParam (ga, "ampType", 3); setParam (ga, "ampDrive", 80);
+            expectGreaterThan (residualDb (outGtr, render (ga, in)), -40.f, "no violão/guitarra o amp deve mudar o som");
+        }
     }
 };
 

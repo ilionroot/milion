@@ -346,6 +346,7 @@ public:
         if (t == title) return;
         title = t;
         if (info) info->setText (help::module (t));
+        resized();
         repaint();
     }
     // Esconde/mostra um controle; o painel se reorganiza.
@@ -380,12 +381,12 @@ public:
         if (edit) { edit->setBounds (head.removeFromRight (48).withSizeKeepingCentre (48, 18)); head.removeFromRight (6); }
         if (headerMeter)
         {
-            // O medidor usa a metade direita, sem cobrir o título.
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (juce::FontOptions (13.5f, juce::Font::bold), upperPt (title), 0, 0);
-            const int titleW = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + (power ? 22 : 0) + 10;
-            const int w = juce::jmax (24, juce::jmin (head.getWidth() / 2, head.getWidth() - titleW));
-            headerMeter->setBounds (head.removeFromRight (w).reduced (0, 3));
+            // O medidor fica à direita do título, sem passar por cima dele (títulos longos ficam com um medidor menor).
+            const float titleW = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)), upperPt (title));
+            const int free = head.getWidth() - (power ? 22 : 0) - (int) std::ceil (titleW) - 10;
+            const int mw = std::min (head.getWidth() / 2, free);
+            headerMeter->setVisible (mw >= 24);
+            if (mw >= 24) headerMeter->setBounds (head.removeFromRight (mw).reduced (0, 3));
         }
         r.removeFromTop (4);
 
