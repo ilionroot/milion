@@ -37,13 +37,13 @@ O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas,
 
 ## Baixa latência (para gravar)
 
-Normalmente o Milion trabalha ~72 ms "à frente" do som: a afinação e a redução de ruído precisam ouvir um pouco do futuro. Para mixar não importa (a DAW compensa), mas para gravar ouvindo o plugin no fone o atraso atrapalha.
+Normalmente o Milion trabalha ~74 ms "à frente" do som: a afinação e a redução de ruído precisam ouvir um pouco do futuro. Para mixar não importa (a DAW compensa), mas para gravar ouvindo o plugin no fone o atraso atrapalha.
 
 Ligue **Baixa latência** no canto direito da barra de baixo antes de gravar:
 
 | | Latência a 44,1 kHz |
 |---|---|
-| Normal | ~72 ms |
+| Normal | ~74 ms |
 | Baixa latência, com Afinação ou Harmonias ligadas | ~32 ms |
 | Baixa latência, sem Afinação nem Harmonias | **0 ms** |
 
@@ -54,6 +54,19 @@ O que muda enquanto ela está ligada:
 - O botão vale para o projeto inteiro: não muda ao trocar de preset nem entre Voz e Violão/Guitarra, e fica salvo com o projeto.
 
 Depois de gravar, desligue para mixar com a qualidade máxima. A latência atual aparece sempre na barra de baixo.
+
+## Proteção contra estouro
+
+O botão **Proteção** na barra de baixo (aparece em todas as abas, inclusive no Simples) garante que o som nunca passe do máximo e distorça. Ela vem **ligada** e você não precisa mexer em nada:
+
+| Luz | O que quer dizer |
+|---|---|
+| 🟢 Verde, "Proteção ligada" | Tudo certo: nenhum pico passa do Teto (-1 dB). |
+| 🟠 Laranja | Está segurando um pico agora. "Proteção: muito alto" = está segurando muito: abaixe a **Saída** ou o **Processado** para soar mais natural. |
+| ⚪ Apagada, "Proteção desligada" | Sem proteção: se algo somar volume demais, o som pode estourar. |
+| 🔴 Vermelha, "Estourou! Ligar proteção" | O som passou do máximo com a proteção desligada. Um clique liga a proteção e apaga o aviso. |
+
+Ela é o último passo do plugin, depois de reverb, delay, dobra, estéreo, Saída e Processado, então nada que você aumente consegue estourar. Mede também os picos que aparecem *entre* as amostras (true peak, como pedem os serviços de streaming) e antecipa 1,5 ms para segurar o pico sem distorcer. O **Teto** fica no bloco **Saída** (padrão -1 dB). No modo Baixa latência ela segura sem antecipar (sem somar latência).
 
 ## Fluxo recomendado
 
@@ -113,7 +126,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no Editar. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
-| **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e limitador. |
+| **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e Proteção contra estouro (com o Teto). |
 
 ### Edição manual (gráficos)
 
@@ -238,7 +251,7 @@ Os seus microfones aparecem em **Meus microfones**, no mesmo menu, em qualquer p
 
 ## Perguntas frequentes
 
-**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~72 ms de latência (afinação e limpeza de ruído trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, ligue **Baixa latência** na barra de baixo (~32 ms com afinação, 0 ms sem). Veja [Baixa latência](#baixa-latência-para-gravar).
+**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~74 ms de latência (afinação e limpeza de ruído trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, ligue **Baixa latência** na barra de baixo (~32 ms com afinação, 0 ms sem). Veja [Baixa latência](#baixa-latência-para-gravar).
 
 **O Analisar ficou em "Ouvindo 0%".** Ele só ouve enquanto há som chegando na faixa. Dê play num trecho com voz.
 

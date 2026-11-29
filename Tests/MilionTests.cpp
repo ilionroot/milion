@@ -1943,6 +1943,162 @@ public:
     }
 };
 
+// Proteção contra estouro: limitador true peak no fim da cadeia.
+class ProtectionTests : public juce::UnitTest
+{
+public:
+    ProtectionTests() : juce::UnitTest ("Proteção contra estouro"_u, "Milion") {}
+
+    static float tpDb (const juce::AudioBuffer<float>& b, int start = 0)
+    {
+        float pk = 0;
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            pk = std::max (pk, milion::dsp::Limiter::truePeak (b.getReadPointer (c), b.getNumSamples(), start, b.getNumSamples() - 64));
+        return milion::dsp::gainToDb (pk);
+    }
+
+    // Seno em fs/4 com fase de 45°: as amostras ficam em 0,707 do pico, mas entre elas o sinal chega a 1.
+    static juce::AudioBuffer<float> intersampleSine (float amp, double seconds = 0.5)
+    {
+        const int n = (int) (seconds * kSr);
+        juce::AudioBuffer<float> b (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = amp * (float) std::sin (juce::MathConstants<double>::halfPi * i + juce::MathConstants<double>::pi / 4);
+            b.setSample (0, i, v); b.setSample (1, i, v * 0.8f);
+        }
+        return b;
+    }
+
+    void runTest() override
+    {
+        beginTest ("Sinal 12 dB acima do máximo não passa do teto, nem entre as amostras"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr);
+            auto b = intersampleSine (4.f);
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            const float out = tpDb (b, 4096);
+            logMessage ("true peak de saída: " + juce::String (out, 2) + " dBTP");
+            expectLessOrEqual (out, -0.9f);
+            expectGreaterThan (out, -2.f, "não deve abaixar mais que o necessário");
+            expect (lim.takeInputPeak() > 3.9f, "mede o pico verdadeiro de entrada");
+        }
+
+        beginTest ("Pico isolado (transiente) também fica abaixo do teto"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr);
+            juce::AudioBuffer<float> b (2, 8192); b.clear();
+            // Ataque de 3 kHz que começa do nada em +9,5 dB (como uma batida ou consoante forte).
+            for (int i = 4000; i < 4400; ++i)
+            {
+                const float v = 3.f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 3000.0 * (i - 4000) / kSr) * std::exp (-(float) (i - 4000) / 200.f);
+                b.setSample (0, i, v); b.setSample (1, i, -v);
+            }
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            expectLessOrEqual (tpDb (b), -0.9f);
+        }
+
+        beginTest ("Abaixo do teto o som passa intacto (só atrasado)"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr);
+            auto in = voiceLike (1.0);
+            in.applyGain (0.5f / std::max (0.01f, in.getMagnitude (0, in.getNumSamples())));
+            auto b = in;
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            const int lat = lim.lookaheadLatency();
+            double e = 0;
+            for (int i = lat; i < b.getNumSamples(); ++i) e = std::max (e, (double) std::abs (b.getSample (0, i) - in.getSample (0, i - lat)));
+            expectLessThan ((float) e, 1.0e-6f);
+            expectWithinAbsoluteError (lim.getGainReductionDb(), 0.f, 1.0e-4f);
+        }
+
+        beginTest ("Sem antecipação (baixa latência): sem atraso e com teto rígido"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr); lim.setLookahead (false);
+            expectEquals (lim.latencySamples(), 0);
+            auto b = intersampleSine (4.f);
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            expectLessOrEqual (milion::dsp::gainToDb (b.getMagnitude (0, b.getNumSamples())), -1.f + 1.0e-4f);
+        }
+
+        // Tudo que soma volume no máximo: saída +24 dB, reverb, estéreo aberto e metade do som seco por cima.
+        auto hot = [] (MilionProcessor& p, bool protect)
+        {
+            setParam (p, "outGain", 24.f); setParam (p, "rvbOn", 1); setParam (p, "rvbMix", 60.f);
+            setParam (p, "width", 180.f); setParam (p, "mix", 60.f); setParam (p, "inGain", 6.f);
+            setParam (p, "limOn", protect ? 1.f : 0.f);
+        };
+        const auto in = voiceLike (2.0);
+
+        beginTest ("No plugin: som muito alto não passa de -1 dBTP com a proteção ligada (padrão)"_u);
+        {
+            MilionProcessor p;
+            expect (p.apvts.getRawParameterValue ("limOn")->load() > 0.5f, "a proteção vem ligada");
+            hot (p, true);
+            const auto out = render (p, in);
+            expect (allFinite (out));
+            const float tp = tpDb (out, 2048);
+            logMessage ("true peak com proteção: " + juce::String (tp, 2) + " dBTP");
+            expectLessOrEqual (tp, -0.9f);
+            expect (p.meters.saved.load(), "avisa que segurou picos");
+            expect (! p.meters.clipped.load());
+            p.resetClipIndicators();
+            expect (! p.meters.saved.load());
+        }
+
+        beginTest ("No plugin: com a proteção desligada estoura e acende o aviso"_u);
+        {
+            MilionProcessor p; hot (p, false);
+            const auto out = render (p, in);
+            expectGreaterThan (milion::dsp::gainToDb (out.getMagnitude (0, out.getNumSamples())), 0.f);
+            expect (p.meters.clipped.load(), "a luz de estouro acende");
+        }
+
+        beginTest ("No plugin: baixa latência também segura o pico"_u);
+        {
+            MilionProcessor p; p.setLowLatency (true); hot (p, true);
+            const auto out = render (p, in);
+            expectEquals (p.getLatencySamples(), 0);
+            expectLessOrEqual (milion::dsp::gainToDb (out.getMagnitude (0, out.getNumSamples())), -1.f + 1.0e-4f);
+        }
+
+        beginTest ("Ligar ou desligar a proteção não muda a latência nem desalinha o som seco"_u);
+        {
+            MilionProcessor a; allOff (a);
+            const auto outOff = render (a, in);
+            const int latOff = a.getLatencySamples();
+            MilionProcessor b; allOff (b); setParam (b, "limOn", 1);
+            const auto outOn = render (b, in);
+            expectEquals (b.getLatencySamples(), latOff);
+            expectLessThan (residualDb (outOn, outOff), -80.f);
+            // Mix 50%: seco e processado alinhados (sem filtro pente).
+            MilionProcessor c; allOff (c); setParam (c, "mix", 50.f);
+            expectLessThan (residualDb (render (c, in), outOff), -80.f);
+        }
+
+        beginTest ("Botão Proteção: estado, aviso de estouro e clique que liga e zera"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            auto& btn = ed.getProtectionButton();
+            expect (btn.isVisible());
+            btn.refresh();
+            expectEquals (btn.getText(), juce::String ("Proteção ligada"_u));
+            btn.click();
+            expect (p.apvts.getRawParameterValue ("limOn")->load() < 0.5f);
+            expectEquals (btn.getText(), juce::String ("Proteção desligada"_u));
+            p.meters.clipped.store (true);
+            btn.refresh();
+            expect (btn.showsClip());
+            expect (btn.getText().startsWith ("Estourou"));
+            btn.click();
+            expect (p.apvts.getRawParameterValue ("limOn")->load() > 0.5f, "um clique liga a proteção");
+            expect (! p.meters.clipped.load(), "e apaga o aviso");
+            expect (! btn.showsClip());
+        }
+    }
+};
+
 static InterfaceTests interfaceTests;
 static NullTests nullTests;
 static ModeTests modeTests;
@@ -1961,6 +2117,7 @@ static HarmonyTests harmonyTests;
 static RiderBreathTests riderBreathTests;
 static PresetFeatureTests presetFeatureTests;
 static CustomMicTests customMicTests;
+static ProtectionTests protectionTests;
 
 int main()
 {

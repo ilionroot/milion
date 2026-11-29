@@ -66,7 +66,12 @@ public:
                            autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 },
                            compInDb { -100 }, gateLevelDb { -100 }, riderDb { 0 }, breathDb { 0 };
         std::atomic<bool> gateOpen { false };
+        // Proteção contra estouro (ficam acesos até a interface zerar):
+        // clipped = a saída passou de 0 dBFS (só acontece com a proteção desligada);
+        // saved = algo teria estourado e a proteção segurou.
+        std::atomic<bool> clipped { false }, saved { false };
     } meters;
+    void resetClipIndicators() { meters.clipped.store (false); meters.saved.store (false); }
 
     std::atomic<double> hostTimeSeconds { 0 }, hostBpm { 100 };
 
