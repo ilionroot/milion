@@ -57,6 +57,7 @@ Source/
     Help.h                # textos de ajuda (blocos e controles)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
+    ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (entrada, limpeza, compressor, gate, de-esser, delay, reverb, modulação, amp, textura, punch/doubler, saída) e a tela "Editar"
     EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
     OneKnobPage.h         # aba Simples (modo "um botão")
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)

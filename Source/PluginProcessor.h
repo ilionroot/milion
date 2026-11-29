@@ -50,11 +50,20 @@ public:
     milion::dsp::Assistant assistant;
 
     // Medidores (lidos pela interface).
+    // Compressor do Punch (compressão paralela) para uma "Pressão" de 0 a 1.
+    static milion::dsp::Compressor::Settings punchSettings (float drive01)
+    {
+        milion::dsp::Compressor::Settings pc;
+        pc.threshDb = -18.f - 24.f * drive01; pc.ratio = 8.f; pc.attackMs = 1.f; pc.releaseMs = 60.f; pc.kneeDb = 3.f;
+        pc.autoMakeup = true; pc.makeupDb = 6.f * drive01; pc.autoRelease = false; pc.style = milion::dsp::Compressor::Clean;
+        return pc;
+    }
+
     struct Meters
     {
         std::atomic<float> inDb { -100 }, outDb { -100 }, compGr { 0 }, dsGr { 0 }, popGr { 0 }, limGr { 0 },
                            autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 },
-                           riderDb { 0 }, breathDb { 0 };
+                           compInDb { -100 }, gateLevelDb { -100 }, riderDb { 0 }, breathDb { 0 };
         std::atomic<bool> gateOpen { false };
     } meters;
 

@@ -329,6 +329,16 @@ public:
         return *this;
     }
     ModulePanel& meter (Meter* m) { headerMeter = m; addAndMakeVisible (*m); return *this; }
+    // Botão "Editar" no cabeçalho: abre o gráfico de edição manual do módulo.
+    ModulePanel& editable (std::function<void()> onEdit)
+    {
+        edit = std::make_unique<juce::TextButton> ("Editar");
+        edit->setTooltip ("Abre o gráfico para ajustar este bloco à mão, arrastando os pontos da curva."_u);
+        edit->onClick = std::move (onEdit);
+        addAndMakeVisible (*edit);
+        return *this;
+    }
+    juce::Button* getEditButton() const { return edit.get(); }
 
     // Muda o título (e a explicação do ⓘ, que é procurada pelo título).
     void setTitle (const juce::String& t)
@@ -368,6 +378,7 @@ public:
         auto head = r.removeFromTop (18);
         if (power) power->setBounds (head.removeFromLeft (18));
         if (info) { info->setBounds (head.removeFromRight (18)); head.removeFromRight (8); }
+        if (edit) { edit->setBounds (head.removeFromRight (48).withSizeKeepingCentre (48, 18)); head.removeFromRight (6); }
         if (headerMeter)
         {
             // O medidor fica à direita do título, sem passar por cima dele (títulos longos ficam com um medidor menor).
@@ -413,6 +424,7 @@ private:
     juce::String title;
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<InfoButton> info;
+    std::unique_ptr<juce::TextButton> edit;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt;
     std::vector<std::unique_ptr<Knob>> knobs;
     std::vector<std::unique_ptr<juce::Component>> smalls;
