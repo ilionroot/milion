@@ -40,7 +40,7 @@ Source/
   Text.h                  # literal "texto"_u para strings UTF-8 com acento
   dsp/
     Biquad.h              # filtros RBJ, seguidor de envelope
-    Dynamics.h            # compressor (6 estilos), de-esser, gate adaptativo, nivelador, anti-pop, limitador
+    Dynamics.h            # compressor (6 estilos), de-esser, gate adaptativo, nivelador, anti-pop, limitador true peak (proteção)
     Rider.h               # vocal rider (nivelador por sílaba) e de-breath (detecção de respirações)
     Denoiser.h            # redução de ruído espectral (STFT 1024/256, rastreio de mínimo)
     Pitch.h               # YIN, PSOLA, lógica de correção, notas e gravação da melodia
@@ -79,7 +79,7 @@ flowchart LR
   MIC --> PITCH[Afinação PSOLA + harmonias<br/>latência fixa] --> EQC[EQ corretivo] --> BR[De-breath] --> RIDER[Vocal rider] --> COMP[Compressor] --> DS[De-esser]
   DS --> AMP[Amp] --> TONE[EQ de tom] --> VEQ[EQ visual<br/>+ analisador] --> GRIT[Textura] --> PUNCH[Punch] --> MOD[Modulação] --> DBL[Doubler]
   DBL --> DLY[Delay] & RVB[Reverb]
-  DLY --> OUT[Largura + saída + limitador + mix geral]
+  DLY --> OUT[Largura + saída + mix geral] --> LIM[Proteção: limitador true peak<br/>antecipação 1,5 ms]
   RVB --> OUT
 ```
 
@@ -181,7 +181,7 @@ ctest --test-dir build --output-on-failure
 
 ## Limitações conhecidas e próximos passos
 
-- **Latência ~72 ms** no modo normal; para gravar ouvindo existe o modo de baixa latência (~32 ms com afinação, 0 ms sem). Abaixo disso a afinação precisaria de outro algoritmo (os grãos PSOLA de dois períodos são o limite).
+- **Latência ~74 ms** no modo normal; para gravar ouvindo existe o modo de baixa latência (~32 ms com afinação, 0 ms sem). Abaixo disso a afinação precisaria de outro algoritmo (os grãos PSOLA de dois períodos são o limite).
 - **Prévia da afinação manual** toca só a afinação (sem o resto da cadeia).
 - **Detecção de tom** usa só a melodia; pode errar entre tons relativos.
 - Ideias: assinatura/notarização, mais perfis de microfone, presets em JSON.

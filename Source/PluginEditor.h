@@ -7,6 +7,7 @@
 #include "ui/EqGraph.h"
 #include "ui/HarmonyView.h"
 #include "ui/OneKnobPage.h"
+#include "ui/Protection.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -58,6 +59,10 @@ private:
     milion::ui::Meter inMeter { "IN", false }, outMeter { "OUT", false };
     juce::Label status;
     juce::TextButton lowLatencyButton { "Baixa latência"_u };
+public:
+    milion::ui::ProtectionButton& getProtectionButton() { return protection; } // para os testes
+private:
+    milion::ui::ProtectionButton protection;
 
     // Página Simples (modo "um botão")
     milion::ui::OneKnobPage simplePage;
