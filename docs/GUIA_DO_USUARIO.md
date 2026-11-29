@@ -20,7 +20,7 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 | **Voz / Violão** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão a aba Afinação some, o De-esser vira **Ruído de cordas**, a Textura vira **Textura / saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
 | **Analisar** | Ouve 10 s do que está tocando **na faixa onde o Milion está** e ajusta a cadeia para essa gravação. |
 | **Desfazer** | Volta só os controles que o Analisar mudou. |
-| **Mix / Afinação** | Alterna entre a tela de efeitos e a tela de afinação. |
+| **Simples / Mix / Afinação / Referência** | Alternam entre o modo simples (cinco botões), a tela de efeitos, a de afinação e a de referência. |
 | **IN / OUT** | Medidores de entrada e saída. |
 
 ## Fluxo recomendado
@@ -28,8 +28,22 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 1. **Escolha o modo** (Voz ou Violão) e, em *Entrada e microfone*, o seu microfone. No violão, escolha também Aço/Nylon e Microfonado/Plugado.
 2. **Escolha um preset** próximo do estilo da música.
 3. **Dê play num trecho com som e clique em Analisar.** Ele ajusta o corte de graves, os cortes de ressonância, o de-esser, o compressor, a limpeza de ruído e, se tiver certeza, o tom da afinação. O resumo aparece na barra de baixo.
-4. **Ajuste por ouvido.** Os controles mais úteis: *Presença* e *Ar* (Tom), *Rouquidão* (Textura), *Mistura* do reverb e do delay.
+4. **Ajuste por ouvido.** O jeito mais rápido é a aba **Simples**: cinco botões grandes que mexem em tudo de uma vez. Na aba Mix, os controles mais úteis são *Presença* e *Ar* (Tom), *Rouquidão* (Textura), *Mistura* do reverb e do delay.
 5. **Compare** desligando o plugin pelo botão de energia da DAW.
+
+## Aba Simples (modo "um botão")
+
+Para quem quer resultado rápido sem abrir bloco por bloco. Escolha um preset e ajuste só estes cinco botões. Eles agem **por cima** da cadeia completa: no zero, o som é exatamente o do preset, e os blocos da aba Mix continuam valendo por baixo (os botões de lá não se mexem).
+
+| Botão | Para a esquerda | Para a direita | O que ele mexe |
+|---|---|---|---|
+| **Presença** | voz recuada | voz à frente | Presença do Tom (±6 dB em ~3 kHz) e, para a direita, um pouco menos de abafado. |
+| **Rouquidão** (no violão, **Saturação**) | (zero = como está) | mais rouca / com pegada | Liga a Textura e aumenta Rouquidão e Mistura. |
+| **Espaço** | (zero = como está) | mais ambiente | Liga o Reverb, aumenta a mistura e o decaimento; aumenta o Delay se ele estiver ligado. |
+| **Brilho** | mais escuro | mais ar e brilho | Ar do Tom (±6 dB). Para a direita o de-esser trabalha mais, para o "s" não estourar. |
+| **Controle** | (zero = como está) | voz mais constante | Liga o Compressor, baixa o limiar e aumenta a razão. |
+
+**Zerar macros** volta os cinco para o zero. Trocar de preset também zera. As macros ficam salvas no projeto e no preset do usuário, e cada modo (Voz e Violão) guarda as suas. Dá para automatizar na DAW (aparecem como "Macro: …").
 
 ## Os blocos da aba Mix
 
