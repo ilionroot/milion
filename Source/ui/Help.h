@@ -127,6 +127,15 @@ inline juce::String module (const juce::String& title)
           "• Profundidade: quão forte é a ondulação.\n"
           "• Mistura: quanto do efeito entra.\n"
           "• Estéreo: quanto o efeito se espalha para esquerda e direita."_u },
+        { "Punch"_u,
+          "Compressão paralela: uma cópia da voz é comprimida com força e misturada por baixo da original. A voz fica mais firme e cheia sem perder a naturalidade.\n\n"
+          "• Punch: quanto da cópia entra.\n"
+          "• Pressão: quanto a cópia é 'esmagada'."_u },
+        { "Dobra"_u,
+          "Doubler: imita você ter gravado a mesma voz duas vezes. Cria cópias levemente atrasadas e desafinadas, abertas para os lados, e a voz fica mais larga. Bom em refrões.\n\n"
+          "• Dobra: volume das cópias.\n"
+          "• Estéreo: quanto vão para os lados.\n"
+          "• Desafinar e Atraso (no Editar): diferença de afinação e distância entre as cópias."_u },
         { "Punch e dobra"_u,
           "• Punch (compressão paralela): uma cópia da voz é comprimida com força e misturada por baixo da original. A voz fica mais firme e cheia sem perder a naturalidade.\n"
           "   Pressão = quanto a cópia é 'esmagada'. Punch = quanto dela entra.\n\n"

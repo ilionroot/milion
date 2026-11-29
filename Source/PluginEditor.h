@@ -58,6 +58,9 @@ private:
     // Página Mix
     juce::Component mixPage;
     std::vector<std::unique_ptr<milion::ui::ModulePanel>> panels;
+    juce::Label mixColumnLabels[5], metersTitle;
+    milion::ui::Meter mixIn { "IN", false }, mixOut { "OUT", false }, mixComp { "COMP", true, 18.f }, mixLim { "LIM", true, 12.f };
+    void layoutMix();
     milion::ui::ManualEditor manual;
     milion::ui::Meter compMeter { "GR", true, 18.f }, dsMeter { "GR", true, 12.f }, popMeter { "POP", true, 18.f },
                      limMeter { "GR", true, 12.f }, breathMeter { "RESP", true, 24.f };
