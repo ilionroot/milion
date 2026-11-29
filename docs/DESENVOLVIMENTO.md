@@ -13,15 +13,20 @@ Tudo o que você precisa para compilar, entender e continuar o Milion.
 
 ## Ambiente
 
-- macOS 11 ou mais novo, **Xcode** com a licença aceita (`sudo xcodebuild -license accept`), **CMake 3.22+** e, de preferência, **Ninja**.
+- **CMake 3.22+** e, de preferência, **Ninja**, mais o compilador do seu sistema:
+  - **macOS 11+:** **Xcode** com a licença aceita (`sudo xcodebuild -license accept`);
+  - **Windows 10/11:** **Visual Studio 2022+** com "Desenvolvimento para desktop com C++" (rode o CMake no *Developer PowerShell* para o Ninja achar o `cl`);
+  - **Linux:** GCC 11+ ou Clang 14+ e as bibliotecas do JUCE: `sudo apt install ninja-build libasound2-dev libjack-jackd2-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev`.
 - O **JUCE 8.0.17** é baixado automaticamente pelo CMake (`FetchContent`). Para trabalhar offline, coloque uma cópia em `deps/JUCE` e o CMake usa ela.
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target Milion_AU Milion_VST3 Milion_Standalone MilionRender
+cmake --build build --target Milion_AU Milion_VST3 Milion_Standalone MilionRender   # fora do macOS, sem o Milion_AU
 ```
 
-Os produtos ficam em `build/Milion_artefacts/Release/{AU,VST3,Standalone}`. Para testar numa DAW, copie para `~/Library/Audio/Plug-Ins/Components` (AU) e `~/Library/Audio/Plug-Ins/VST3`, e rode `killall -9 AudioComponentRegistrar`. **A DAW precisa ser reiniciada** para carregar uma versão nova do binário.
+O código precisa compilar nas três plataformas: use só JUCE e a biblioteca padrão (nada de APIs do macOS), e não dependa de caminhos fixos (use `juce::File::getSpecialLocation`). O `CMakeLists.txt` liga `/utf-8` no MSVC para os acentos do `"texto"_u` e usa o runtime estático, para o plugin não depender do "Visual C++ Redistributable".
+
+Os produtos ficam em `build/Milion_artefacts/Release/{AU,VST3,Standalone}`. Onde instalar para testar: no Windows, `C:\Program Files\Common Files\VST3`; no Linux, `~/.vst3`. No macOS, copie para `~/Library/Audio/Plug-Ins/Components` (AU) e `~/Library/Audio/Plug-Ins/VST3`, e rode `killall -9 AudioComponentRegistrar`. **A DAW precisa ser reiniciada** para carregar uma versão nova do binário.
 
 ## Estrutura do projeto
 
@@ -156,15 +161,16 @@ ctest --test-dir build --output-on-failure
 - **CI** (`.github/workflows/build.yml`), em cada push e PR:
   - **Testes:** compila e roda o `MilionTests` (ctest).
   - **Build (AU, VST3, App):** compila universal (arm64 + x86_64), roda o `auval`, gera o `.pkg` e publica como artefato.
+  - **Build Windows (VST3, App):** compila com MSVC (x64), roda os testes e o [pluginval](https://github.com/Tracktion/pluginval) no VST3, gera o instalador `.exe` (Inno Setup) e um `.zip`.
+  - **Build Linux (VST3, App):** compila no Ubuntu 22.04 (para rodar em distribuições mais antigas também), roda os testes e o pluginval, gera o `.tar.gz` com `scripts/package_linux.sh`.
   - **Publicar releases** (só na `main` e em tags): atualiza a pré-release "Última versão (main)" e, em tags `v*`, cria a release numerada.
-- **Release**: crie uma tag `vX.Y.Z` (`git tag v1.1.0 && git push --tags`). O CI anexa o `.pkg` a uma Release do GitHub. Lembre de atualizar a versão em `project(Milion VERSION ...)` no `CMakeLists.txt`.
-- **Instalador local**: `scripts/make_installer.sh` depois de compilar.
-- **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script.
+- **Release**: crie uma tag `vX.Y.Z` (`git tag v1.1.0 && git push --tags`). O CI anexa o `.pkg`, o `.exe`, o `.zip` e o `.tar.gz` a uma Release do GitHub. Lembre de atualizar a versão em `project(Milion VERSION ...)` no `CMakeLists.txt`.
+- **Instalador local**: depois de compilar, `scripts/make_installer.sh` (macOS), `scripts/package_linux.sh` (Linux) ou `iscc /DVersao=X.Y.Z installer\windows\Milion.iss` (Windows, com o Inno Setup 6).
+- **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script. O `.exe` do Windows também não é assinado (o SmartScreen avisa na primeira vez).
 
 ## Limitações conhecidas e próximos passos
 
 - **Latência ~72 ms** no modo normal; para gravar ouvindo existe o modo de baixa latência (~32 ms com afinação, 0 ms sem). Abaixo disso a afinação precisaria de outro algoritmo (os grãos PSOLA de dois períodos são o limite).
 - **Prévia da afinação manual** toca só a afinação (sem o resto da cadeia).
 - **Detecção de tom** usa só a melodia; pode errar entre tons relativos.
-- **Windows/Linux**: o código é JUCE puro e deve compilar, mas ainda não foi testado nem está no CI.
 - Ideias: assinatura/notarização, mais perfis de microfone, presets em JSON.
