@@ -7,6 +7,7 @@
 #include "../Source/ui/PitchEditor.h"
 #include "../Source/ui/EqGraph.h"
 #include "../Source/ui/Help.h"
+#include "../Source/ui/MicMenu.h"
 #include "../Source/PluginEditor.h"
 
 namespace
@@ -543,6 +544,99 @@ public:
             int diff = 0; i = 0;
             for (auto* prm : p.getParameters()) diff += std::abs (prm->getValue() - before[(size_t) i++]) > 1e-6f;
             expectEquals (diff, 0);
+        }
+    }
+};
+
+// Base de violão em loop: acordes dedilhados a cada meio segundo, cordas soando umas sobre as
+// outras, sem nenhuma pausa. Nível moderado (cerca de -30 dBFS RMS), como uma trilha no GarageBand.
+static std::vector<float> guitarLoop (double seconds, float targetRmsDb, unsigned seed = 3)
+{
+    const int n = (int) (seconds * kSr), loopLen = (int) (2.0 * kSr);
+    std::vector<float> loop ((size_t) loopLen, 0.f);
+    const double chord[4][3] = { { 82.41, 123.47, 164.81 }, { 110.0, 164.81, 220.0 },
+                                 { 98.0, 146.83, 196.0 },   { 123.47, 185.0, 246.94 } };
+    juce::Random rnd ((juce::int64) seed);
+    for (int c = 0; c < 4; ++c)
+        for (int k = 0; k < 3; ++k)
+        {
+            const int onset = (int) (c * 0.5 * kSr) + k * 600;
+            for (int i = 0; i < loopLen; ++i)
+            {
+                // A corda continua soando depois do loop dar a volta (sem silêncio entre voltas).
+                const int idx = (onset + i) % loopLen;
+                const double t = i / kSr;
+                double v = 0;
+                for (int h = 1; h <= 6; ++h)
+                    v += std::sin (2.0 * juce::MathConstants<double>::pi * chord[c][k] * h * t) * std::exp (-t * (1.2 + 0.6 * h)) / h;
+                loop[(size_t) idx] += (float) v;
+            }
+        }
+    std::vector<float> x ((size_t) n);
+    for (int i = 0; i < n; ++i) x[(size_t) i] = loop[(size_t) (i % loopLen)] + 0.0005f * (rnd.nextFloat() * 2 - 1);
+    double e = 0; for (float v : x) e += (double) v * v;
+    const float g = std::pow (10.f, targetRmsDb / 20.f) / (float) std::sqrt (e / n);
+    for (auto& v : x) v *= g;
+    return x;
+}
+
+static float vecRmsDb (const std::vector<float>& x)
+{
+    double e = 0; for (float v : x) e += (double) v * v;
+    return (float) (10.0 * std::log10 (e / (double) x.size() + 1e-20));
+}
+
+class AnalyseTests : public juce::UnitTest
+{
+public:
+    AnalyseTests() : juce::UnitTest ("Analisar"_u, "Milion") {}
+    void runTest() override
+    {
+        using milion::dsp::Assistant;
+        beginTest ("Base de violão em loop, sem pausas, em nível moderado é analisada"_u);
+        {
+            const auto x = guitarLoop (10.0, -30.f);
+            const auto r = Assistant::analyse (x, kSr, true);
+            expect (r.valid, "deveria analisar, veio: " + r.summary);
+            expectWithinAbsoluteError (r.activeRmsDb, vecRmsDb (x), 3.f);
+            expect (! r.noiseMeasured);
+            // Sem pausas o piso não é medido: não pode cair dentro do violão (senão gate/redutor cortam o som).
+            expectLessThan (r.noiseFloorDb, r.activeRmsDb - 30.f);
+            expect (! r.summary.contains ("Pouco sinal"));
+
+            MilionProcessor p; setParam (p, "source", 1.f);
+            p.applyAnalysis (r);
+            expectLessThan (p.apvts.getRawParameterValue ("dnOn")->load(), 0.5f);
+            expectLessThan (p.apvts.getRawParameterValue ("gateOn")->load(), 0.5f);
+        }
+        beginTest ("Violão bem baixo (-45 dBFS) ainda é analisado"_u);
+        {
+            const auto r = Assistant::analyse (guitarLoop (10.0, -45.f), kSr, true);
+            expect (r.valid, r.summary);
+        }
+        beginTest ("Só chiado continua sendo pouco sinal"_u);
+        {
+            std::vector<float> x ((size_t) (10 * kSr));
+            juce::Random rnd (9);
+            for (auto& v : x) v = 0.0015f * (rnd.nextFloat() * 2 - 1); // ~ -61 dBFS
+            const auto r = Assistant::analyse (x, kSr, true);
+            expect (! r.valid);
+            expect (r.summary.contains ("Pouco sinal"));
+        }
+        beginTest ("Voz com pausas ainda mede o ruído de fundo"_u);
+        {
+            auto b = voiceLike (10.0, 220.f, 0.f, 5);
+            std::vector<float> x ((size_t) b.getNumSamples());
+            juce::Random rnd (4);
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                const bool pause = std::fmod (i / kSr, 2.5) > 1.8; // 0,7 s de pausa a cada 2,5 s
+                x[(size_t) i] = (pause ? 0.f : b.getSample (0, i)) + 0.001f * (rnd.nextFloat() * 2 - 1);
+            }
+            const auto r = Assistant::analyse (x, kSr, false);
+            expect (r.valid, r.summary);
+            expect (r.noiseMeasured);
+            expectWithinAbsoluteError (r.noiseFloorDb, -65.f, 6.f);
         }
     }
 };
@@ -1671,6 +1765,354 @@ public:
     }
 };
 
+// Meu microfone: curva própria do usuário, biblioteca de arquivos e edição no gráfico.
+class CustomMicTests : public juce::UnitTest
+{
+public:
+    CustomMicTests() : juce::UnitTest ("Meu microfone", "Milion") {}
+
+    static float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+
+    // Pasta temporária no lugar de ~/Music/Milion/Microfones (apagada no fim).
+    struct TempLibrary
+    {
+        juce::File dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("MilionMics", "");
+        TempLibrary() { dir.createDirectory(); milion::userMicFolderOverride() = dir; }
+        ~TempLibrary() { milion::userMicFolderOverride() = juce::File(); dir.deleteRecursively(); }
+    };
+
+    static milion::CustomMic boost1k (const juce::String& name)
+    {
+        auto m = milion::CustomMic::flat (name);
+        m.bands[2] = { milion::BandType::Peak, 1000.f, 9.f, 1.f };
+        return m;
+    }
+
+    // Nível de uma senoide depois do plugin, só com a correção do microfone.
+    float sineOut (MilionProcessor& p, float hz)
+    {
+        const int n = (int) (kSr * 0.5);
+        juce::AudioBuffer<float> in (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = 0.1f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / kSr);
+            in.setSample (0, i, v); in.setSample (1, i, v);
+        }
+        auto out = render (p, in);
+        return rmsDb (out, n / 2, n / 4);
+    }
+
+    void runTest() override
+    {
+        using milion::CustomMic;
+        TempLibrary lib;
+
+        beginTest ("A curva vai para o áudio e some ao voltar para Nenhum"_u);
+        {
+            MilionProcessor p;
+            allOff (p);
+            for (auto pid : { "dnOn", "gateOn", "riderOn", "breathOn", "veqOn" }) if (p.apvts.getParameter (pid) != nullptr) setParam (p, pid, 0);
+            const float flat = sineOut (p, 1000.f);
+            p.useCustomMic (boost1k ("Teste"));
+            expectEquals ((int) val (p, "micProfile"), milion::kCustomMicIndex);
+            expect (p.isCustomMicSelected());
+            expectWithinAbsoluteError (sineOut (p, 1000.f) - flat, 9.f, 1.f);
+            setParam (p, "micAmount", 50.f);
+            expectWithinAbsoluteError (sineOut (p, 1000.f) - flat, 4.5f, 1.f);
+            setParam (p, "micProfile", 0);
+            expectWithinAbsoluteError (sineOut (p, 1000.f) - flat, 0.f, 0.2f);
+        }
+
+        beginTest ("Salvar e reabrir o projeto mantém o microfone próprio"_u);
+        {
+            MilionProcessor a;
+            a.useCustomMic (boost1k ("Lapela do Igus"));
+            juce::MemoryBlock mb;
+            a.getStateInformation (mb);
+            MilionProcessor b;
+            b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (b.isCustomMicSelected());
+            expect (b.getCustomMic() == boost1k ("Lapela do Igus"));
+            expect (b.activeMicCurve() == boost1k ("Lapela do Igus"));
+        }
+
+        beginTest ("Cada modo (Voz/Violão) guarda a sua curva e o preset do usuário leva a curva junto"_u);
+        {
+            MilionProcessor p;
+            p.useCustomMic (boost1k ("Voz"));
+            p.switchSource (1);
+            p.useCustomMic (CustomMic::flat ("Violão"_u));
+            p.switchSource (0);
+            expectEquals (p.getCustomMic().name, juce::String ("Voz"));
+            p.switchSource (1);
+            expectEquals (p.getCustomMic().name, juce::String ("Violão"_u));
+
+            p.switchSource (0);
+            expect (milion::saveUserPreset (p.apvts, "Teste mic"));
+            p.setCustomMic (CustomMic::flat ("Outro"));
+            expect (milion::loadUserPreset (p.apvts, milion::userPresetFolder().getChildFile ("Teste mic.milionpreset")));
+            expect (p.getCustomMic() == boost1k ("Voz"));
+            milion::userPresetFolder().getChildFile ("Teste mic.milionpreset").deleteFile();
+        }
+
+        beginTest ("Biblioteca: salvar, listar, renomear e excluir"_u);
+        {
+            expect (milion::saveUserMic (boost1k ("Microfone ação: 1/2")));
+            expect (milion::saveUserMic (CustomMic::flat ("BM do estúdio"_u)));
+            auto all = milion::userMics();
+            expectEquals ((int) all.size(), 2);
+            expect (all[0].name == "BM do estúdio"_u);
+            expect (all[1] == boost1k ("Microfone ação: 1/2"));
+            expectEquals (milion::uniqueMicName ("BM do estúdio"_u), "BM do estúdio 2"_u);
+
+            expect (! milion::renameUserMic ("BM do estúdio"_u, "Microfone ação: 1/2"), "não sobrescreve outro"_u);
+            expect (milion::renameUserMic ("BM do estúdio"_u, "Condensador"));
+            expect (! milion::userMicExists ("BM do estúdio"_u) && milion::userMicExists ("Condensador"));
+            expectEquals (milion::loadUserMic (milion::userMicFile ("Condensador"))->name, juce::String ("Condensador"));
+            expect (milion::deleteUserMic ("Condensador"));
+            expect (milion::deleteUserMic ("Microfone ação: 1/2"));
+            expect (milion::userMics().empty());
+        }
+
+        beginTest ("Menu: criar a partir do microfone escolhido, renomear e excluir"_u);
+        {
+            MilionProcessor p;
+            int edits = 0;
+            milion::ui::MicCombo combo (p, [&edits] { ++edits; });
+            combo.selectIndex (2); // Lark A1
+            const auto m = combo.createMic ("Minha lapela");
+            expect (p.isCustomMicSelected());
+            expect (milion::userMicExists ("Minha lapela"));
+            for (size_t i = 0; i < 5; ++i)
+                expectWithinAbsoluteError (m.bands[i].gainDb, milion::micProfiles()[2].bands[i].gainDb, 0.001f);
+            expectEquals (combo.createMic ("Minha lapela").name, juce::String ("Minha lapela 2"));
+
+            auto menu = combo.buildMenu();
+            int libItems = 0, ticked = 0;
+            for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            {
+                const auto& item = it.getItem();
+                if (item.itemID >= milion::ui::MicCombo::kLibraryBase && item.itemID < milion::ui::MicCombo::kNewMic) ++libItems;
+                if (item.isTicked) ++ticked;
+            }
+            expectEquals (libItems, 2);
+            expectEquals (ticked, 1);
+
+            expect (combo.renameCurrent ("Lark do Igus"));
+            expectEquals (p.getCustomMic().name, juce::String ("Lark do Igus"));
+            expect (! milion::userMicExists ("Minha lapela 2") && milion::userMicExists ("Lark do Igus"));
+            expect (! combo.renameCurrent ("Minha lapela"), "nome já usado"_u);
+
+            combo.deleteCurrent();
+            expect (! milion::userMicExists ("Lark do Igus"));
+            expectEquals ((int) val (p, "micProfile"), 0);
+            milion::deleteUserMic ("Minha lapela");
+        }
+
+        beginTest ("Gráfico: arrastar uma banda muda a curva e salva o arquivo"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            p.useCustomMic (CustomMic::flat ("Arrastado"));
+            milion::saveUserMic (p.getCustomMic());
+            ed.openManual (MilionEditor::Manual::Input);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr);
+            int band = -1, amount = -1;
+            for (int i = 0; i < g->numHandles(); ++i)
+            {
+                if (g->handle (i).label == "Faixa 2") band = i;
+                if (g->handle (i).label == "Corr. mic") amount = i;
+            }
+            expect (band >= 0 && amount >= 0);
+            expect (g->handle (band).enabled());
+            expect (! g->handle (amount).enabled(), "no Meu microfone os pontos são as bandas"_u);
+
+            // Soltar no mesmo lugar não muda nada.
+            const auto before = p.getCustomMic();
+            g->simulateDrag (band, g->handle (band).position());
+            expectWithinAbsoluteError (p.getCustomMic().bands[2].freq, before.bands[2].freq, before.bands[2].freq * 0.01f);
+            expectWithinAbsoluteError (p.getCustomMic().bands[2].gainDb, 0.f, 0.05f);
+
+            // Para cima: ganho positivo, que chega ao arquivo e ao áudio.
+            const auto pos = g->handle (band).position();
+            g->simulateDrag (band, { pos.x, pos.y - 80.f });
+            const float gain = p.getCustomMic().bands[2].gainDb;
+            expectGreaterThan (gain, 2.f);
+            expectLessOrEqual (gain, CustomMic::kMaxDb);
+            expectWithinAbsoluteError (milion::loadUserMic (milion::userMicFile ("Arrastado"))->bands[2].gainDb, gain, 0.001f);
+
+            setParam (p, "micProfile", 1);
+            expect (! g->handle (band).enabled(), "bandas só aparecem no Meu microfone"_u);
+            milion::deleteUserMic ("Arrastado");
+        }
+
+        beginTest ("Arquivo estragado ou de outra coisa não quebra a lista"_u);
+        {
+            lib.dir.getChildFile ("ruim.milionmic").replaceWithText ("<isso nao e um microfone/>");
+            lib.dir.getChildFile ("vazio.milionmic").replaceWithText ("");
+            expect (milion::userMics().empty());
+            expect (! milion::CustomMic::fromTree (juce::ValueTree ("Outro")).has_value());
+        }
+    }
+};
+
+// Proteção contra estouro: limitador true peak no fim da cadeia.
+class ProtectionTests : public juce::UnitTest
+{
+public:
+    ProtectionTests() : juce::UnitTest ("Proteção contra estouro"_u, "Milion") {}
+
+    static float tpDb (const juce::AudioBuffer<float>& b, int start = 0)
+    {
+        float pk = 0;
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            pk = std::max (pk, milion::dsp::Limiter::truePeak (b.getReadPointer (c), b.getNumSamples(), start, b.getNumSamples() - 64));
+        return milion::dsp::gainToDb (pk);
+    }
+
+    // Seno em fs/4 com fase de 45°: as amostras ficam em 0,707 do pico, mas entre elas o sinal chega a 1.
+    static juce::AudioBuffer<float> intersampleSine (float amp, double seconds = 0.5)
+    {
+        const int n = (int) (seconds * kSr);
+        juce::AudioBuffer<float> b (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = amp * (float) std::sin (juce::MathConstants<double>::halfPi * i + juce::MathConstants<double>::pi / 4);
+            b.setSample (0, i, v); b.setSample (1, i, v * 0.8f);
+        }
+        return b;
+    }
+
+    void runTest() override
+    {
+        beginTest ("Sinal 12 dB acima do máximo não passa do teto, nem entre as amostras"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr);
+            auto b = intersampleSine (4.f);
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            const float out = tpDb (b, 4096);
+            logMessage ("true peak de saída: " + juce::String (out, 2) + " dBTP");
+            expectLessOrEqual (out, -0.9f);
+            expectGreaterThan (out, -2.f, "não deve abaixar mais que o necessário");
+            expect (lim.takeInputPeak() > 3.9f, "mede o pico verdadeiro de entrada");
+        }
+
+        beginTest ("Pico isolado (transiente) também fica abaixo do teto"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr);
+            juce::AudioBuffer<float> b (2, 8192); b.clear();
+            // Ataque de 3 kHz que começa do nada em +9,5 dB (como uma batida ou consoante forte).
+            for (int i = 4000; i < 4400; ++i)
+            {
+                const float v = 3.f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 3000.0 * (i - 4000) / kSr) * std::exp (-(float) (i - 4000) / 200.f);
+                b.setSample (0, i, v); b.setSample (1, i, -v);
+            }
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            expectLessOrEqual (tpDb (b), -0.9f);
+        }
+
+        beginTest ("Abaixo do teto o som passa intacto (só atrasado)"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr);
+            auto in = voiceLike (1.0);
+            in.applyGain (0.5f / std::max (0.01f, in.getMagnitude (0, in.getNumSamples())));
+            auto b = in;
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            const int lat = lim.lookaheadLatency();
+            double e = 0;
+            for (int i = lat; i < b.getNumSamples(); ++i) e = std::max (e, (double) std::abs (b.getSample (0, i) - in.getSample (0, i - lat)));
+            expectLessThan ((float) e, 1.0e-6f);
+            expectWithinAbsoluteError (lim.getGainReductionDb(), 0.f, 1.0e-4f);
+        }
+
+        beginTest ("Sem antecipação (baixa latência): sem atraso e com teto rígido"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr); lim.setLookahead (false);
+            expectEquals (lim.latencySamples(), 0);
+            auto b = intersampleSine (4.f);
+            lim.process (b.getArrayOfWritePointers(), 2, b.getNumSamples(), -1.f);
+            expectLessOrEqual (milion::dsp::gainToDb (b.getMagnitude (0, b.getNumSamples())), -1.f + 1.0e-4f);
+        }
+
+        // Tudo que soma volume no máximo: saída +24 dB, reverb, estéreo aberto e metade do som seco por cima.
+        auto hot = [] (MilionProcessor& p, bool protect)
+        {
+            setParam (p, "outGain", 24.f); setParam (p, "rvbOn", 1); setParam (p, "rvbMix", 60.f);
+            setParam (p, "width", 180.f); setParam (p, "mix", 60.f); setParam (p, "inGain", 6.f);
+            setParam (p, "limOn", protect ? 1.f : 0.f);
+        };
+        const auto in = voiceLike (2.0);
+
+        beginTest ("No plugin: som muito alto não passa de -1 dBTP com a proteção ligada (padrão)"_u);
+        {
+            MilionProcessor p;
+            expect (p.apvts.getRawParameterValue ("limOn")->load() > 0.5f, "a proteção vem ligada");
+            hot (p, true);
+            const auto out = render (p, in);
+            expect (allFinite (out));
+            const float tp = tpDb (out, 2048);
+            logMessage ("true peak com proteção: " + juce::String (tp, 2) + " dBTP");
+            expectLessOrEqual (tp, -0.9f);
+            expect (p.meters.saved.load(), "avisa que segurou picos");
+            expect (! p.meters.clipped.load());
+            p.resetClipIndicators();
+            expect (! p.meters.saved.load());
+        }
+
+        beginTest ("No plugin: com a proteção desligada estoura e acende o aviso"_u);
+        {
+            MilionProcessor p; hot (p, false);
+            const auto out = render (p, in);
+            expectGreaterThan (milion::dsp::gainToDb (out.getMagnitude (0, out.getNumSamples())), 0.f);
+            expect (p.meters.clipped.load(), "a luz de estouro acende");
+        }
+
+        beginTest ("No plugin: baixa latência também segura o pico"_u);
+        {
+            MilionProcessor p; p.setLowLatency (true); hot (p, true);
+            const auto out = render (p, in);
+            expectEquals (p.getLatencySamples(), 0);
+            expectLessOrEqual (milion::dsp::gainToDb (out.getMagnitude (0, out.getNumSamples())), -1.f + 1.0e-4f);
+        }
+
+        beginTest ("Ligar ou desligar a proteção não muda a latência nem desalinha o som seco"_u);
+        {
+            MilionProcessor a; allOff (a);
+            const auto outOff = render (a, in);
+            const int latOff = a.getLatencySamples();
+            MilionProcessor b; allOff (b); setParam (b, "limOn", 1);
+            const auto outOn = render (b, in);
+            expectEquals (b.getLatencySamples(), latOff);
+            expectLessThan (residualDb (outOn, outOff), -80.f);
+            // Mix 50%: seco e processado alinhados (sem filtro pente).
+            MilionProcessor c; allOff (c); setParam (c, "mix", 50.f);
+            expectLessThan (residualDb (render (c, in), outOff), -80.f);
+        }
+
+        beginTest ("Botão Proteção: estado, aviso de estouro e clique que liga e zera"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            auto& btn = ed.getProtectionButton();
+            expect (btn.isVisible());
+            btn.refresh();
+            expectEquals (btn.getText(), juce::String ("Proteção ligada"_u));
+            btn.click();
+            expect (p.apvts.getRawParameterValue ("limOn")->load() < 0.5f);
+            expectEquals (btn.getText(), juce::String ("Proteção desligada"_u));
+            p.meters.clipped.store (true);
+            btn.refresh();
+            expect (btn.showsClip());
+            expect (btn.getText().startsWith ("Estourou"));
+            btn.click();
+            expect (p.apvts.getRawParameterValue ("limOn")->load() > 0.5f, "um clique liga a proteção");
+            expect (! p.meters.clipped.load(), "e apaga o aviso");
+            expect (! btn.showsClip());
+        }
+    }
+};
+
 static InterfaceTests interfaceTests;
 static NullTests nullTests;
 static ModeTests modeTests;
@@ -1679,6 +2121,7 @@ static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
 static StateTests stateTests;
 static MatchTests matchTests;
+static AnalyseTests analyseTests;
 static ManualEditTests manualEditTests;
 static PlatformTests platformTests;
 static PianoRollTests pianoRollTests;
@@ -1687,6 +2130,8 @@ static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
 static RiderBreathTests riderBreathTests;
 static PresetFeatureTests presetFeatureTests;
+static CustomMicTests customMicTests;
+static ProtectionTests protectionTests;
 
 int main()
 {

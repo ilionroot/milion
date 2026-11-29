@@ -17,11 +17,65 @@ MilionProcessor::MilionProcessor()
             params[wp->getParameterID().toStdString()] = apvts.getRawParameterValue (wp->getParameterID());
 
     for (auto* e : { &pitch, &pitchLow }) { e->notes = &notes; e->capture = &capture; }
+    syncCustomMic();
+    apvts.state.addListener (this);
+}
+
+CustomMic MilionProcessor::getCustomMic() const
+{
+    if (auto m = CustomMic::fromTree (apvts.state.getChildWithName (CustomMic::kType))) return *m;
+    return CustomMic::flat();
+}
+
+void MilionProcessor::setCustomMic (const CustomMic& m)
+{
+    auto t = apvts.state.getChildWithName (CustomMic::kType);
+    if (t.isValid()) m.writeTo (t);
+    else apvts.state.appendChild (m.toTree(), nullptr);
+    syncCustomMic(); // garante, mesmo se o estado foi trocado por outro objeto
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void MilionProcessor::useCustomMic (const CustomMic& m)
+{
+    setCustomMic (m);
+    if (auto* prm = apvts.getParameter (id::micProfile))
+    {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) kCustomMicIndex));
+        prm->endChangeGesture();
+    }
+}
+
+CustomMic MilionProcessor::activeMicCurve() const
+{
+    const int i = choice (id::micProfile);
+    if (i == kCustomMicIndex) return getCustomMic();
+    const auto& p = micProfiles()[(size_t) juce::jlimit (0, kCustomMicIndex - 1, i)];
+    return { p.name, p.bands };
+}
+
+float MilionProcessor::micNoiseHintDb() const
+{
+    const int i = choice (id::micProfile);
+    return i >= 0 && i < kCustomMicIndex ? micProfiles()[(size_t) i].noiseHintDb : 0.f;
+}
+
+void MilionProcessor::syncCustomMic()
+{
+    const auto m = getCustomMic();
+    for (size_t i = 0; i < customBands.size(); ++i)
+    {
+        customBands[i].type.store ((int) m.bands[i].type);
+        customBands[i].freq.store (m.bands[i].freq);
+        customBands[i].gainDb.store (m.bands[i].gainDb);
+        customBands[i].q.store (m.bands[i].q);
+    }
 }
 
 int MilionProcessor::latencyFor (bool lowLatencyMode, bool engineInPath) const
 {
-    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency();
+    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency() + limiter.lookaheadLatency();
     return engineInPath ? pitchLow.getLatency() : 0;
 }
 
@@ -73,6 +127,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     for (auto& d : pitchBypassDelay) d.prepare (pitch.getLatency() + 8);
     for (auto& d : dryDelay) d.prepare (latencyFor (false, true) + 8);
     lastLowLatency = lowLatency.load();
+    limiter.setLookahead (! lastLowLatency);
+    limiter.reset();
     totalLatency = latencyFor (lastLowLatency, engineFeedsOutput());
     activeLatency.store (totalLatency);
     cancelPendingUpdate();
@@ -105,7 +161,15 @@ void MilionProcessor::updateModules()
     gate.set (p (id::gateThresh), p (id::gateRange), on (id::gateAuto));
 
     // Microfone e violão
-    micEq.set (micProfiles()[(size_t) juce::jlimit (0, 3, choice (id::micProfile))], p (id::micAmount) / 100.f);
+    if (const int mi = choice (id::micProfile); mi == kCustomMicIndex)
+    {
+        struct { std::array<MicBand, 5> bands; } custom;
+        for (size_t i = 0; i < custom.bands.size(); ++i)
+            custom.bands[i] = { (BandType) customBands[i].type.load(), customBands[i].freq.load(), customBands[i].gainDb.load(), customBands[i].q.load() };
+        micEq.set (custom, p (id::micAmount) / 100.f);
+    }
+    else
+        micEq.set (micProfiles()[(size_t) juce::jlimit (0, kCustomMicIndex - 1, mi)], p (id::micAmount) / 100.f);
     const int gi = juce::jlimit (0, 1, choice (id::gtrString)) * 2 + juce::jlimit (0, 1, choice (id::gtrPickup));
     gtrEq.set (guitarProfiles()[(size_t) gi], guitar ? p (id::gtrAmount) / 100.f : 0.f);
 
@@ -266,6 +330,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             harmMixer.reset();
             if (! low) denoiser.reset();
             for (auto& d : pitchBypassDelay) d.reset();
+            limiter.setLookahead (! low);
             lastLowLatency = low;
         }
         if (want != totalLatency)
@@ -318,11 +383,12 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         work.applyGainRamp (0, 0, n, inGainSm, inTarget); work.applyGainRamp (1, 0, n, inGainSm, inTarget);
         inGainSm = inTarget;
 
-        // Cópia seca para o Mix geral (alinhada pela latência total).
+        // Cópia seca para o Mix geral (alinhada pela latência até a proteção, que fica depois do mix).
+        const int dryLatency = totalLatency - limiter.latencySamples();
         for (int c = 0; c < 2; ++c)
         {
             float* d = dry.getWritePointer (c);
-            for (int i = 0; i < n; ++i) { dryDelay[(size_t) c].push (w[c][i]); d[i] = dryDelay[(size_t) c].readInt (totalLatency); }
+            for (int i = 0; i < n; ++i) { dryDelay[(size_t) c].push (w[c][i]); d[i] = dryDelay[(size_t) c].readInt (dryLatency); }
         }
 
         // Assistente ouve o sinal cru (após o ganho de entrada).
@@ -467,9 +533,6 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         work.applyGainRamp (0, 0, n, outGainSm, outTarget); work.applyGainRamp (1, 0, n, outGainSm, outTarget);
         outGainSm = outTarget;
 
-        if (on (id::limOn)) limiter.process (w, 2, n, p (id::limCeiling));
-        meters.limGr.store (on (id::limOn) ? limiter.getGainReductionDb() : 0.f);
-
         // Mix geral.
         const float mixT = p (id::mix) / 100.f;
         for (int c = 0; c < 2; ++c)
@@ -482,6 +545,14 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             }
         }
         mixSm = mixT;
+
+        // Proteção contra estouro: o último estágio, depois de tudo que soma volume (efeitos,
+        // estéreo, saída e o mix com o som seco). Mesmo desligada mantém o atraso (latência fixa).
+        const bool protect = on (id::limOn);
+        limiter.process (w, 2, n, p (id::limCeiling), protect);
+        meters.limGr.store (protect ? limiter.getGainReductionDb() : 0.f);
+        if (limiter.takeInputPeak() > 1.0f && protect) meters.saved.store (true);
+        if (limiter.takeOutputPeak() > 1.0f) meters.clipped.store (true);
 
         meters.outDb.store (peakDb (work, 2, n));
 
@@ -536,7 +607,7 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     set (id::compThresh, juce::jlimit (-60.f, 0.f, lvl + 1.0f));
 
     // Ruído: liga limpeza quando o piso é alto (lapela e celular costumam precisar).
-    const float noiseHint = micProfiles()[(size_t) juce::jlimit (0, 3, choice (id::micProfile))].noiseHintDb;
+    const float noiseHint = micNoiseHintDb();
     const float gainAfter = on (id::autoLevel) ? cur (id::autoLevelTarget) - r.activeRmsDb : 0.f;
     if (r.noiseFloorDb + noiseHint > -58.f)
     {

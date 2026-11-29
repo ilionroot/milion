@@ -166,7 +166,10 @@ inline juce::String module (const juce::String& title)
           "• Saída: volume final do plugin.\n"
           "• Processado: mistura a voz original (0%) com a processada (100%).\n"
           "• Estéreo: abre (mais de 100%) ou fecha (menos de 100%) a imagem entre esquerda e direita.\n"
-          "• Limitador / Teto: impedem que o som passe do máximo e distorça (clipe)."_u },
+          "• Proteção / Teto: impedem que o som passe do máximo e distorça (estouro). A proteção é o último passo do plugin, "
+          "depois de reverb, delay, dobra, estéreo, Saída e Processado, e mede também os picos entre as amostras (true peak). "
+          "Ela fica ligada por padrão; o botão Proteção na barra de baixo mostra o estado em todas as abas "
+          "(verde = protegido, laranja = segurando um pico, vermelho = estourou com a proteção desligada)."_u },
         { "Referência"_u,
           "Iguala a sonoridade da sua faixa à de um áudio de referência (uma voz ou violão com o som que você quer).\n\n"
           "1. Carregue o áudio de referência.\n"
@@ -221,7 +224,7 @@ inline juce::String param (const juce::String& pid)
         { "inGain", "Volume que entra no plugin."_u },
         { "autoLevel", "Ajusta sozinho o volume médio da voz para o Alvo."_u },
         { "autoLevelTarget", "Volume médio desejado para o nível automático."_u },
-        { "micProfile", "Seu microfone: corrige os defeitos típicos dele."_u },
+        { "micProfile", "Seu microfone: corrige os defeitos típicos dele. Em \"Novo microfone...\" você cria o seu e desenha a curva no gráfico."_u },
         { "micAmount", "Quanto da correção do microfone usar."_u },
         { "gtrString", "Violão de cordas de aço ou de nylon (modo Violão)."_u },
         { "gtrPickup", "Violão gravado com microfone ou plugado no cabo (modo Violão)."_u },
@@ -314,7 +317,7 @@ inline juce::String param (const juce::String& pid)
         { "outGain", "Volume final."_u },
         { "mix", "0% = voz original, 100% = processada."_u },
         { "width", "Abre ou fecha o estéreo (100% = normal)."_u },
-        { "limOn", "Impede que o som passe do máximo e distorça."_u },
+        { "limOn", "Proteção contra estouro: nenhum pico passa do Teto, nem entre as amostras. Deixe ligada."_u },
         { "limCeiling", "Volume máximo permitido na saída."_u },
         { "riderOn", "Liga o vocal rider: sobe as sílabas fracas e desce as fortes antes do compressor."_u },
         { "riderAmount", "Quanto da diferença de volume ele corrige (100% = tudo)."_u },

@@ -37,13 +37,13 @@ O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas,
 
 ## Baixa latência (para gravar)
 
-Normalmente o Milion trabalha ~72 ms "à frente" do som: a afinação e a redução de ruído precisam ouvir um pouco do futuro. Para mixar não importa (a DAW compensa), mas para gravar ouvindo o plugin no fone o atraso atrapalha.
+Normalmente o Milion trabalha ~74 ms "à frente" do som: a afinação e a redução de ruído precisam ouvir um pouco do futuro. Para mixar não importa (a DAW compensa), mas para gravar ouvindo o plugin no fone o atraso atrapalha.
 
 Ligue **Baixa latência** no canto direito da barra de baixo antes de gravar:
 
 | | Latência a 44,1 kHz |
 |---|---|
-| Normal | ~72 ms |
+| Normal | ~74 ms |
 | Baixa latência, com Afinação ou Harmonias ligadas | ~32 ms |
 | Baixa latência, sem Afinação nem Harmonias | **0 ms** |
 
@@ -54,6 +54,19 @@ O que muda enquanto ela está ligada:
 - O botão vale para o projeto inteiro: não muda ao trocar de preset nem entre Voz e Violão/Guitarra, e fica salvo com o projeto.
 
 Depois de gravar, desligue para mixar com a qualidade máxima. A latência atual aparece sempre na barra de baixo.
+
+## Proteção contra estouro
+
+O botão **Proteção** na barra de baixo (aparece em todas as abas, inclusive no Simples) garante que o som nunca passe do máximo e distorça. Ela vem **ligada** e você não precisa mexer em nada:
+
+| Luz | O que quer dizer |
+|---|---|
+| 🟢 Verde, "Proteção ligada" | Tudo certo: nenhum pico passa do Teto (-1 dB). |
+| 🟠 Laranja | Está segurando um pico agora. "Proteção: muito alto" = está segurando muito: abaixe a **Saída** ou o **Processado** para soar mais natural. |
+| ⚪ Apagada, "Proteção desligada" | Sem proteção: se algo somar volume demais, o som pode estourar. |
+| 🔴 Vermelha, "Estourou! Ligar proteção" | O som passou do máximo com a proteção desligada. Um clique liga a proteção e apaga o aviso. |
+
+Ela é o último passo do plugin, depois de reverb, delay, dobra, estéreo, Saída e Processado, então nada que você aumente consegue estourar. Mede também os picos que aparecem *entre* as amostras (true peak, como pedem os serviços de streaming) e antecipa 1,5 ms para segurar o pico sem distorcer. O **Teto** fica no bloco **Saída** (padrão -1 dB). No modo Baixa latência ela segura sem antecipar (sem somar latência).
 
 ## Fluxo recomendado
 
@@ -113,7 +126,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no Editar. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
-| **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e limitador. |
+| **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e Proteção contra estouro (com o Teto). |
 
 ### Edição manual (gráficos)
 
@@ -122,7 +135,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 Todos os blocos da página Mix têm o botão **Editar** no cabeçalho. No EQ corretivo e no Timbre ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
-- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
+- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático. Com um microfone seu escolhido, os pontos viram as 5 bandas da curva dele (veja [Criar o seu microfone](#criar-o-seu-microfone)).
 - **Limpeza**: o filtro de graves (arraste o corte), a faixa vigiada pelo anti-pop (frequência e sensibilidade) e os entalhes do anti-zumbido.
 - **Compressor**: curva de entrada x saída (arraste o limiar, a razão na ponta direita e o joelho na base) e o desenho do ataque e do relaxamento. O ponto verde é o seu som ao vivo. A curva mostra o que o estilo realmente usa: no Bus a razão para em 4:1, no Óptico o joelho é de pelo menos 10 dB, no Limitador razão e ataque são fixos. A linha tracejada é o que os botões pedem.
 - **Ruído e gate**: curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
@@ -226,10 +239,19 @@ Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do 
 | **BM-800** | Perfil "BM-800" + preset *BM-800 Ajustado*. Corta a aspereza de 5–9 kHz e o "encaixotado". |
 | **Hollyland Lark A1 (lapela)** | Perfil "Lark A1" + *Lapela Lark A1*. Remove a ressonância do peito e devolve presença. Liga a limpeza de ruído. |
 | **Samsung S25 Ultra** | Perfil "S25 Ultra" + *Celular S25 Ultra*. Devolve corpo e suaviza o processamento do celular. |
+| **Outro microfone (o seu)** | No menu do microfone, **Novo microfone...**. Veja abaixo. |
+
+### Criar o seu microfone
+
+1. No bloco **Entrada**, abra o menu do microfone e escolha **Novo microfone...**. Dê um nome. Ele começa com a curva do microfone escolhido naquele momento (escolha antes o perfil mais parecido com o seu, ou *Nenhum* para começar plano).
+2. O gráfico da Entrada abre com **5 pontos** na linha cinza: Graves, Faixa 1, Faixa 2, Faixa 3 e Agudos. Arraste para os lados (frequência) e para cima ou para baixo (ganho, até ±12 dB). A roda do mouse muda a largura (Q) da faixa, Shift dá ajuste fino e o duplo clique volta a banda para 0 dB.
+3. Pronto: cada ajuste fica salvo na hora. O botão **Correção mic** continua dosando quanto da curva usar.
+
+Os seus microfones aparecem em **Meus microfones**, no mesmo menu, em qualquer projeto. No menu também ficam **Editar curva...**, **Renomear...** e **Excluir...**. Eles ficam em arquivos `.milionmic` na pasta `Música/Milion/Microfones` (dá para copiar para outro computador). A curva também vai junto com o projeto e com os presets salvos, então um projeto aberto em outro computador soa igual; lá ela aparece como "(deste projeto)".
 
 ## Perguntas frequentes
 
-**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~72 ms de latência (afinação e limpeza de ruído trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, ligue **Baixa latência** na barra de baixo (~32 ms com afinação, 0 ms sem). Veja [Baixa latência](#baixa-latência-para-gravar).
+**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~74 ms de latência (afinação e limpeza de ruído trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, ligue **Baixa latência** na barra de baixo (~32 ms com afinação, 0 ms sem). Veja [Baixa latência](#baixa-latência-para-gravar).
 
 **O Analisar ficou em "Ouvindo 0%".** Ele só ouve enquanto há som chegando na faixa. Dê play num trecho com voz.
 

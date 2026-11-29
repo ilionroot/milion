@@ -65,6 +65,8 @@ public:
         std::function<bool()> enabled = [] { return true; };
         std::function<void (float)> wheel;                   // opcional
         bool hideWhenDisabled = false;                       // some em vez de ficar cinza
+        std::function<void()> reset;                         // duplo clique em ponto sem parâmetro (opcional)
+        std::function<void()> done;                          // fim de uma edição: soltar, duplo clique, roda (opcional)
     };
 
     GraphView() { startTimerHz (30); setRepaintsOnMouseActivity (true); }
@@ -78,6 +80,7 @@ public:
         for (auto* l : h.links) l->begin();
         h.dragTo (to);
         for (auto* l : h.links) l->end();
+        if (h.done) h.done();
     }
 
 protected:
@@ -161,14 +164,22 @@ protected:
     void mouseUp (const juce::MouseEvent&) override
     {
         if (active >= 0)
+        {
             for (auto* l : handles[(size_t) active].links) l->end();
+            if (handles[(size_t) active].done) handles[(size_t) active].done();
+        }
         active = -1;
         repaint();
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         if (const int i = hit (e.position); i >= 0)
-            for (auto* l : handles[(size_t) i].links) l->reset();
+        {
+            auto& h = handles[(size_t) i];
+            for (auto* l : h.links) l->reset();
+            if (h.reset) h.reset();
+            if (h.done) h.done();
+        }
     }
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
@@ -185,6 +196,7 @@ protected:
             l->set (r.convertFrom0to1 (juce::jlimit (0.f, 1.f, r.convertTo0to1 (l->get()) + (w.deltaY > 0 ? 0.02f : -0.02f))));
         }
         for (auto* l : h.links) l->end();
+        if (h.done) h.done();
     }
 
 private:
@@ -1278,7 +1290,46 @@ public:
                          micAmt.set (solveMonotonic (0.f, 100.f, t, [this] (float a) { return micDb (a); }));
                      },
                      [this] { return micAmt.text(); },
-                     [this] { return micIndex() > 0; }, {}, true });
+                     // No "Meu microfone" os pontos são as bandas da curva; a intensidade fica no botão.
+                     [this] { return micIndex() > 0 && ! custom(); }, {}, true });
+        // Meu microfone: um ponto por banda. Arrastar = frequência e ganho, roda = largura (Q),
+        // duplo clique = banda em 0 dB. Cada edição fica salva no arquivo do microfone.
+        for (int b = 0; b < 5; ++b)
+        {
+            Handle h;
+            h.label = CustomMic::bandLabel (b);
+            h.position = [this, b] { const auto& band = proc.getCustomMic().bands[(size_t) b];
+                                     return juce::Point<float> (fx.toPx (band.freq), yd.toPx (band.gainDb)); };
+            h.dragTo = [this, b] (juce::Point<float> m)
+            {
+                auto mic = proc.getCustomMic();
+                auto& band = mic.bands[(size_t) b];
+                band.freq = fx.fromPx (m.x);
+                band.gainDb = std::round (yd.fromPx (m.y) * 10.f) / 10.f;
+                band = CustomMic::clamp (band);
+                proc.setCustomMic (mic);
+            };
+            h.readout = [this, b]
+            {
+                const auto& band = proc.getCustomMic().bands[(size_t) b];
+                return (band.freq >= 1000.f ? juce::String (band.freq / 1000.f, 2) + " kHz" : juce::String (juce::roundToInt (band.freq)) + " Hz")
+                       + ", " + (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB"
+                       + (band.type == BandType::Peak ? ", Q " + juce::String (band.q, 2) : juce::String (" (prateleira)"));
+            };
+            h.enabled = [this] { return custom(); };
+            h.wheel = [this, b] (float dy)
+            {
+                auto mic = proc.getCustomMic();
+                auto& band = mic.bands[(size_t) b];
+                band.q = band.q * (dy > 0 ? 1.12f : 1.f / 1.12f);
+                band = CustomMic::clamp (band);
+                proc.setCustomMic (mic);
+            };
+            h.reset = [this, b] { auto mic = proc.getCustomMic(); mic.bands[(size_t) b].gainDb = 0.f; proc.setCustomMic (mic); };
+            h.done = [this] { saveUserMic (proc.getCustomMic()); };
+            h.hideWhenDisabled = true;
+            addHandle (std::move (h));
+        }
         addHandle ({ "Corr. violão"_u, { &gtrAmt },
                      [this] { return juce::Point<float> (fx.toPx (gtrHz()), yd.toPx (gtrDb (gtrAmt.get()))); },
                      [this] (juce::Point<float> m)
@@ -1331,7 +1382,7 @@ protected:
             return p;
         };
         const float ma = micAmt.get() / 100.f, ga = guitar() ? gtrAmt.get() / 100.f : 0.f;
-        const auto& mic = micProfiles()[(size_t) micIndex()];
+        const auto mic = proc.activeMicCurve();
         const auto& gp = guitarProfiles()[(size_t) gtrIndex()];
         if (guitar())
         {
@@ -1340,13 +1391,16 @@ protected:
         }
         if (micIndex() > 0)
         {
-            g.setColour (colours::dim);
-            g.strokePath (trace ([&] (float hz) { return (float) dsp::ProfileEq::magnitudeDb (mic, ma, kSr, hz); }), juce::PathStrokeType (1.3f));
+            // No "Meu microfone" o cinza é o desenho da curva (100%), onde ficam os pontos das bandas.
+            const float shown = custom() ? 1.f : ma;
+            g.setColour (custom() ? colours::text.withAlpha (0.55f) : colours::dim);
+            g.strokePath (trace ([&] (float hz) { return (float) dsp::ProfileEq::magnitudeDb (mic, shown, kSr, hz); }), juce::PathStrokeType (custom() ? 1.6f : 1.3f));
         }
         g.setColour (colours::amber);
         g.strokePath (trace ([&] (float hz) { return (float) (dsp::ProfileEq::magnitudeDb (mic, ma, kSr, hz) + dsp::ProfileEq::magnitudeDb (gp, ga, kSr, hz)); }),
                       juce::PathStrokeType (2.2f));
-        juce::String legend = micIndex() > 0 ? "cinza = microfone " + mic.name : juce::String ("microfone: Nenhum");
+        juce::String legend = custom() ? "cinza = curva de " + mic.name + " (arraste as bandas)"
+                            : micIndex() > 0 ? "cinza = microfone " + mic.name : juce::String ("microfone: Nenhum");
         if (guitar()) legend << "   verde = " << gp.name;
         legend << "   laranja = total";
         caption (g, legend, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
@@ -1359,7 +1413,8 @@ private:
     static constexpr double kSr = 48000.0;
     float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
     bool guitar() const { return (int) raw (id::source) == 1; }
-    int micIndex() const { return juce::jlimit (0, 3, (int) raw (id::micProfile)); }
+    int micIndex() const { return juce::jlimit (0, kCustomMicIndex, (int) raw (id::micProfile)); }
+    bool custom() const { return micIndex() == kCustomMicIndex; }
     int gtrIndex() const { return juce::jlimit (0, 1, (int) raw (id::gtrString)) * 2 + juce::jlimit (0, 1, (int) raw (id::gtrPickup)); }
     // Frequência onde a curva mais se afasta de 0 dB (é onde fica o ponto).
     template <typename Prof> static float peakHz (const Prof& pr)
@@ -1369,17 +1424,17 @@ private:
             if (const float a = (float) std::abs (dsp::ProfileEq::magnitudeDb (pr, 1.f, kSr, hz)); a > bestAbs) { bestAbs = a; best = hz; }
         return best;
     }
-    float micHz() const { return peakHz (micProfiles()[(size_t) micIndex()]); }
+    float micHz() const { return peakHz (proc.activeMicCurve()); }
     float gtrHz() const { return peakHz (guitarProfiles()[(size_t) gtrIndex()]); }
     float micDb (float pct) const
     {
-        return (float) (dsp::ProfileEq::magnitudeDb (micProfiles()[(size_t) micIndex()], pct / 100.f, kSr, micHz())
+        return (float) (dsp::ProfileEq::magnitudeDb (proc.activeMicCurve(), pct / 100.f, kSr, micHz())
                         + (guitar() ? dsp::ProfileEq::magnitudeDb (guitarProfiles()[(size_t) gtrIndex()], gtrAmt.get() / 100.f, kSr, micHz()) : 0.0));
     }
     float gtrDb (float pct) const
     {
         return (float) (dsp::ProfileEq::magnitudeDb (guitarProfiles()[(size_t) gtrIndex()], pct / 100.f, kSr, gtrHz())
-                        + dsp::ProfileEq::magnitudeDb (micProfiles()[(size_t) micIndex()], micAmt.get() / 100.f, kSr, gtrHz()));
+                        + dsp::ProfileEq::magnitudeDb (proc.activeMicCurve(), micAmt.get() / 100.f, kSr, gtrHz()));
     }
 
     MilionProcessor& proc;

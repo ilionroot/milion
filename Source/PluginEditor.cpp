@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Presets.h"
+#include "ui/MicMenu.h"
 
 using namespace milion;
 using namespace milion::ui;
@@ -62,9 +63,9 @@ static void buildModulationPanel (ModulePanel& m)
      .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profundidade").knob (id::chMix, "Mistura").knob (id::chWidth, "Estéreo"_u);
 }
 
-static void buildInputPanel (ModulePanel& m)
+static void buildInputPanel (ModulePanel& m, MilionProcessor& proc, std::function<void()> editMicCurve)
 {
-    m.combo (id::micProfile).toggle (id::autoLevel, "Nível auto"_u)
+    m.custom (id::micProfile, std::make_unique<MicCombo> (proc, std::move (editMicCurve))).toggle (id::autoLevel, "Nível auto"_u)
      .combo (id::gtrString).combo (id::gtrPickup)
      .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
      .knob (id::micAmount, "Correção mic"_u).knob (id::gtrAmount, "Correção violão"_u);
@@ -87,7 +88,7 @@ static void buildPunchPanel (ModulePanel& m)
 
 static void buildOutputPanel (ModulePanel& m)
 {
-    m.toggle (id::limOn, "Limitador")
+    m.toggle (id::limOn, "Proteção"_u)
      .knob (id::outGain, "Saída"_u).knob (id::mix, "Processado").knob (id::width, "Estéreo"_u).knob (id::limCeiling, "Teto");
 }
 
@@ -109,7 +110,7 @@ void MilionEditor::openManual (Manual which)
         {
             const auto title = guitar ? "Entrada e captação"_u : juce::String ("Entrada e microfone");
             auto pnl = std::make_unique<ModulePanel> (s, title);
-            buildInputPanel (*pnl);
+            buildInputPanel (*pnl, proc, [safe = juce::Component::SafePointer<MilionEditor> (this)] { if (safe != nullptr) safe->openManual (Manual::Input); });
             for (auto pid : { id::gtrString, id::gtrPickup, id::gtrAmount }) pnl->setControlVisible (pid, guitar);
             manual.open (title, std::make_unique<InputGraph> (proc), std::move (pnl));
             break;
@@ -211,7 +212,10 @@ void MilionEditor::openManual (Manual which)
 }
 
 MilionEditor::MilionEditor (MilionProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), simplePage (p.apvts), pitchEditor (p), harmView (p), matchGraph (p), eqGraph (p)
+    : AudioProcessorEditor (&p), proc (p),
+      protection (p.apvts, { [&p] { return p.meters.limGr.load(); }, [&p] { return p.meters.clipped.load(); },
+                             [&p] { return p.meters.saved.load(); }, [&p] { p.resetClipIndicators(); } }),
+      simplePage (p.apvts), pitchEditor (p), harmView (p), matchGraph (p), eqGraph (p)
 {
     setLookAndFeel (&lnf);
     auto& s = proc.apvts;
@@ -267,6 +271,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     lowLatencyButton.setToggleState (proc.isLowLatency(), juce::dontSendNotification);
     lowLatencyButton.onClick = [this] { proc.setLowLatency (lowLatencyButton.getToggleState()); };
     addAndMakeVisible (lowLatencyButton);
+    addAndMakeVisible (protection);
 
     // ---------------- Página Mix
     auto panel = [&] (const juce::String& title, const juce::String& power = {}) -> ModulePanel&
@@ -276,7 +281,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         return *panels.back();
     };
     panel ("Entrada e microfone").editable ([this] { openManual (Manual::Input); });
-    buildInputPanel (*panels.back());
+    buildInputPanel (*panels.back(), proc, [safe = juce::Component::SafePointer<MilionEditor> (this)] { if (safe != nullptr) safe->openManual (Manual::Input); });
     panel ("Limpeza").editable ([this] { openManual (Manual::Cleanup); });
     buildCleanupPanel (*panels.back());
     panels.back()->meter (&popMeter);
@@ -703,6 +708,8 @@ void MilionEditor::resized()
     {
         auto bar = r.removeFromBottom (26).reduced (14, 2);
         lowLatencyButton.setBounds (bar.removeFromRight (130).reduced (0, 1));
+        bar.removeFromRight (6);
+        protection.setBounds (bar.removeFromRight (190).reduced (0, 1));
         statusInfo.setBounds (bar.removeFromRight (480).withTrimmedRight (8));
         status.setBounds (bar.withTrimmedRight (8));
     }
@@ -939,6 +946,7 @@ void MilionEditor::timerCallback()
 
     const bool low = proc.isLowLatency();
     lowLatencyButton.setToggleState (low, juce::dontSendNotification);
+    protection.refresh();
     const double latMs = 1000.0 * proc.currentLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
     const bool listenS = proc.apvts.getRawParameterValue (id::dsListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::dsOn)->load() > 0.5f;
     const bool listenB = proc.apvts.getRawParameterValue (id::breathListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::breathOn)->load() > 0.5f && src == 0;
