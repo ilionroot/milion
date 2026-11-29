@@ -10,6 +10,12 @@ on:
 permissions:
   contents: write
 
+# Na main, uma execução por vez (a próxima espera na fila), para duas releases
+# nunca calcularem o mesmo número de versão. Em PRs, a execução nova cancela a antiga.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   PLUGINVAL_VERSION: v1.0.4
 
@@ -35,10 +41,38 @@ jobs:
       - name: Rodar os testes
         run: ctest --test-dir build --output-on-failure
 
+  # Calcula o número da versão desta execução (veja scripts/next_version.sh):
+  # na main, a versão do CMakeLists.txt se ainda não tiver tag; senão o próximo patch.
+  versao:
+    name: Versão
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      anterior: ${{ steps.v.outputs.anterior }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calcular a versão
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSAO="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSAO="$(scripts/next_version.sh)"
+          fi
+          ANTERIOR="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | grep -vx "v$VERSAO" | head -n1 || true)"
+          echo "versao=$VERSAO" >> "$GITHUB_OUTPUT"
+          echo "anterior=$ANTERIOR" >> "$GITHUB_OUTPUT"
+          echo "Versão: $VERSAO (anterior: ${ANTERIOR:-nenhuma})"
+
   # Os builds (e instaladores) rodam só depois do merge, na main, em tags v*
   # ou manualmente. Em pull requests roda só o job "Testes".
   build:
     name: Build (AU, VST3, App)
+    needs: versao
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
@@ -49,6 +83,10 @@ jobs:
         with:
           path: build/_deps
           key: juce-build-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Usar a versão ${{ needs.versao.outputs.versao }}
+        shell: bash
+        run: sed -i.bak "s/^project(Milion VERSION [0-9.]*/project(Milion VERSION ${{ needs.versao.outputs.versao }}/" CMakeLists.txt && rm CMakeLists.txt.bak && grep '^project(' CMakeLists.txt
 
       - name: Configurar (universal arm64 + x86_64)
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
@@ -75,6 +113,7 @@ jobs:
 
   build-windows:
     name: Build Windows (VST3, App)
+    needs: versao
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
@@ -90,6 +129,10 @@ jobs:
         with:
           path: build/_deps
           key: juce-build-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Usar a versão ${{ needs.versao.outputs.versao }}
+        shell: bash
+        run: sed -i.bak "s/^project(Milion VERSION [0-9.]*/project(Milion VERSION ${{ needs.versao.outputs.versao }}/" CMakeLists.txt && rm CMakeLists.txt.bak && grep '^project(' CMakeLists.txt
 
       - name: Configurar
         run: |
@@ -134,6 +177,7 @@ jobs:
 
   build-linux:
     name: Build Linux (VST3, App)
+    needs: versao
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     steps:
@@ -151,6 +195,10 @@ jobs:
         with:
           path: build/_deps
           key: juce-build-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Usar a versão ${{ needs.versao.outputs.versao }}
+        shell: bash
+        run: sed -i.bak "s/^project(Milion VERSION [0-9.]*/project(Milion VERSION ${{ needs.versao.outputs.versao }}/" CMakeLists.txt && rm CMakeLists.txt.bak && grep '^project(' CMakeLists.txt
 
       - name: Configurar
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -176,31 +224,47 @@ jobs:
           name: Milion-Linux
           path: dist/*.tar.gz
 
+  # Logo depois dos builds da main, publica a release numerada vX.Y.Z (a tag é
+  # criada aqui) com os instaladores e as notas em português. Em tags v* enviadas
+  # à mão, publica a release dessa tag.
   publicar:
-    name: Publicar releases
-    needs: [ testes, build, build-windows, build-linux ]
+    name: Publicar release
+    needs: [ versao, testes, build, build-windows, build-linux ]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           pattern: Milion-*
           merge-multiple: true
           path: dist
 
-      - name: Atualizar a pré-release "Última versão (main)"
+      - name: Notas da release
+        env:
+          VERSAO: ${{ needs.versao.outputs.versao }}
+          ANTERIOR: ${{ needs.versao.outputs.anterior }}
+        run: scripts/release_notes.sh "$VERSAO" "$ANTERIOR" > notas.md && cat notas.md
+
+      - name: Publicar a release v${{ needs.versao.outputs.versao }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.versao.outputs.versao }}
+        run: |
+          ls -la dist
+          if gh release view "v$VERSAO" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "v$VERSAO" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "v$VERSAO" --repo "$GITHUB_REPOSITORY" --notes-file notas.md
+          else
+            gh release create "v$VERSAO" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Milion $VERSAO" --notes-file notas.md --latest
+          fi
+
+      - name: Apagar a antiga pré-release "Última versão (main)"
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create latest dist/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Última versão (main)" \
-            --notes "Instaladores para macOS (.pkg), Windows (.exe ou .zip) e Linux (.tar.gz) gerados automaticamente a partir do último commit na main ($GITHUB_SHA). Para versões estáveis, veja as releases numeradas."
-
-      - name: Criar release (em tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
+        run: gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true

@@ -164,8 +164,9 @@ ctest --test-dir build --output-on-failure
   - **Build (AU, VST3, App):** compila universal (arm64 + x86_64), roda o `auval`, gera o `.pkg` e publica como artefato.
   - **Build Windows (VST3, App):** compila com MSVC (x64), roda os testes e o [pluginval](https://github.com/Tracktion/pluginval) no VST3, gera o instalador `.exe` (Inno Setup) e um `.zip`.
   - **Build Linux (VST3, App):** compila no Ubuntu 22.04 (para rodar em distribuições mais antigas também), roda os testes e o pluginval, gera o `.tar.gz` com `scripts/package_linux.sh`.
-  - **Publicar releases** (só na `main` e em tags): atualiza a pré-release "Última versão (main)" e, em tags `v*`, cria a release numerada.
-- **Release**: crie uma tag `vX.Y.Z` (`git tag v1.1.0 && git push --tags`). O CI anexa o `.pkg`, o `.exe`, o `.zip` e o `.tar.gz` a uma Release do GitHub. Lembre de atualizar a versão em `project(Milion VERSION ...)` no `CMakeLists.txt`.
+  - **Versão** e **Publicar release** (só na `main` e em tags): logo depois dos builds de cada merge na `main`, o CI cria a tag e a release numerada `vX.Y.Z` com o `.pkg`, o `.exe`, o `.zip` e o `.tar.gz` e notas em português. Uma execução da `main` por vez, para duas releases não pegarem o mesmo número.
+- **Release**: é automática a cada merge na `main`. O número vem de `scripts/next_version.sh`: se a versão de `project(Milion VERSION ...)` no `CMakeLists.txt` ainda não tem tag, usa ela; senão, o próximo patch (`1.1.0`, `1.1.1`, `1.1.2`...). Para uma versão nova (`1.2.0`, `2.0.0`), mude a versão no `CMakeLists.txt` no PR. O CI grava esse número no build (plugin, `.pkg`, `.exe`, `.tar.gz`).
+- **Notas da release**: `scripts/release_notes.sh` junta o texto de `docs/releases/vX.Y.Z.md` (opcional, para versões com novidades grandes) com a lista dos PRs desde a tag anterior e os downloads. Uma tag `v*` criada à mão também publica a release dela.
 - **Instalador local**: depois de compilar, `scripts/make_installer.sh` (macOS), `scripts/package_linux.sh` (Linux) ou `iscc /DVersao=X.Y.Z installer\windows\Milion.iss` (Windows, com o Inno Setup 6).
 - **Assinatura**: o `.pkg` ainda não é assinado/notarizado (precisa de uma conta Apple Developer). Para assinar, use `productsign` e `xcrun notarytool` no fim do script. O `.exe` do Windows também não é assinado (o SmartScreen avisa na primeira vez).
 
