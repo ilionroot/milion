@@ -1,5 +1,5 @@
 ﻿; Instalador do Milion para Windows (Inno Setup 6).
-; O CI compila com:  iscc /DVersao=1.0.0 /DBuild=..\..\build installer\windows\Milion.iss
+; O CI compila com:  iscc /DVersao=1.1.0 /DBuild=..\..\build installer\windows\Milion.iss
 #ifndef Versao
   #define Versao "0.0.0"
 #endif

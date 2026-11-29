@@ -104,7 +104,7 @@ scripts/make_installer.sh          # macOS: gera dist/Milion-<versão>.pkg
 scripts/package_linux.sh           # Linux: gera dist/Milion-<versão>-Linux-x86_64.tar.gz
 ```
 
-No Windows, o instalador `.exe` sai do [Inno Setup 6](https://jrsoftware.org/isinfo.php): `iscc /DVersao=1.0.0 installer\windows\Milion.iss`.
+No Windows, o instalador `.exe` sai do [Inno Setup 6](https://jrsoftware.org/isinfo.php): `iscc /DVersao=1.1.0 installer\windows\Milion.iss`.
 
 Quer contribuir? Leia o **[guia de desenvolvimento](docs/DESENVOLVIMENTO.md)**: arquitetura, cadeia de áudio, como adicionar parâmetros, módulos e presets, testes e como fazer releases.
 
