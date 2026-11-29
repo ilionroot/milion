@@ -122,7 +122,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 Todos os blocos da página Mix têm o botão **Editar** no cabeçalho. No EQ corretivo e no Timbre ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
-- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático.
+- **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático. Com um microfone seu escolhido, os pontos viram as 5 bandas da curva dele (veja [Criar o seu microfone](#criar-o-seu-microfone)).
 - **Limpeza**: o filtro de graves (arraste o corte), a faixa vigiada pelo anti-pop (frequência e sensibilidade) e os entalhes do anti-zumbido.
 - **Compressor**: curva de entrada x saída (arraste o limiar, a razão na ponta direita e o joelho na base) e o desenho do ataque e do relaxamento. O ponto verde é o seu som ao vivo. A curva mostra o que o estilo realmente usa: no Bus a razão para em 4:1, no Óptico o joelho é de pelo menos 10 dB, no Limitador razão e ataque são fixos. A linha tracejada é o que os botões pedem.
 - **Ruído e gate**: curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
@@ -226,6 +226,15 @@ Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do 
 | **BM-800** | Perfil "BM-800" + preset *BM-800 Ajustado*. Corta a aspereza de 5–9 kHz e o "encaixotado". |
 | **Hollyland Lark A1 (lapela)** | Perfil "Lark A1" + *Lapela Lark A1*. Remove a ressonância do peito e devolve presença. Liga a limpeza de ruído. |
 | **Samsung S25 Ultra** | Perfil "S25 Ultra" + *Celular S25 Ultra*. Devolve corpo e suaviza o processamento do celular. |
+| **Outro microfone (o seu)** | No menu do microfone, **Novo microfone...**. Veja abaixo. |
+
+### Criar o seu microfone
+
+1. No bloco **Entrada**, abra o menu do microfone e escolha **Novo microfone...**. Dê um nome. Ele começa com a curva do microfone escolhido naquele momento (escolha antes o perfil mais parecido com o seu, ou *Nenhum* para começar plano).
+2. O gráfico da Entrada abre com **5 pontos** na linha cinza: Graves, Faixa 1, Faixa 2, Faixa 3 e Agudos. Arraste para os lados (frequência) e para cima ou para baixo (ganho, até ±12 dB). A roda do mouse muda a largura (Q) da faixa, Shift dá ajuste fino e o duplo clique volta a banda para 0 dB.
+3. Pronto: cada ajuste fica salvo na hora. O botão **Correção mic** continua dosando quanto da curva usar.
+
+Os seus microfones aparecem em **Meus microfones**, no mesmo menu, em qualquer projeto. No menu também ficam **Editar curva...**, **Renomear...** e **Excluir...**. Eles ficam em arquivos `.milionmic` na pasta `Música/Milion/Microfones` (dá para copiar para outro computador). A curva também vai junto com o projeto e com os presets salvos, então um projeto aberto em outro computador soa igual; lá ela aparece como "(deste projeto)".
 
 ## Perguntas frequentes
 

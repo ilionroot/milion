@@ -404,6 +404,15 @@ public:
         byId[pid] = smalls.back().get();
         return *this;
     }
+    // Controle próprio no lugar de uma escolha comum (ex.: menu de microfones).
+    ModulePanel& custom (const juce::String& pid, std::unique_ptr<juce::Component> c, bool fullRow = false)
+    {
+        smalls.push_back (std::move (c));
+        smallFull.push_back (fullRow);
+        addAndMakeVisible (*smalls.back());
+        byId[pid] = smalls.back().get();
+        return *this;
+    }
     ModulePanel& meter (Meter* m) { headerMeter = m; addAndMakeVisible (*m); return *this; }
     // Botão "Editar" no cabeçalho: abre o gráfico de edição manual do módulo.
     ModulePanel& editable (std::function<void()> onEdit)

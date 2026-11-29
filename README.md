@@ -35,7 +35,7 @@
 | 🎛️ **Dinâmica e cor** | Compressor com 6 estilos (Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador), de-esser relativo, nivelador (vocal rider) e de-breath, EQ corretivo e de timbre, punch paralelo. |
 | 🎸 **Som de guitarra** | Simulador de amp (Limpo, Crunch, Overdrive, Distorção, Fuzz) com gabinete 1x12 / 4x12. |
 | 🌊 **Espaço e movimento** | Modulação (Chorus, Flanger, Phaser, Vibrato), Delay (Digital, Fita, Analógico, Reverso) e Reverb FDN (Plate, Sala, Hall, Câmara, Ambiente, Catedral, Mola, Shimmer, Gated). |
-| 🎤 **Seu microfone** | Perfis de correção para BM-800, lapela Hollyland Lark A1 e Samsung S25 Ultra; violão de aço ou nylon, microfonado ou plugado. |
+| 🎤 **Seu microfone** | Perfis de correção para BM-800, lapela Hollyland Lark A1 e Samsung S25 Ultra, ou **crie o seu** desenhando a curva no gráfico; violão de aço ou nylon, microfonado ou plugado. |
 | ⓘ **Explica tudo** | Cada bloco tem um botão ⓘ e cada controle uma dica, em português simples. |
 
 <table>

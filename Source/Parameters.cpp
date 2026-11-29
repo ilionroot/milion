@@ -84,6 +84,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     // Microfone / violão
     juce::StringArray mics;
     for (auto& m : micProfiles()) mics.add (m.name);
+    mics.add ("Meu microfone"); // curva do usuário (MicLibrary.h), guardada no estado do plugin
     p.c (micProfile, "Microfone", mics, 0);
     p.f (micAmount, "Correção do microfone"_u, 0.f, 100.f, 100.f, pct(), 1.f);
     p.c (gtrString, "Cordas", { "Aço"_u, "Nylon" }, 0);
