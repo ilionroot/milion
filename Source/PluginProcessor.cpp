@@ -107,7 +107,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     micEq.prepare (sampleRate); gtrEq.prepare (sampleRate);
     pitch.prepare (sampleRate); pitchLow.prepare (sampleRate, true);
     harmMixer.prepare (sampleRate, maxBlock);
-    harmGate.assign ((size_t) maxBlock, 1.f);
+    harmGate.setSize (HarmonyMixer::kVoices, maxBlock);
     lastEngineRan = false;
     comp.prepare (sampleRate); punchComp.prepare (sampleRate);
     deEsser.prepare (sampleRate);
@@ -459,17 +459,25 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         {
             // Trechos com/sem harmonia: a voz que sai do motor agora entrou há "latência do motor"
             // amostras, então o tempo da música dela é o do bloco menos essa latência.
-            const float* gate = nullptr;
-            if (hostPpqNow && blockPlaying && ! previewing)
+            // Cada voz extra segue a própria linha.
+            std::array<const float*, HarmonyMixer::kVoices> gates {};
+            const bool useSections = hostPpqNow && blockPlaying && ! previewing;
+            const double ppqPerSample = hostBpm.load() / 60.0 / currentSr;
+            const double ppq0 = useSections ? *hostPpqNow + ppqPerSample * (double) (start - pitchEngine.getLatency()) : 0.0;
+            for (int k = 0; k < HarmonyMixer::kVoices; ++k)
             {
-                const double ppqPerSample = hostBpm.load() / 60.0 / currentSr;
-                const double ppq0 = *hostPpqNow + ppqPerSample * (double) (start - pitchEngine.getLatency());
-                if (harmonySections.fill (ppq0, ppqPerSample, harmGate.data(), n)) gate = harmGate.data();
-                else if (harmonySections.isEnabled()) { std::fill (harmGate.begin(), harmGate.begin() + n, lastHarmGate); gate = harmGate.data(); } // lista em edição: mantém
+                float* g = harmGate.getWritePointer (k);
+                const float* use = nullptr;
+                if (useSections)
+                {
+                    if (harmonySections.fill (k, ppq0, ppqPerSample, g, n)) use = g;
+                    else if (harmonySections.isEnabled()) { std::fill (g, g + n, lastHarmGate[(size_t) k]); use = g; } // lista em edição: mantém
+                }
+                lastHarmGate[(size_t) k] = use != nullptr ? use[n - 1] : 1.f;
+                gates[(size_t) k] = use;
             }
-            lastHarmGate = gate != nullptr ? gate[n - 1] : 1.f;
-            harmMixer.process (hv, w[0], w[1], n, gate);
-            harmGateNow.store (harmMixer.sectionGain());
+            harmMixer.process (hv, w[0], w[1], n, gates.data());
+            for (int k = 0; k < HarmonyMixer::kVoices; ++k) harmGateNow[(size_t) k].store (harmMixer.sectionGain (k));
         }
 
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);
@@ -987,6 +995,7 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             e->setAttribute ("s", n.start); e->setAttribute ("e", n.end);
             e->setAttribute ("d", n.detected); e->setAttribute ("t", n.target);
             e->setAttribute ("f", n.flatten); e->setAttribute ("on", n.enabled);
+            if (n.forced) e->setAttribute ("forcada", true);
         }
     }
     // Ajustes guardados de cada modo (Voz / Violão).
@@ -1003,10 +1012,15 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
         auto* hx = xml->createNewChildElement ("TrechosHarmonia");
         hx->setAttribute ("on", harmonySections.isEnabled());
-        for (const auto& t : harmonySections.get())
+        for (int k = 0; k < milion::dsp::HarmonySections::kVoices; ++k)
         {
-            auto* e = hx->createNewChildElement ("T");
-            e->setAttribute ("s", t.start); e->setAttribute ("e", t.end);
+            auto* vx = hx->createNewChildElement ("Voz");
+            vx->setAttribute ("n", k + 2); // 2ª, 3ª, 4ª voz
+            for (const auto& t : harmonySections.get (k))
+            {
+                auto* e = vx->createNewChildElement ("T");
+                e->setAttribute ("s", t.start); e->setAttribute ("e", t.end);
+            }
         }
     }
 
@@ -1042,6 +1056,7 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
             n.start = e->getDoubleAttribute ("s"); n.end = e->getDoubleAttribute ("e");
             n.detected = (float) e->getDoubleAttribute ("d"); n.target = (float) e->getDoubleAttribute ("t");
             n.flatten = (float) e->getDoubleAttribute ("f"); n.enabled = e->getBoolAttribute ("on", true);
+            n.forced = e->getBoolAttribute ("forcada", false);
             loaded.push_back (n);
         }
         xml->removeChildElement (nx, true);
@@ -1059,16 +1074,29 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
             xml->removeChildElement (e, true);
         }
     {
-        std::vector<milion::dsp::HarmonySection> secs;
+        using milion::dsp::HarmonySection;
+        std::array<std::vector<HarmonySection>, milion::dsp::HarmonySections::kVoices> secs;
         bool secOn = false;
         if (auto* hx = xml->getChildByName ("TrechosHarmonia"))
         {
             secOn = hx->getBoolAttribute ("on", false);
-            for (auto* e : hx->getChildIterator())
-                secs.push_back ({ e->getDoubleAttribute ("s"), e->getDoubleAttribute ("e") });
+            auto read = [] (const juce::XmlElement& parent, std::vector<HarmonySection>& out)
+            {
+                for (auto* e : parent.getChildWithTagNameIterator ("T"))
+                    out.push_back ({ e->getDoubleAttribute ("s"), e->getDoubleAttribute ("e") });
+            };
+            // Projetos da primeira versão: uma linha só (trechos direto aqui) valem para as três vozes.
+            std::vector<HarmonySection> shared;
+            read (*hx, shared);
+            for (auto& v : secs) v = shared;
+            for (auto* vx : hx->getChildWithTagNameIterator ("Voz"))
+            {
+                const int k = vx->getIntAttribute ("n") - 2;
+                if (k >= 0 && k < (int) secs.size()) { secs[(size_t) k].clear(); read (*vx, secs[(size_t) k]); }
+            }
             xml->removeChildElement (hx, true);
         }
-        harmonySections.set (std::move (secs));
+        for (int k = 0; k < (int) secs.size(); ++k) harmonySections.set (k, std::move (secs[(size_t) k]));
         harmonySections.setEnabled (secOn);
     }
     if (auto* mx = xml->getChildByName ("Match"))

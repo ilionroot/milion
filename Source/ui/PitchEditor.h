@@ -12,6 +12,7 @@ public:
     ~PitchEditor() override { stopTimer(); }
 
     void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -39,12 +40,25 @@ public:
     // da escala mais próxima, na porcentagem pedida (0 = como cantou, 1 = no centro).
     void correctCenter (float amount);
 
+    // Forçar nota: cria uma nota onde o detector não gerou nenhuma (duplo clique no vazio).
+    // Devolve o índice da nota nova, ou -1 se não couber ali.
+    int addForcedNote (double time, float midi);
+
     std::function<void()> onHistoryChanged;
 
     std::function<void()> onSelectionChanged;
 
     // Divide a gravação em notas (estática para poder testar fora da interface).
     static std::vector<dsp::PitchNote> segment (const std::vector<dsp::CaptureFrame>& frames);
+
+    // Nota forçada no tempo `t` e altura `midi` (estática para os testes): ocupa o trecho com voz em
+    // volta do clique, sem invadir as notas vizinhas. Vazio se já houver nota ali ou não couber.
+    static std::optional<dsp::PitchNote> makeForcedNote (const std::vector<dsp::PitchNote>& notes,
+                                                         const std::vector<dsp::CaptureFrame>& trace,
+                                                         double t, float midi);
+
+    // Arrasta a borda (esquerda ou direita) da nota `i` até o tempo `t`, sem passar das vizinhas.
+    static void resizeNote (std::vector<dsp::PitchNote>& notes, int i, bool leftEdge, double t);
 
     // Lógica da macro (estática para os testes). `selection` vazia = todas as notas.
     static void applyCenterCorrection (std::vector<dsp::PitchNote>& notes, const std::vector<int>& selection,
@@ -59,6 +73,7 @@ private:
     float xForTime (double t) const;
     double timeForX (float x) const;
     int noteAt (juce::Point<float> pt) const;
+    int edgeAt (juce::Point<float> pt, bool& leftEdge) const; // nota cuja borda está sob o mouse
     std::vector<dsp::PitchNote> notesCopy() const;
     int keyIndex() const;
     int scaleMask() const;
@@ -83,6 +98,9 @@ private:
     std::vector<float> dragOrigTargets;
     std::vector<dsp::PitchNote> dragBefore; // estado antes do arraste (vai para o histórico no 1º movimento)
     bool dragPushed = false;
+    int resizeIndex = -1;  // nota com a borda sendo arrastada
+    bool resizeLeft = false;
+    bool wasPlaying = false;
     dsp::NoteHistory history;
     bool followPlayhead = true;
     // Prévia interna

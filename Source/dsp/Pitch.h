@@ -101,6 +101,7 @@ struct PitchNote
     float target = 60;            // altura desejada (MIDI)
     float flatten = 0.0f;         // 0 = só move a nota, 1 = afina reto no alvo
     bool enabled = true;
+    bool forced = false;          // criada à mão (onde o detector não gerou nota)
 };
 
 class NoteStore
@@ -255,6 +256,104 @@ private:
     std::atomic<int> audioLen { 0 };
     std::atomic<bool> audioStarted { false };
 };
+
+// ---------------------------------------------------------------------------------------------
+// Filtro de saltos em tempo real. O YIN às vezes erra a oitava (ou pega um sub-harmônico) por uma
+// a três análises, sobretudo onde a voz é fraca, no começo e no fim das notas. Isso aparecia como
+// "agulhas" que despencam na curva e dava um tranco curto no som (a correção e o PSOLA seguiam o erro).
+// Regras: no começo de um trecho com voz, espera duas análises concordarem; depois disso, um salto
+// maior que 3 semitons só vale se a nova altura se mantiver por ~25 ms. Até lá, segura a anterior.
+class PitchGuard
+{
+public:
+    static constexpr float jumpSemis = 3.0f, agreeSemis = 1.0f, confirmSec = 0.025f, holdGapSec = 0.06f;
+
+    void reset() { have = false; prevRaw = -1; last = 0; pending = 0; settled = 0; gap = 1; }
+
+    YinDetector::Result process (const YinDetector::Result& r, float dt)
+    {
+        if (! r.voiced)
+        {
+            gap += dt; prevRaw = -1; pending = 0;
+            if (gap > holdGapSec) have = false;
+            return r;
+        }
+        const float m = hzToMidi (r.hz);
+        const bool agreesPrev = prevRaw >= 0 && std::abs (m - prevRaw) < agreeSemis;
+        prevRaw = m;
+        gap = 0;
+        if (! have)
+        {
+            if (! agreesPrev) return {}; // primeira análise do trecho: ainda não dá para confiar
+            have = true; last = m; pending = 0; settled = 0;
+            return r;
+        }
+        settled += dt;
+        // Perto do começo do trecho a altura ainda não firmou: aceita a mudança na hora.
+        if (std::abs (m - last) <= jumpSemis || settled < confirmSec) { last = m; pending = 0; return r; }
+        pending = agreesPrev ? pending + dt : dt;
+        if (pending >= confirmSec) { last = m; pending = 0; settled = 0; return r; } // salto de verdade
+        auto held = r;
+        held.hz = midiToHz (last);
+        return held;
+    }
+
+private:
+    bool have = false;
+    float prevRaw = -1, last = 0, pending = 0, settled = 0, gap = 1;
+};
+
+// Limpa a curva gravada para desenhar e dividir em notas. Fora do tempo real dá para olhar os dois
+// lados: pedaços curtos (< 35 ms) que pulam mais de 3 semitons em relação aos vizinhos viram
+// "sem voz", e ilhas de voz soltas com menos de 25 ms somem.
+inline std::vector<CaptureFrame> cleanPitchTrace (std::vector<CaptureFrame> f)
+{
+    const size_t n = f.size();
+    if (n < 2) return f;
+    const double hop = std::clamp (f[1].time - f[0].time, 0.001, 0.02);
+    constexpr double shortSec = 0.035, isolatedSec = 0.025, joinSec = 0.05;
+    constexpr float jump = 3.0f;
+
+    struct Run { size_t a, b; double dur; };
+    std::vector<Run> runs;
+    for (size_t i = 0; i < n;)
+    {
+        if (f[i].midi < 0) { ++i; continue; }
+        size_t j = i;
+        while (j + 1 < n && f[j + 1].midi >= 0 && f[j + 1].time - f[j].time < 0.03
+               && std::abs (f[j + 1].midi - f[j].midi) < 1.0f)
+            ++j;
+        runs.push_back ({ i, j, f[j].time - f[i].time + hop });
+        i = j + 1;
+    }
+
+    std::vector<bool> drop (runs.size(), false);
+    for (size_t k = 0; k < runs.size(); ++k)
+    {
+        const auto& r = runs[k];
+        if (r.dur >= shortSec) continue;
+        const bool hasPrev = k > 0 && f[r.a].time - f[runs[k - 1].b].time < joinSec;
+        const bool hasNext = k + 1 < runs.size() && f[runs[k + 1].a].time - f[r.b].time < joinSec;
+        if (! hasPrev && ! hasNext) { drop[k] = r.dur < isolatedSec; continue; }
+        // Compara com as pontas dos vizinhos firmes (os curtos não servem de referência).
+        bool anyRef = false, near = false;
+        if (hasPrev && runs[k - 1].dur >= shortSec)
+        {
+            anyRef = true;
+            near = near || std::abs (f[r.a].midi - f[runs[k - 1].b].midi) <= jump;
+        }
+        if (hasNext && runs[k + 1].dur >= shortSec)
+        {
+            anyRef = true;
+            near = near || std::abs (f[r.b].midi - f[runs[k + 1].a].midi) <= jump;
+        }
+        drop[k] = anyRef && ! near;
+    }
+    for (size_t k = 0; k < runs.size(); ++k)
+        if (drop[k])
+            for (size_t i = runs[k].a; i <= runs[k].b; ++i) f[i].midi = -1.0f;
+    return f;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Lógica de correção: transforma a altura detectada em deslocamento (semitons).
@@ -540,7 +639,7 @@ public:
         aaf.reset(); smooth.reset();
         std::fill (decRing.begin(), decRing.end(), 0.f); decPos = 0;
         tIn = 0; hopCount = 0; lastMark = 0; marks.clear();
-        corrector.reset(); planner.reset(); ratio = 1; currentPeriod = (float) (0.005 * sr);
+        corrector.reset(); guard.reset(); planner.reset(); ratio = 1; currentPeriod = (float) (0.005 * sr);
         hRatio.fill (1); hGain.fill (0);
     }
 
@@ -642,8 +741,8 @@ private:
     void analyseHop()
     {
         fillDecBuf();
-        const auto r = yin.analyse (decBuf.data());
         const float dt = (float) hop / (float) sr;
+        const auto r = guard.process (yin.analyse (decBuf.data()), dt);
 
         std::optional<double> ht;
         if (blockHostTime && hostPlaying) ht = *blockHostTime + (double) samplesInBlock / sr - (double) yin.windowFullRate() * 0.5 / sr;
@@ -765,6 +864,7 @@ private:
 
     double sr = 44100;
     YinDetector yin;
+    PitchGuard guard;
     PitchCorrector corrector;
     HarmonyPlanner planner;
     StereoBiquad aaf, smooth;
