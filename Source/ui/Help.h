@@ -313,6 +313,11 @@ inline juce::String param (const juce::String& pid)
         { "hv3Pan", "Posição no estéreo: E = esquerda, C = centro, D = direita."_u },
         { "hv3Formant", "Timbre da voz: mais fina (+) ou mais grossa (-), para soar como outra pessoa."_u },
         { "hv3Humanize", "Leve atraso e desafinação próprios, como alguém cantando junto de verdade."_u },
+        { "macroPresence", "Voz mais à frente (para a direita) ou mais recuada (para a esquerda)."_u },
+        { "macroRasp", "Realça a rouquidão: liga e aumenta a textura."_u },
+        { "macroSpace", "Mais ambiente: aumenta o reverb (e o delay, se estiver ligado)."_u },
+        { "macroBright", "Mais ar e brilho (direita) ou som mais escuro (esquerda). O de-esser acompanha."_u },
+        { "macroControl", "Voz mais constante: comprime mais forte, ligando o compressor se precisar."_u },
     };
     auto it = m.find (pid);
     return it != m.end() ? it->second : juce::String();

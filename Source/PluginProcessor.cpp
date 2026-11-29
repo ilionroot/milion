@@ -76,6 +76,8 @@ void MilionProcessor::updateModules()
 {
     const double sr = currentSr;
     const bool guitar = choice (id::source) == 1;
+    macros = Macros::fromPercent (p (id::macroPresence), p (id::macroRasp), p (id::macroSpace),
+                                  p (id::macroBright), p (id::macroControl));
 
     // Limpeza
     const float hf = p (id::hpfFreq);
@@ -127,16 +129,21 @@ void MilionProcessor::updateModules()
 
     // EQs
     mudEq.active = nasalEq.active = on (id::eqcOn);
-    mudEq.set (BiquadCoeffs::peak (sr, p (id::mudFreq), p (id::mudQ), p (id::mudGain)));
+    mudEq.set (BiquadCoeffs::peak (sr, p (id::mudFreq), p (id::mudQ), macros.mudGainDb (p (id::mudGain))));
     nasalEq.set (BiquadCoeffs::peak (sr, p (id::nasalFreq), p (id::nasalQ), p (id::nasalGain)));
-    warmthEq.active = presEq.active = airEq.active = on (id::toneOn);
+    // As macros Presença e Brilho precisam do EQ de tom mesmo que o bloco esteja desligado.
+    warmthEq.active = on (id::toneOn);
+    presEq.active = on (id::toneOn) || macros.presence != 0.f;
+    airEq.active = on (id::toneOn) || macros.bright != 0.f;
     warmthEq.set (BiquadCoeffs::lowShelf (sr, p (id::warmthFreq), 0.7, p (id::warmthGain)));
-    presEq.set (BiquadCoeffs::peak (sr, p (id::presFreq), p (id::presQ), p (id::presGain)));
-    airEq.set (BiquadCoeffs::highShelf (sr, p (id::airFreq), 0.7, p (id::airGain)));
+    presEq.set (BiquadCoeffs::peak (sr, p (id::presFreq), p (id::presQ), macros.presGainDb (on (id::toneOn) ? p (id::presGain) : 0.f)));
+    airEq.set (BiquadCoeffs::highShelf (sr, p (id::airFreq), 0.7, macros.airGainDb (on (id::toneOn) ? p (id::airGain) : 0.f)));
 
     // Compressores
     Compressor::Settings cs;
-    cs.threshDb = p (id::compThresh); cs.ratio = p (id::compRatio); cs.attackMs = p (id::compAttack);
+    const auto mc = macros.comp (on (id::compOn), p (id::compThresh), p (id::compRatio));
+    compActive = mc.on;
+    cs.threshDb = mc.threshDb; cs.ratio = mc.ratio; cs.attackMs = p (id::compAttack);
     cs.releaseMs = p (id::compRelease); cs.kneeDb = p (id::compKnee); cs.makeupDb = p (id::compMakeup);
     cs.autoRelease = on (id::compAutoRelease); cs.autoMakeup = on (id::compAutoMakeup); cs.style = choice (id::compStyle);
     comp.set (cs);
@@ -147,9 +154,11 @@ void MilionProcessor::updateModules()
     pc.autoMakeup = true; pc.makeupDb = 6.f * drive; pc.autoRelease = false; pc.style = Compressor::Clean;
     punchComp.set (pc);
 
-    deEsser.set (p (id::dsFreq), p (id::dsThresh), p (id::dsRange), on (id::dsListen));
-    grit.set (p (id::gritFreq), p (id::gritWidth), p (id::gritDrive) / 100.f, p (id::gritCharacter) / 100.f,
-              p (id::gritDynamic) / 100.f, on (id::gritOn) ? p (id::gritBlend) / 100.f : 0.f);
+    deEsser.set (p (id::dsFreq), macros.dsThreshDb (p (id::dsThresh)), p (id::dsRange), on (id::dsListen));
+    const auto mg = macros.grit (on (id::gritOn), p (id::gritDrive) / 100.f, p (id::gritBlend) / 100.f);
+    gritActive = mg.on;
+    grit.set (p (id::gritFreq), p (id::gritWidth), mg.drive01, p (id::gritCharacter) / 100.f,
+              p (id::gritDynamic) / 100.f, mg.blend01);
     AmpSim::Settings as;
     as.type = choice (id::ampType); as.drive01 = p (id::ampDrive) / 100.f; as.tone01 = p (id::ampTone) / 100.f;
     as.midDb = p (id::ampMid); as.levelDb = p (id::ampLevel); as.mix01 = p (id::ampMix) / 100.f; as.cab = choice (id::ampCab);
@@ -168,7 +177,10 @@ void MilionProcessor::updateModules()
     delay.set (dlyMs, p (id::dlyFeedback) / 100.f, on (id::dlyPingPong), p (id::dlyHP), p (id::dlyLP), choice (id::dlyMode));
 
     FdnReverb::Settings rs;
-    rs.type = choice (id::rvbType); rs.predelayMs = p (id::rvbPredelay); rs.decayS = p (id::rvbDecay);
+    const auto mr = macros.reverb (on (id::rvbOn), p (id::rvbMix) / 100.f, p (id::rvbDecay));
+    rvbActive = mr.on; rvbMix01 = mr.mix01;
+    dlyMix01 = macros.delayMix01 (p (id::dlyMix) / 100.f);
+    rs.type = choice (id::rvbType); rs.predelayMs = p (id::rvbPredelay); rs.decayS = mr.decayS;
     rs.size01 = p (id::rvbSize) / 100.f; rs.dampHz = p (id::rvbDamp); rs.lowCutHz = p (id::rvbLowCut); rs.mod01 = p (id::rvbMod) / 100.f;
     reverb.set (rs);
 }
@@ -314,13 +326,13 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (harmOn) harmMixer.process (hv, w[0], w[1], n);
 
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);
-        if (on (id::compOn)) comp.process (w, 2, n);
-        meters.compGr.store (on (id::compOn) ? comp.getGainReductionDb() : 0.f);
+        if (compActive) comp.process (w, 2, n);
+        meters.compGr.store (compActive ? comp.getGainReductionDb() : 0.f);
         if (on (id::dsOn)) deEsser.process (w, 2, n);
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
         if (on (id::ampOn)) amp.process (w, n);
         warmthEq.process (w, 2, n); presEq.process (w, 2, n); airEq.process (w, 2, n);
-        if (on (id::gritOn)) grit.process (w, 2, n);
+        if (gritActive) grit.process (w, 2, n);
 
         if (on (id::punchOn))
         {
@@ -361,11 +373,11 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             duckGainRvb[(size_t) i] = 1.0f - 0.85f * dRvb * lvl;
         }
 
-        const bool dlyOn = on (id::dlyOn), rvbOn = on (id::rvbOn);
+        const bool dlyOn = on (id::dlyOn), rvbOn = rvbActive;
         if (dlyOn) delay.process (work.getArrayOfReadPointers(), fxWet.getArrayOfWritePointers(), duckGainDly.data(), n);
         if (rvbOn) reverb.process (work.getArrayOfReadPointers(), rvbWet.getArrayOfWritePointers(), duckGainRvb.data(), n);
-        if (dlyOn) { const float m = p (id::dlyMix) / 100.f; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, fxWet, c, 0, n, m); }
-        if (rvbOn) { const float m = p (id::rvbMix) / 100.f; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, rvbWet, c, 0, n, m); }
+        if (dlyOn) { const float m = dlyMix01; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, fxWet, c, 0, n, m); }
+        if (rvbOn) { const float m = rvbMix01; for (int c = 0; c < 2; ++c) work.addFrom (c, 0, rvbWet, c, 0, n, m); }
 
         // Abertura estéreo (M/S).
         const float wd = p (id::width) / 100.f;

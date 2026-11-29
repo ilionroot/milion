@@ -156,6 +156,8 @@ namespace id
     MILION_ID (hv1On) MILION_ID (hv1Interval) MILION_ID (hv1Level) MILION_ID (hv1Pan) MILION_ID (hv1Formant) MILION_ID (hv1Humanize)
     MILION_ID (hv2On) MILION_ID (hv2Interval) MILION_ID (hv2Level) MILION_ID (hv2Pan) MILION_ID (hv2Formant) MILION_ID (hv2Humanize)
     MILION_ID (hv3On) MILION_ID (hv3Interval) MILION_ID (hv3Level) MILION_ID (hv3Pan) MILION_ID (hv3Formant) MILION_ID (hv3Humanize)
+    // Modo "um botão" (macros por cima da cadeia; 0 = sem efeito)
+    MILION_ID (macroPresence) MILION_ID (macroRasp) MILION_ID (macroSpace) MILION_ID (macroBright) MILION_ID (macroControl)
 #undef MILION_ID
 
 // Parâmetros de cada voz extra (índice 0 = 2ª voz).
