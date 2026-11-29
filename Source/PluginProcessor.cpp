@@ -200,7 +200,8 @@ void MilionProcessor::updateModules()
         v.interval = choice (ids.interval);
         v.formantSemis = p (ids.formant);
         v.humanize = p (ids.humanize) / 100.f;
-        harmMixer.setVoice ((int) k, hs.enabled && v.on, p (ids.level), p (ids.pan) / 100.f, v.humanize);
+        const bool heard = harmonyListenKeepsVoice (harmListen.load(), (int) k);
+        harmMixer.setVoice ((int) k, hs.enabled && v.on && heard, p (ids.level), p (ids.pan) / 100.f, v.humanize);
     }
     pitch.harmony = hs; pitchLow.harmony = hs;
 
@@ -446,6 +447,8 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                 }
         }
         // Vozes extras entram aqui, antes do EQ, compressor e efeitos: soam como um coro na mesma sala.
+        // Modo de escuta: só as harmonias (ou uma voz só), sem a voz principal. Vale só com as harmonias soando.
+        mainGate.process (w, 2, n, ! harmOn || harmonyListenKeepsMain (harmListen.load()));
         if (harmOn) harmMixer.process (hv, w[0], w[1], n);
 
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);

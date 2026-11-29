@@ -448,8 +448,28 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         vp = std::make_unique<ModulePanel> (s, juce::String (k + 2) + "ª voz"_u, ids.on);
         vp->combo (ids.interval, true)
             .knob (ids.level, "Volume").knob (ids.pan, "Pan").knob (ids.formant, "Formante").knob (ids.humanize, "Humanizar");
+        auto& solo = soloButtons[k];
+        solo.setButtonText ("Solo");
+        solo.setTooltip ("Toca só esta voz, sem a voz principal e sem as outras. Clique de novo para voltar."_u);
+        const auto mode = (milion::dsp::HarmonyListen) ((int) milion::dsp::HarmonyListen::Solo2 + (int) k);
+        solo.onClick = [this, mode] { proc.setHarmonyListen (proc.getHarmonyListen() == mode ? milion::dsp::HarmonyListen::Normal : mode); };
+        vp->headerExtra (solo, 42);
         harmPage.addAndMakeVisible (*vp);
     }
+    onlyHarmButton.setTooltip ("Tira a voz principal e deixa só as vozes extras, para conferir as harmonias. "
+                               "Não fica salvo no preset nem no projeto. Clique de novo para voltar."_u);
+    onlyHarmButton.onClick = [this]
+    {
+        using milion::dsp::HarmonyListen;
+        proc.setHarmonyListen (proc.getHarmonyListen() == HarmonyListen::OnlyHarmonies ? HarmonyListen::Normal : HarmonyListen::OnlyHarmonies);
+    };
+    for (auto* b : std::initializer_list<juce::TextButton*> { &onlyHarmButton, &soloButtons[0], &soloButtons[1], &soloButtons[2] })
+    {
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonOnColourId, colours::amber);
+        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xff1a1512));
+    }
+    harmPage.addAndMakeVisible (onlyHarmButton);
     harmLive.setFont (juce::FontOptions (15.f, juce::Font::bold));
     harmLive.setColour (juce::Label::textColourId, colours::amber);
     harmLive.setColour (juce::Label::backgroundColourId, juce::Colour (0xff1a1512));
@@ -465,7 +485,8 @@ MilionEditor::MilionEditor (MilionProcessor& p)
                       "4. Formante e Humanizar fazem cada voz soar como outra pessoa (timbre, leve atraso e desafinação próprios).\n\n"
                       "Modo MIDI: as notas seguradas no teclado viram as vozes (da mais grave para a mais aguda). "
                       "Precisa de uma DAW que mande MIDI para efeitos (VST3 ou o app independente); no GarageBand use o modo Escala.\n\n"
-                      "As vozes passam pelo EQ, compressor e reverb junto com a voz principal. Funciona melhor com uma nota por vez."_u,
+                      "As vozes passam pelo EQ, compressor e reverb junto com a voz principal. Funciona melhor com uma nota por vez.\n\n"
+                      "Para conferir: \"Ouvir só as harmonias\" tira a sua voz, e o Solo de cada bloco toca só aquela voz."_u,
                       juce::dontSendNotification);
     harmPage.addAndMakeVisible (harmView);
     harmPage.addAndMakeVisible (harmLive);
@@ -740,6 +761,7 @@ void MilionEditor::resized()
         auto hb = harmPage.getLocalBounds();
         auto side = hb.removeFromLeft (340);
         harmPanel->setBounds (side.removeFromTop (92));
+        onlyHarmButton.setBounds (side.removeFromTop (34).reduced (8, 4));
         harmLive.setBounds (side.removeFromTop (70).reduced (6, 4));
         harmHelp.setBounds (side.reduced (12, 8));
         auto top = hb.removeFromTop (165);
@@ -934,6 +956,17 @@ void MilionEditor::timerCallback()
         if (det > 0) hl << "\n" << (vs.isNotEmpty() ? vs : juce::String ("(nenhuma voz soando)"));
         harmLive.setText (hl, juce::dontSendNotification);
     }
+    {
+        using milion::dsp::HarmonyListen;
+        const auto hl = proc.getHarmonyListen();
+        onlyHarmButton.setToggleState (hl == HarmonyListen::OnlyHarmonies, juce::dontSendNotification);
+        for (size_t k = 0; k < soloButtons.size(); ++k)
+        {
+            soloButtons[k].setToggleState ((int) hl == (int) HarmonyListen::Solo2 + (int) k, juce::dontSendNotification);
+            const bool voiceOn = proc.apvts.getRawParameterValue (id::harmonyVoices()[k].on)->load() > 0.5f;
+            soloButtons[k].setAlpha (voiceOn ? 1.f : 0.45f);
+        }
+    }
     recordButton.setButtonText (pitchEditor.isRecording() ? "Parar e gerar notas" : "Gravar melodia");
     bool hasNotes = false;
     {
@@ -950,6 +983,7 @@ void MilionEditor::timerCallback()
     const double latMs = 1000.0 * proc.currentLatencySamples() / std::max (1.0, proc.getSampleRateSafe());
     const bool listenS = proc.apvts.getRawParameterValue (id::dsListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::dsOn)->load() > 0.5f;
     const bool listenB = proc.apvts.getRawParameterValue (id::breathListen)->load() > 0.5f && proc.apvts.getRawParameterValue (id::breathOn)->load() > 0.5f && src == 0;
+    const bool listenH = proc.isHarmonyListenActive();
     // Esquerda: a mensagem do momento (some depois de ~12 s). Direita: números fixos.
     const auto now = juce::Time::getMillisecondCounter();
     if (analysisSummary != lastSummary) { lastSummary = analysisSummary; summaryTime = now; }
@@ -958,10 +992,13 @@ void MilionEditor::timerCallback()
     juce::String st = listenS ? juce::String (src == 1 ? "Ouvindo só o ruído das cordas: desligue \"Ouvir 's'\" para voltar ao som normal."_u
                                                        : "Ouvindo só o 's': desligue \"Ouvir 's'\" para voltar ao som normal."_u)
                     : listenB ? juce::String ("Ouvindo só as respirações: desligue \"Ouvir respiração\" para voltar ao som normal."_u)
+                    : listenH ? juce::String (proc.getHarmonyListen() == milion::dsp::HarmonyListen::OnlyHarmonies
+                                                  ? "Ouvindo só as harmonias, sem a sua voz: clique em \"Ouvir só as harmonias\" para voltar."_u
+                                                  : "Ouvindo só a "_u + juce::String ((int) proc.getHarmonyListen()) + "ª voz (Solo): clique no Solo de novo para voltar."_u)
                     : fresh ? analysisSummary
                     : analysisSummary.isEmpty() ? juce::String ("Dica: escolha um preset e clique em Analisar com a música tocando."_u)
                                                 : juce::String();
-    status.setColour (juce::Label::textColourId, listenS || listenB ? colours::amber : colours::dim);
+    status.setColour (juce::Label::textColourId, listenS || listenB || listenH ? colours::amber : colours::dim);
     status.setText (st, juce::dontSendNotification);
     status.setTooltip (analysisSummary);
 

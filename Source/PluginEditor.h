@@ -87,6 +87,9 @@ private:
     std::array<std::unique_ptr<milion::ui::ModulePanel>, 3> voicePanels;
     milion::ui::HarmonyView harmView;
     juce::Label harmLive, harmHelp;
+    // Escuta: só as harmonias, ou uma voz só (Solo), sem a voz principal.
+    juce::TextButton onlyHarmButton { "Ouvir só as harmonias"_u };
+    std::array<juce::TextButton, 3> soloButtons;
 
     // Página Referência
     juce::Component refPage;
