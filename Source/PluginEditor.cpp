@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Presets.h"
+#include "ui/MicMenu.h"
 
 using namespace milion;
 using namespace milion::ui;
@@ -62,9 +63,9 @@ static void buildModulationPanel (ModulePanel& m)
      .knob (id::chRate, "Velocidade").knob (id::chDepth, "Profundidade").knob (id::chMix, "Mistura").knob (id::chWidth, "Estéreo"_u);
 }
 
-static void buildInputPanel (ModulePanel& m)
+static void buildInputPanel (ModulePanel& m, MilionProcessor& proc, std::function<void()> editMicCurve)
 {
-    m.combo (id::micProfile).toggle (id::autoLevel, "Nível auto"_u)
+    m.custom (id::micProfile, std::make_unique<MicCombo> (proc, std::move (editMicCurve))).toggle (id::autoLevel, "Nível auto"_u)
      .combo (id::gtrString).combo (id::gtrPickup)
      .knob (id::inGain, "Ganho").knob (id::autoLevelTarget, "Alvo")
      .knob (id::micAmount, "Correção mic"_u).knob (id::gtrAmount, "Correção violão"_u);
@@ -109,7 +110,7 @@ void MilionEditor::openManual (Manual which)
         {
             const auto title = guitar ? "Entrada e captação"_u : juce::String ("Entrada e microfone");
             auto pnl = std::make_unique<ModulePanel> (s, title);
-            buildInputPanel (*pnl);
+            buildInputPanel (*pnl, proc, [safe = juce::Component::SafePointer<MilionEditor> (this)] { if (safe != nullptr) safe->openManual (Manual::Input); });
             for (auto pid : { id::gtrString, id::gtrPickup, id::gtrAmount }) pnl->setControlVisible (pid, guitar);
             manual.open (title, std::make_unique<InputGraph> (proc), std::move (pnl));
             break;
@@ -276,7 +277,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         return *panels.back();
     };
     panel ("Entrada e microfone").editable ([this] { openManual (Manual::Input); });
-    buildInputPanel (*panels.back());
+    buildInputPanel (*panels.back(), proc, [safe = juce::Component::SafePointer<MilionEditor> (this)] { if (safe != nullptr) safe->openManual (Manual::Input); });
     panel ("Limpeza").editable ([this] { openManual (Manual::Cleanup); });
     buildCleanupPanel (*panels.back());
     panels.back()->meter (&popMeter);

@@ -7,6 +7,7 @@
 #include "../Source/ui/PitchEditor.h"
 #include "../Source/ui/EqGraph.h"
 #include "../Source/ui/Help.h"
+#include "../Source/ui/MicMenu.h"
 #include "../Source/PluginEditor.h"
 
 namespace
@@ -1750,6 +1751,198 @@ public:
     }
 };
 
+// Meu microfone: curva própria do usuário, biblioteca de arquivos e edição no gráfico.
+class CustomMicTests : public juce::UnitTest
+{
+public:
+    CustomMicTests() : juce::UnitTest ("Meu microfone", "Milion") {}
+
+    static float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+
+    // Pasta temporária no lugar de ~/Music/Milion/Microfones (apagada no fim).
+    struct TempLibrary
+    {
+        juce::File dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("MilionMics", "");
+        TempLibrary() { dir.createDirectory(); milion::userMicFolderOverride() = dir; }
+        ~TempLibrary() { milion::userMicFolderOverride() = juce::File(); dir.deleteRecursively(); }
+    };
+
+    static milion::CustomMic boost1k (const juce::String& name)
+    {
+        auto m = milion::CustomMic::flat (name);
+        m.bands[2] = { milion::BandType::Peak, 1000.f, 9.f, 1.f };
+        return m;
+    }
+
+    // Nível de uma senoide depois do plugin, só com a correção do microfone.
+    float sineOut (MilionProcessor& p, float hz)
+    {
+        const int n = (int) (kSr * 0.5);
+        juce::AudioBuffer<float> in (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = 0.1f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / kSr);
+            in.setSample (0, i, v); in.setSample (1, i, v);
+        }
+        auto out = render (p, in);
+        return rmsDb (out, n / 2, n / 4);
+    }
+
+    void runTest() override
+    {
+        using milion::CustomMic;
+        TempLibrary lib;
+
+        beginTest ("A curva vai para o áudio e some ao voltar para Nenhum"_u);
+        {
+            MilionProcessor p;
+            allOff (p);
+            for (auto pid : { "dnOn", "gateOn", "riderOn", "breathOn", "veqOn" }) if (p.apvts.getParameter (pid) != nullptr) setParam (p, pid, 0);
+            const float flat = sineOut (p, 1000.f);
+            p.useCustomMic (boost1k ("Teste"));
+            expectEquals ((int) val (p, "micProfile"), milion::kCustomMicIndex);
+            expect (p.isCustomMicSelected());
+            expectWithinAbsoluteError (sineOut (p, 1000.f) - flat, 9.f, 1.f);
+            setParam (p, "micAmount", 50.f);
+            expectWithinAbsoluteError (sineOut (p, 1000.f) - flat, 4.5f, 1.f);
+            setParam (p, "micProfile", 0);
+            expectWithinAbsoluteError (sineOut (p, 1000.f) - flat, 0.f, 0.2f);
+        }
+
+        beginTest ("Salvar e reabrir o projeto mantém o microfone próprio"_u);
+        {
+            MilionProcessor a;
+            a.useCustomMic (boost1k ("Lapela do Igus"));
+            juce::MemoryBlock mb;
+            a.getStateInformation (mb);
+            MilionProcessor b;
+            b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (b.isCustomMicSelected());
+            expect (b.getCustomMic() == boost1k ("Lapela do Igus"));
+            expect (b.activeMicCurve() == boost1k ("Lapela do Igus"));
+        }
+
+        beginTest ("Cada modo (Voz/Violão) guarda a sua curva e o preset do usuário leva a curva junto"_u);
+        {
+            MilionProcessor p;
+            p.useCustomMic (boost1k ("Voz"));
+            p.switchSource (1);
+            p.useCustomMic (CustomMic::flat ("Violão"_u));
+            p.switchSource (0);
+            expectEquals (p.getCustomMic().name, juce::String ("Voz"));
+            p.switchSource (1);
+            expectEquals (p.getCustomMic().name, juce::String ("Violão"_u));
+
+            p.switchSource (0);
+            expect (milion::saveUserPreset (p.apvts, "Teste mic"));
+            p.setCustomMic (CustomMic::flat ("Outro"));
+            expect (milion::loadUserPreset (p.apvts, milion::userPresetFolder().getChildFile ("Teste mic.milionpreset")));
+            expect (p.getCustomMic() == boost1k ("Voz"));
+            milion::userPresetFolder().getChildFile ("Teste mic.milionpreset").deleteFile();
+        }
+
+        beginTest ("Biblioteca: salvar, listar, renomear e excluir"_u);
+        {
+            expect (milion::saveUserMic (boost1k ("Microfone ação: 1/2")));
+            expect (milion::saveUserMic (CustomMic::flat ("BM do estúdio"_u)));
+            auto all = milion::userMics();
+            expectEquals ((int) all.size(), 2);
+            expect (all[0].name == "BM do estúdio"_u);
+            expect (all[1] == boost1k ("Microfone ação: 1/2"));
+            expectEquals (milion::uniqueMicName ("BM do estúdio"_u), "BM do estúdio 2"_u);
+
+            expect (! milion::renameUserMic ("BM do estúdio"_u, "Microfone ação: 1/2"), "não sobrescreve outro"_u);
+            expect (milion::renameUserMic ("BM do estúdio"_u, "Condensador"));
+            expect (! milion::userMicExists ("BM do estúdio"_u) && milion::userMicExists ("Condensador"));
+            expectEquals (milion::loadUserMic (milion::userMicFile ("Condensador"))->name, juce::String ("Condensador"));
+            expect (milion::deleteUserMic ("Condensador"));
+            expect (milion::deleteUserMic ("Microfone ação: 1/2"));
+            expect (milion::userMics().empty());
+        }
+
+        beginTest ("Menu: criar a partir do microfone escolhido, renomear e excluir"_u);
+        {
+            MilionProcessor p;
+            int edits = 0;
+            milion::ui::MicCombo combo (p, [&edits] { ++edits; });
+            combo.selectIndex (2); // Lark A1
+            const auto m = combo.createMic ("Minha lapela");
+            expect (p.isCustomMicSelected());
+            expect (milion::userMicExists ("Minha lapela"));
+            for (size_t i = 0; i < 5; ++i)
+                expectWithinAbsoluteError (m.bands[i].gainDb, milion::micProfiles()[2].bands[i].gainDb, 0.001f);
+            expectEquals (combo.createMic ("Minha lapela").name, juce::String ("Minha lapela 2"));
+
+            auto menu = combo.buildMenu();
+            int libItems = 0, ticked = 0;
+            for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            {
+                const auto& item = it.getItem();
+                if (item.itemID >= milion::ui::MicCombo::kLibraryBase && item.itemID < milion::ui::MicCombo::kNewMic) ++libItems;
+                if (item.isTicked) ++ticked;
+            }
+            expectEquals (libItems, 2);
+            expectEquals (ticked, 1);
+
+            expect (combo.renameCurrent ("Lark do Igus"));
+            expectEquals (p.getCustomMic().name, juce::String ("Lark do Igus"));
+            expect (! milion::userMicExists ("Minha lapela 2") && milion::userMicExists ("Lark do Igus"));
+            expect (! combo.renameCurrent ("Minha lapela"), "nome já usado"_u);
+
+            combo.deleteCurrent();
+            expect (! milion::userMicExists ("Lark do Igus"));
+            expectEquals ((int) val (p, "micProfile"), 0);
+            milion::deleteUserMic ("Minha lapela");
+        }
+
+        beginTest ("Gráfico: arrastar uma banda muda a curva e salva o arquivo"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            p.useCustomMic (CustomMic::flat ("Arrastado"));
+            milion::saveUserMic (p.getCustomMic());
+            ed.openManual (MilionEditor::Manual::Input);
+            auto* g = ed.getManualEditor().getGraph();
+            expect (g != nullptr);
+            int band = -1, amount = -1;
+            for (int i = 0; i < g->numHandles(); ++i)
+            {
+                if (g->handle (i).label == "Faixa 2") band = i;
+                if (g->handle (i).label == "Corr. mic") amount = i;
+            }
+            expect (band >= 0 && amount >= 0);
+            expect (g->handle (band).enabled());
+            expect (! g->handle (amount).enabled(), "no Meu microfone os pontos são as bandas"_u);
+
+            // Soltar no mesmo lugar não muda nada.
+            const auto before = p.getCustomMic();
+            g->simulateDrag (band, g->handle (band).position());
+            expectWithinAbsoluteError (p.getCustomMic().bands[2].freq, before.bands[2].freq, before.bands[2].freq * 0.01f);
+            expectWithinAbsoluteError (p.getCustomMic().bands[2].gainDb, 0.f, 0.05f);
+
+            // Para cima: ganho positivo, que chega ao arquivo e ao áudio.
+            const auto pos = g->handle (band).position();
+            g->simulateDrag (band, { pos.x, pos.y - 80.f });
+            const float gain = p.getCustomMic().bands[2].gainDb;
+            expectGreaterThan (gain, 2.f);
+            expectLessOrEqual (gain, CustomMic::kMaxDb);
+            expectWithinAbsoluteError (milion::loadUserMic (milion::userMicFile ("Arrastado"))->bands[2].gainDb, gain, 0.001f);
+
+            setParam (p, "micProfile", 1);
+            expect (! g->handle (band).enabled(), "bandas só aparecem no Meu microfone"_u);
+            milion::deleteUserMic ("Arrastado");
+        }
+
+        beginTest ("Arquivo estragado ou de outra coisa não quebra a lista"_u);
+        {
+            lib.dir.getChildFile ("ruim.milionmic").replaceWithText ("<isso nao e um microfone/>");
+            lib.dir.getChildFile ("vazio.milionmic").replaceWithText ("");
+            expect (milion::userMics().empty());
+            expect (! milion::CustomMic::fromTree (juce::ValueTree ("Outro")).has_value());
+        }
+    }
+};
+
 static InterfaceTests interfaceTests;
 static NullTests nullTests;
 static ModeTests modeTests;
@@ -1767,6 +1960,7 @@ static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
 static RiderBreathTests riderBreathTests;
 static PresetFeatureTests presetFeatureTests;
+static CustomMicTests customMicTests;
 
 int main()
 {
