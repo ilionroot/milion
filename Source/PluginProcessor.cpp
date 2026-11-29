@@ -36,6 +36,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     work.setSize (2, maxBlock); dry.setSize (2, maxBlock); punchBuf.setSize (2, maxBlock);
     fxWet.setSize (2, maxBlock); rvbWet.setSize (2, maxBlock);
     mono.assign ((size_t) maxBlock, 0.f); duckGainDly.assign ((size_t) maxBlock, 1.f); duckGainRvb.assign ((size_t) maxBlock, 1.f);
+    breathMask = std::make_unique<bool[]> ((size_t) maxBlock);
 
     leveler.prepare (sampleRate);
     for (auto* f : { &hpf1, &hpf2, &mudEq, &nasalEq, &warmthEq, &presEq, &airEq }) f->reset();
@@ -56,6 +57,8 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     delay.prepare (sampleRate);
     reverb.prepare (sampleRate);
     limiter.prepare (sampleRate);
+    deBreath.prepare (sampleRate);
+    rider.prepare (sampleRate);
     duckEnv.setTimes (sampleRate, 5.0, 250.0);
     assistant.prepare (sampleRate);
 
@@ -127,6 +130,8 @@ void MilionProcessor::updateModules()
     pc.autoMakeup = true; pc.makeupDb = 6.f * drive; pc.autoRelease = false; pc.style = Compressor::Clean;
     punchComp.set (pc);
 
+    deBreath.set (p (id::breathSens) / 100.f, p (id::breathGain), on (id::breathListen));
+    rider.set (p (id::riderAmount) / 100.f, p (id::riderRange), p (id::riderSpeed));
     deEsser.set (p (id::dsFreq), p (id::dsThresh), p (id::dsRange), on (id::dsListen));
     grit.set (p (id::gritFreq), p (id::gritWidth), p (id::gritDrive) / 100.f, p (id::gritCharacter) / 100.f,
               p (id::gritDynamic) / 100.f, on (id::gritOn) ? p (id::gritBlend) / 100.f : 0.f);
@@ -283,6 +288,16 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         lastPitchOn = pitchOn;
 
         mudEq.process (w, 2, n); nasalEq.process (w, 2, n);
+
+        // De-breath e vocal rider: antes do compressor, como um engenheiro no fader.
+        // O piso de ruído vem de antes do nível automático; aqui ele já foi aplicado.
+        const float floorHere = gate.getNoiseFloorDb() + leveler.getGainDb();
+        const bool breathOn = on (id::breathOn) && ! guitar;
+        if (breathOn) deBreath.process (w, 2, n, floorHere, breathMask.get());
+        meters.breathDb.store (breathOn ? deBreath.getGainDb() : 0.f);
+        if (on (id::riderOn)) rider.process (w, 2, n, floorHere, breathOn ? breathMask.get() : nullptr);
+        meters.riderDb.store (on (id::riderOn) ? rider.getGainDb() : 0.f);
+
         if (on (id::compOn)) comp.process (w, 2, n);
         meters.compGr.store (on (id::compOn) ? comp.getGainReductionDb() : 0.f);
         if (on (id::dsOn)) deEsser.process (w, 2, n);

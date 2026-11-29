@@ -65,6 +65,22 @@ inline juce::String module (const juce::String& title)
           "   Bus / Glue: compressão leve que 'cola' e encorpa sem aparecer.\n"
           "   Limitador: segura tudo num teto, não deixa passar nenhum pico.\n"
           "• GR (no topo): quanto ele está abaixando agora."_u },
+        { "Rider e respiração"_u,
+          "Dois ajudantes que trabalham antes do compressor, como um engenheiro com a mão no fader.\n\n"
+          "• Vocal rider: sobe as sílabas e palavras que saíram fracas e desce as que saíram fortes, em volta do nível médio do seu canto. "
+          "O compressor passa a trabalhar menos e a voz fica constante sem perder a naturalidade. Ele não mexe nas pausas nem nas respirações.\n"
+          "   Intensidade = quanto da diferença ele corrige. Alcance = o máximo que ele sobe ou desce. "
+          "Velocidade = quão rápido reage (rápido segue cada sílaba; lento segue frases inteiras).\n\n"
+          "• De-breath: percebe as respirações entre as frases (som de sopro, bem mais baixo que o canto) e abaixa só elas.\n"
+          "   Resp. sens. = quão fácil ele considera um som como respiração. Resp. dB = volume da respiração: negativo abaixa, positivo realça (bom em baladas intimistas).\n"
+          "   Ouvir respiração = toca só o que ele está pegando, para você acertar a sensibilidade.\n"
+          "• RESP (no topo): quanto ele está abaixando agora."_u },
+        { "Nivelador (rider)",
+          "No violão, o rider sobe as partes tocadas mais fraco e desce as mais fortes, em volta do nível médio, antes do compressor. "
+          "Bom para dedilhados irregulares e para o violão não sumir no arranjo.\n\n"
+          "• Intensidade: quanto da diferença ele corrige.\n"
+          "• Alcance: o máximo que ele sobe ou desce.\n"
+          "• Velocidade: rápido segue cada nota; lento segue trechos inteiros."_u },
         { "De-esser"_u,
           "Sibilância é o chiado exagerado do 'S', 'X', 'Z' e 'CH', aquele som que 'fura' o ouvido. Aumenta quando a voz é comprimida ou ganha brilho.\n\n"
           "O de-esser abaixa só esses momentos, sem deixar a voz abafada.\n"
@@ -272,6 +288,14 @@ inline juce::String param (const juce::String& pid)
         { "width", "Abre ou fecha o estéreo (100% = normal)."_u },
         { "limOn", "Impede que o som passe do máximo e distorça."_u },
         { "limCeiling", "Volume máximo permitido na saída."_u },
+        { "riderOn", "Liga o vocal rider: sobe as sílabas fracas e desce as fortes antes do compressor."_u },
+        { "riderAmount", "Quanto da diferença de volume ele corrige (100% = tudo)."_u },
+        { "riderRange", "O máximo que ele pode subir ou descer, em dB."_u },
+        { "riderSpeed", "Rapidez: valores baixos seguem cada sílaba, altos seguem frases inteiras."_u },
+        { "breathOn", "Liga o de-breath: abaixa (ou realça) as respirações entre as frases."_u },
+        { "breathSens", "Quão fácil um som é considerado respiração. Alto demais pode pegar sílabas sopradas."_u },
+        { "breathGain", "Volume das respirações: negativo abaixa, positivo realça."_u },
+        { "breathListen", "Toca só as respirações que ele está pegando."_u },
         { "pitchMode", "Automático = em tempo real. Manual = nota por nota."_u },
         { "pitchKey", "Tom da música (a nota principal)."_u },
         { "pitchScale", "Escala da música (maior, menor...)."_u },

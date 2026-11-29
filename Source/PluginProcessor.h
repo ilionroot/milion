@@ -9,6 +9,7 @@
 #include "dsp/Amp.h"
 #include "dsp/Preview.h"
 #include "dsp/Match.h"
+#include "dsp/Rider.h"
 
 class MilionProcessor : public juce::AudioProcessor
 {
@@ -48,7 +49,8 @@ public:
     struct Meters
     {
         std::atomic<float> inDb { -100 }, outDb { -100 }, compGr { 0 }, dsGr { 0 }, popGr { 0 }, limGr { 0 },
-                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 };
+                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 },
+                           riderDb { 0 }, breathDb { 0 };
         std::atomic<bool> gateOpen { false };
     } meters;
 
@@ -133,10 +135,13 @@ private:
     milion::dsp::StereoDelay delay;
     milion::dsp::FdnReverb reverb;
     milion::dsp::Limiter limiter;
+    milion::dsp::DeBreath deBreath;
+    milion::dsp::VocalRider rider;
     milion::dsp::EnvelopeFollower duckEnv;
 
     juce::AudioBuffer<float> work, dry, punchBuf, fxWet, rvbWet;
     std::vector<float> mono, duckGainDly, duckGainRvb;
+    std::unique_ptr<bool[]> breathMask;
     float inGainSm = 1, outGainSm = 1, mixSm = 1;
     bool lastPitchOn = false;
     int totalLatency = 0;

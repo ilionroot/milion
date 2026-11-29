@@ -27,7 +27,7 @@
 | 🎯 **Afinação automática e manual** | Tom e escala, velocidade, humanizar, tolerância, vibrato, formante. No modo manual você grava a melodia e arrasta as notas num piano-roll, com **prévia** que toca direto na saída do computador. |
 | 🔥 **Textura / rouquidão** | Saturação só na faixa da aspereza vocal: realça a voz rouca sem distorcer o resto. |
 | 🧹 **Limpeza inteligente** | Filtro de graves, anti-pop, anti-zumbido, redução de ruído espectral que aprende sozinha e gate adaptativo. |
-| 🎛️ **Dinâmica e cor** | Compressor com 6 estilos (Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador), de-esser relativo, EQ corretivo e de tom, punch paralelo. |
+| 🎛️ **Dinâmica e cor** | Compressor com 6 estilos (Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador), de-esser relativo, vocal rider e de-breath, EQ corretivo e de tom, punch paralelo. |
 | 🎸 **Som de guitarra** | Simulador de amp (Limpo, Crunch, Overdrive, Distorção, Fuzz) com gabinete 1x12 / 4x12. |
 | 🌊 **Espaço e movimento** | Modulação (Chorus, Flanger, Phaser, Vibrato), Delay (Digital, Fita, Analógico, Reverso) e Reverb FDN (Plate, Sala, Hall, Câmara, Ambiente, Catedral, Mola, Shimmer, Gated). |
 | 🎤 **Seu microfone** | Perfis de correção para BM-800, lapela Hollyland Lark A1 e Samsung S25 Ultra; violão de aço ou nylon, microfonado ou plugado. |
