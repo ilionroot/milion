@@ -361,11 +361,25 @@ public:
     ParamCombo (juce::AudioProcessorValueTreeState& s, const juce::String& pid)
     {
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (s.getParameter (pid)))
-            addItemList (c->choices, 1);
+        {
+            choices = c->choices;
+            addItemList (choices, 1);
+        }
         setTooltip (help::param (pid));
         att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, pid, *this);
     }
+    // No modo Violão/Guitarra as opções não falam de voz (ex.: "Limitador de voz" vira "Limitador").
+    void setGuitarMode (bool g)
+    {
+        for (int i = 0; i < choices.size(); ++i)
+        {
+            const auto t = g ? choices[i].replace (" de voz", "") : choices[i];
+            if (getItemText (i) != t) changeItemText (i + 1, t);
+        }
+        setText (getItemText (getSelectedItemIndex()), juce::dontSendNotification);
+    }
 private:
+    juce::StringArray choices;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
 };
 
@@ -493,6 +507,7 @@ public:
         if (info) info->setText (help::module (title, guitar));
         for (auto& [pid, comp] : byId)
         {
+            if (auto* pc = dynamic_cast<ParamCombo*> (comp)) pc->setGuitarMode (guitar);
             const auto tip = help::param (pid, guitar);
             if (tip.isEmpty()) continue;
             if (auto* k = dynamic_cast<Knob*> (comp)) k->slider.setTooltip (tip);

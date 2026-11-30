@@ -2343,6 +2343,9 @@ public:
                 if (! k->isVisible()) continue;
                 if (auto* tc = dynamic_cast<juce::TooltipClient*> (k))
                     if (talksAboutVoice (tc->getTooltip())) bad.add (m.getModuleTitle() + ": " + tc->getTooltip());
+                if (auto* cb = dynamic_cast<juce::ComboBox*> (k))
+                    for (int i = 0; i < cb->getNumItems(); ++i)
+                        if (talksAboutVoice (cb->getItemText (i))) bad.add (m.getModuleTitle() + " (opção): " + cb->getItemText (i));
                 walk (*k);
             }
         };
@@ -2508,6 +2511,15 @@ public:
             me->timerCallbackForTests();
             expect (punch != nullptr && punch->getControlTooltip (milion::id::punchOn).contains ("voz mais firme"), "na voz a dica volta"_u);
             expect (punch != nullptr && ! punch->isGuitarMode());
+            {
+                juce::StringArray names;
+                for (auto* k : mix->getChildren())
+                    if (auto* m = dynamic_cast<milion::ui::ModulePanel*> (k); m != nullptr && m->getModuleTitle() == "Compressor")
+                        for (auto* c : m->getChildren())
+                            if (auto* cb = dynamic_cast<juce::ComboBox*> (c))
+                                for (int i = 0; i < cb->getNumItems(); ++i) names.add (cb->getItemText (i));
+                expect (names.contains ("Limitador de voz"), "na voz o estilo volta a ser Limitador de voz: "_u + names.joinIntoString (", "));
+            }
             me->getManualEditor().close();
         }
     }
