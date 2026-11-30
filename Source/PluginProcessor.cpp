@@ -1011,6 +1011,11 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     xml->setAttribute ("preset", currentPresetName);
     xml->setAttribute ("baixaLatencia", lowLatency.load());
+    if (editorWidth.load() > 0 && editorHeight.load() > 0)
+    {
+        xml->setAttribute ("janelaLargura", editorWidth.load());
+        xml->setAttribute ("janelaAltura", editorHeight.load());
+    }
     xml->createNewChildElement ("PresetBase")->setAttribute ("v", baseToString (presetBase));
     auto* notesXml = xml->createNewChildElement ("Notes");
     {
@@ -1067,6 +1072,10 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
     currentPresetName = xml->getStringAttribute ("preset", "Padrão"_u);
     lowLatency.store (xml->getBoolAttribute ("baixaLatencia", false));
     xml->removeAttribute ("baixaLatencia");
+    editorWidth.store (xml->getIntAttribute ("janelaLargura", 0));
+    editorHeight.store (xml->getIntAttribute ("janelaAltura", 0));
+    xml->removeAttribute ("janelaLargura");
+    xml->removeAttribute ("janelaAltura");
     presetBase.clear();
     if (auto* bx = xml->getChildByName ("PresetBase"))
     {

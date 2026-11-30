@@ -5,8 +5,122 @@
 // Explicações para quem está aprendendo: um texto por bloco (botão ⓘ) e uma frase por controle (dica do mouse).
 namespace milion::help
 {
-inline juce::String module (const juce::String& title)
+inline juce::String module (const juce::String& title, bool guitar = false);
+inline juce::String param (const juce::String& pid, bool guitar = false);
+
+namespace detail
 {
+// Troca trechos de um texto (para montar a versão do violão a partir da versão da voz).
+inline juce::String adapt (juce::String t, std::initializer_list<std::pair<const char*, const char*>> swaps)
+{
+    for (auto& [from, to] : swaps) t = t.replace (juce::String::fromUTF8 (from), juce::String::fromUTF8 (to));
+    return t;
+}
+
+// Explicações dos blocos no modo Violão/Guitarra, quando a da voz fala de cantar.
+inline juce::String guitarModule (const juce::String& title)
+{
+    auto base = [] (const char* t) { return module (juce::String::fromUTF8 (t), false); };
+    static const std::map<juce::String, juce::String> m {
+        { "Limpeza"_u, adapt (base ("Limpeza"), {
+            { "Tira sons que não são a voz.", "Tira sons que não são o instrumento." },
+            { "remove ronco, vento e batidas no pedestal, que ficam abaixo da voz e só embolam",
+              "remove ronco, batidas no corpo e no pedestal e o 'boom' exagerado, que ficam abaixo das notas e só embolam" },
+            { "• Anti-pop: o 'p' e o 'b' sopram o microfone e geram um estouro grave. Ele percebe e abaixa só esse estouro.\n", "" },
+            { "(60 Hz no Brasil).", "(60 Hz no Brasil), comum em violão plugado e em guitarra." } }) },
+        { "Ruído e gate"_u, adapt (base ("Ruído e gate"), {
+            { "chiado do microfone) nos momentos em que você não canta", "chiado do cabo ou do amp) nos momentos em que você não está tocando" },
+            { "deixa a voz 'metálica'", "deixa o som 'metálico'" },
+            { "quando você não está cantando, para o ruído não aparecer nas pausas.",
+              "quando você não está tocando, para o ruído não aparecer nas pausas. Essencial com distorção no Amp." } }) },
+        { "EQ corretivo"_u, adapt (base ("EQ corretivo"), {
+            { "Sua voz tem bastante energia aqui.", "É onde o corpo do violão costuma sobrar." },
+            { "som de 'nariz', fanhoso.", "som fanhoso, comum no violão plugado (captador piezo)." } }) },
+        { "Compressor"_u, adapt (base ("Compressor"), {
+            { "Diminui a diferença entre as partes fortes e fracas. A voz fica mais constante, presente e 'na cara'.",
+              "Diminui a diferença entre as notas fortes e fracas. O violão fica mais constante e presente, sem sumir nos trechos tocados mais leve." },
+            { "tira a vida das sílabas", "tira o ataque da palheta e dos dedos" },
+            { "suave e musical, ótimo para voz", "suave e musical, ótimo para violão dedilhado" },
+            { "deixa a voz 'na cara' (estilo 1176)", "bom para batida forte e guitarra (estilo 1176)" },
+            { "Limitador de voz: segura a voz num teto", "Limitador: segura o som num teto" } }) },
+        { "Timbre"_u, adapt (base ("Timbre"), {
+            { "para deixar a voz bonita", "para deixar o violão bonito" },
+            { "deixa a voz à frente e fácil de entender. Ótimo para realçar a voz rouca.",
+              "deixa o ataque das cordas à frente e definido na mixagem." },
+            { "ar e sopro nos agudos", "ar e cintilância das cordas" } }) },
+        { "Punch"_u, adapt (base ("Punch"), {
+            { "uma cópia da voz é comprimida", "uma cópia do som é comprimida" },
+            { "A voz fica mais firme e cheia sem perder a naturalidade.", "O violão fica mais firme e cheio sem perder a dinâmica do toque." } }) },
+        { "Dobra"_u, adapt (base ("Dobra"), {
+            { "imita você ter gravado a mesma voz duas vezes", "imita você ter gravado a mesma parte duas vezes" },
+            { "e a voz fica mais larga. Bom em refrões.", "e o violão fica mais largo. Bom em bases de violão e de guitarra." } }) },
+        { "Punch e dobra"_u, adapt (base ("Punch e dobra"), {
+            { "uma cópia da voz é comprimida", "uma cópia do som é comprimida" },
+            { "A voz fica mais firme e cheia sem perder a naturalidade.", "O violão fica mais firme e cheio sem perder a dinâmica do toque." },
+            { "imita você ter gravado a mesma voz duas vezes", "imita você ter gravado a mesma parte duas vezes" },
+            { "e a voz fica mais larga. Bom em refrões.", "e o violão fica mais largo. Bom em bases de violão e de guitarra." } }) },
+        { "Delay"_u, adapt (base ("Delay"), {
+            { "repetições da sua voz", "repetições do seu som" },
+            { "enquanto você canta", "enquanto você toca" } }) },
+        { "Reverb"_u, adapt (base ("Reverb"), {
+            { "Plate (brilhante, clássico em voz)", "Plate (brilhante e liso)" },
+            { "que mantém a voz clara", "que mantém claro o ataque das notas" },
+            { "enquanto você canta", "enquanto você toca" } }) },
+        { "Saída"_u, adapt (base ("Saída"), {
+            { "mistura a voz original (0%) com a processada (100%)", "mistura o som original (0%) com o processado (100%)" } }) },
+        { "Referência"_u, adapt (base ("Referência"), {
+            { "(uma voz ou violão com o som que você quer)", "(um violão ou uma guitarra com o som que você quer)" },
+            { "o jeito de cantar", "o jeito de tocar" } }) },
+    };
+    auto it = m.find (title);
+    return it != m.end() ? it->second : juce::String();
+}
+
+// Dicas dos controles no modo Violão/Guitarra, quando a da voz fala de cantar.
+inline juce::String guitarParam (const juce::String& pid)
+{
+    static const std::map<juce::String, juce::String> m {
+        { "autoLevel", "Ajusta sozinho o volume médio do instrumento para o Alvo."_u },
+        { "dnReduction", "Quanto de ruído tirar. Exagerar deixa o som metálico."_u },
+        { "gateOn", "Abaixa o som nas pausas, quando você não está tocando."_u },
+        { "mudFreq", "Onde está o som abafado/embolado (o 'boom' do corpo)."_u },
+        { "nasalFreq", "Onde está o som fanhoso (comum no violão plugado)."_u },
+        { "compRatio", "Força da compressão (2:1 a 4:1 costuma bastar para violão)."_u },
+        { "compAutoRelease", "Solta mais devagar em notas longas e rápido em ataques curtos."_u },
+        { "compStyle", "Limpo = transparente, Óptico = suave, Vintage = com cor. Limitador segura o som num teto (a Proteção, na Saída, é outra coisa)."_u },
+        { "dsFreq", "Onde está o chiado das cordas (normalmente 2,5–5 kHz no aço)."_u },
+        { "dsThresh", "Sensibilidade: a partir de quanto chiado ele age."_u },
+        { "dsRange", "Quanto no máximo ele abaixa o chiado."_u },
+        { "dsListen", "Toca só o chiado das cordas que ele está pegando."_u },
+        { "warmthGain", "Corpo / grave gostoso do violão."_u },
+        { "presGain", "Deixa o ataque das cordas à frente e definido."_u },
+        { "airGain", "Brilho e cintilância das cordas."_u },
+        { "gritDrive", "Intensidade da saturação."_u },
+        { "gritBlend", "Quanto da saturação entra."_u },
+        { "gritFreq", "Faixa onde a saturação age."_u },
+        { "gritDynamic", "Mais saturação quando você toca forte."_u },
+        { "punchOn", "Liga a compressão paralela (som mais firme e cheio)."_u },
+        { "dblOn", "Liga a dobra (som mais largo, como gravado 2 vezes)."_u },
+        { "dlyDuck", "Abaixa o eco enquanto você toca."_u },
+        { "rvbPredelay", "Intervalo antes do reverb entrar (ataque das notas mais claro)."_u },
+        { "rvbDuck", "Abaixa o reverb enquanto você toca."_u },
+        { "mix", "0% = som original, 100% = processado."_u },
+        { "riderOn", "Liga o nivelador: sobe as notas fracas e desce as fortes antes do compressor."_u },
+        { "riderSpeed", "Rapidez: valores baixos seguem cada nota, altos seguem trechos inteiros."_u },
+        { "macroPresence", "Som mais à frente (para a direita) ou mais recuado (para a esquerda)."_u },
+        { "macroRasp", "Mais pegada: liga e aumenta a saturação."_u },
+        { "macroControl", "Som mais constante: comprime mais forte, ligando o compressor se precisar."_u },
+    };
+    auto it = m.find (pid);
+    return it != m.end() ? it->second : juce::String();
+}
+} // namespace detail
+
+// Explicação do bloco (botão ⓘ). No modo Violão/Guitarra o texto fala do instrumento.
+inline juce::String module (const juce::String& title, bool guitar)
+{
+    if (guitar)
+        if (auto g = detail::guitarModule (title); g.isNotEmpty()) return g;
     static const std::map<juce::String, juce::String> m {
         { "Entrada e microfone"_u,
           "Prepara o som antes de tudo.\n\n"
@@ -135,7 +249,7 @@ inline juce::String module (const juce::String& title)
           "Doubler: imita você ter gravado a mesma voz duas vezes. Cria cópias levemente atrasadas e desafinadas, abertas para os lados, e a voz fica mais larga. Bom em refrões.\n\n"
           "• Dobra: volume das cópias.\n"
           "• Estéreo: quanto vão para os lados.\n"
-          "• Desafinar e Atraso (no Editar): diferença de afinação e distância entre as cópias."_u },
+          "• Desafinar e Atraso (no gráfico do bloco): diferença de afinação e distância entre as cópias."_u },
         { "Punch e dobra"_u,
           "• Punch (compressão paralela): uma cópia da voz é comprimida com força e misturada por baixo da original. A voz fica mais firme e cheia sem perder a naturalidade.\n"
           "   Pressão = quanto a cópia é 'esmagada'. Punch = quanto dela entra.\n\n"
@@ -221,8 +335,11 @@ inline juce::String module (const juce::String& title)
     return it != m.end() ? it->second : juce::String();
 }
 
-inline juce::String param (const juce::String& pid)
+// Dica do mouse de um controle. No modo Violão/Guitarra o texto fala do instrumento.
+inline juce::String param (const juce::String& pid, bool guitar)
 {
+    if (guitar)
+        if (auto g = detail::guitarParam (pid); g.isNotEmpty()) return g;
     static const std::map<juce::String, juce::String> m {
         { "inGain", "Volume que entra no plugin."_u },
         { "autoLevel", "Ganho auto: ajusta sozinho o volume médio da voz para o Alvo (com ele ligado o Ganho fica apagado)."_u },

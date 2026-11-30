@@ -219,6 +219,7 @@ void MilionEditor::openManual (Manual which)
             break;
         }
     }
+    if (auto* mp = manual.getPanel()) mp->setGuitarMode (guitar);
 }
 
 MilionEditor::MilionEditor (MilionProcessor& p)
@@ -343,7 +344,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panels[5]->setListenToggle (id::dsListen);
     panels[14]->setListenToggle (id::breathListen);
 
-    // Na Mix cada bloco mostra só os ajustes principais; o resto fica no "Editar" (e na aba EQ).
+    // Na Mix cada bloco mostra só os ajustes principais; o resto fica no gráfico do bloco (e na aba EQ).
     enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider, Dobra };
     panels[Entrada]->setSecondary ({ id::micAmount, id::gtrAmount });
     panels[Limpeza]->setSecondary ({ id::hpfSlope, id::popAmount, id::popFreq, id::humFreq });
@@ -527,12 +528,13 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         refPage.addAndMakeVisible (*l);
     }
     refHelp.setColour (juce::Label::textColourId, colours::dim);
-    refHelp.setText ("1. Carregue um áudio de voz ou violão com o som que você quer (WAV, AIFF, MP3, M4A).\n"
+    refHelpVoice = juce::String ("1. Carregue um áudio de voz ou violão com o som que você quer (WAV, AIFF, MP3, M4A).\n"
                      "2. Clique em \"Igualar minha faixa\" e dê play num trecho com som: o Milion ouve 20 s.\n"
                      "3. Ele ajusta o EQ de referência, a compressão, o ambiente, a largura e o 'S'.\n"
                      "Use a Intensidade para dosar. \"Desfazer\" (no topo) volta tudo.\n\n"
                      "A referência aproxima a sonoridade (brilho, corpo, compressão, espaço). "
-                     "O timbre e o jeito de cantar continuam sendo os seus."_u, juce::dontSendNotification);
+                     "O timbre e o jeito de cantar continuam sendo os seus."_u);
+    refHelp.setText (refHelpVoice, juce::dontSendNotification);
     loadRefButton.onClick = [this] { chooseReference(); };
     matchButton.onClick = [this]
     {
@@ -567,9 +569,14 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &analyzerLabel, &analyzerBox, &eqResetButton }) eqPage.addAndMakeVisible (*c);
     addChildComponent (eqPage);
 
+    // Janela redimensionável pelo canto de baixo à direita; abre no tamanho do projeto ou no último usado.
+    // (O tamanho é lido antes de ligar os limites: o resized() já grava o tamanho no projeto.)
+    {
+        const auto sz = milion::ui::window::initial (proc.editorWidth.load(), proc.editorHeight.load());
+        setSize (sz.x, sz.y);
+    }
     setResizable (true, true);
-    setResizeLimits (1340, 760, 2400, 1500); // cabeçalho com 6 abas
-    setSize (1420, 820);
+    setResizeLimits (milion::ui::window::minW, milion::ui::window::minH, milion::ui::window::maxW, milion::ui::window::maxH);
     showPage (0);
     // Já abre no modo certo, sem esperar o primeiro tique do timer.
     applyModeUi ((int) proc.apvts.getRawParameterValue (id::source)->load());
@@ -580,6 +587,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
 MilionEditor::~MilionEditor()
 {
     stopTimer();
+    milion::ui::window::saveLast (getWidth(), getHeight());
     setLookAndFeel (nullptr);
 }
 
@@ -621,6 +629,13 @@ void MilionEditor::applyModeUi (int mode)
     // O amp de guitarra não faz sentido na voz: some da tela (e o áudio também o ignora).
     panels[Amp]->setVisible (guitar);
     simplePage.setMode (mode);
+    // Explicações (ⓘ) e dicas do mouse falam do instrumento no modo Violão/Guitarra.
+    for (auto& pnl : panels) pnl->setGuitarMode (guitar);
+    for (auto* pnl : { eqMainPanel.get(), refPanel.get() }) if (pnl != nullptr) pnl->setGuitarMode (guitar);
+    for (auto& pnl : eqBandPanels) pnl->setGuitarMode (guitar);
+    if (auto* mp = manual.getPanel()) mp->setGuitarMode (guitar);
+    refHelp.setText (guitar ? refHelpVoice.replace ("jeito de cantar", "jeito de tocar").replace ("a largura e o 'S'", "a largura e o chiado das cordas")
+                            : refHelpVoice, juce::dontSendNotification);
 
     // A afinação e as harmonias são da voz: no violão as abas somem.
     pitchTab.setVisible (! guitar);
@@ -722,6 +737,8 @@ void MilionEditor::paint (juce::Graphics& g)
 
 void MilionEditor::resized()
 {
+    // Guarda o tamanho no projeto (o arquivo do usuário é gravado ao fechar a janela).
+    if (getWidth() > 0 && getHeight() > 0) { proc.editorWidth.store (getWidth()); proc.editorHeight.store (getHeight()); }
     auto r = getLocalBounds();
     if (presetConfirm != nullptr) presetConfirm->setBounds (r);
     auto head = r.removeFromTop (60).reduced (12, 14);
@@ -744,12 +761,14 @@ void MilionEditor::resized()
     refTab.setBounds (head.removeFromLeft (90)); head.removeFromLeft (6);
     analyseButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (4);
     undoAnalysisButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (10);
-    auto meters = head;
+    // Medidores no que sobra à direita (numa janela larga eles não esticam além do razoável).
+    auto meters = head.removeFromRight (std::min (head.getWidth(), 420));
     inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).reduced (0, 2));
     outMeter.setBounds (meters.reduced (0, 2));
 
     {
         auto bar = r.removeFromBottom (26).reduced (14, 2);
+        bar.removeFromRight (8); // espaço do canto de redimensionar
         lowLatencyButton.setBounds (bar.removeFromRight (130).reduced (0, 1));
         bar.removeFromRight (6);
         protection.setBounds (bar.removeFromRight (190).reduced (0, 1));

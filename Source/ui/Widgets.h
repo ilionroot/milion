@@ -119,6 +119,15 @@ public:
         g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (4), juce::Justification::centredLeft, 1);
     }
 
+    // Canto de redimensionar a janela: três riscos diagonais bem visíveis (laranja ao passar o mouse).
+    void drawCornerResizer (juce::Graphics& g, int w, int h, bool over, bool dragging) override
+    {
+        const float s = (float) std::min (w, h);
+        g.setColour (dragging ? colours::ember : over ? colours::amber : colours::dim);
+        for (float k : { 0.25f, 0.5f, 0.75f })
+            g.drawLine ((float) w - s * k, (float) h - 2.f, (float) w - 2.f, (float) h - s * k, 1.6f);
+    }
+
     juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::FontOptions (12.5f); }
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (std::min (14.f, h * 0.55f)); }
     juce::Font getPopupMenuFont() override { return juce::FontOptions (14.f); }
@@ -162,11 +171,46 @@ private:
     juce::TextLayout layout;
 };
 
+// Botão com ícone de gráfico (curva com pontos) que abre a edição manual do bloco.
+class GraphButton : public juce::Button
+{
+public:
+    GraphButton() : juce::Button ("grafico")
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (down ? colours::ember.withAlpha (0.35f) : over ? colours::track.brighter (0.15f) : colours::track);
+        g.fillRoundedRectangle (r, 4.f);
+        const auto c = (over || down) ? colours::amber : colours::text.withAlpha (0.9f);
+        auto a = r.reduced (r.getWidth() * 0.2f, r.getHeight() * 0.2f);
+        // Eixos em "L" e uma curva com dois pontos arrastáveis, como nos gráficos de edição.
+        g.setColour (c.withAlpha (0.45f));
+        g.drawLine (a.getX(), a.getY(), a.getX(), a.getBottom(), 1.f);
+        g.drawLine (a.getX(), a.getBottom(), a.getRight(), a.getBottom(), 1.f);
+        const juce::Point<float> p0 (a.getX() + 1.f, a.getBottom() - 1.f),
+                                 p1 (a.getX() + a.getWidth() * 0.45f, a.getY() + a.getHeight() * 0.35f),
+                                 p2 (a.getRight(), a.getY() + a.getHeight() * 0.1f);
+        juce::Path curve;
+        curve.startNewSubPath (p0);
+        curve.quadraticTo ({ a.getX() + a.getWidth() * 0.25f, p1.y }, p1);
+        curve.lineTo (p2);
+        g.setColour (c);
+        g.strokePath (curve, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        const float d = 4.f;
+        g.setColour ((over || down) ? colours::amber : colours::ember);
+        for (auto p : { p1, p2 }) g.fillEllipse (juce::Rectangle<float> (d, d).withCentre (p));
+    }
+};
+
 // Botão "i" que abre a explicação do bloco.
 class InfoButton : public juce::Button
 {
 public:
     void setText (const juce::String& t) { text = t; }
+    const juce::String& getText() const { return text; }
     explicit InfoButton (juce::String t) : juce::Button ("info"), text (std::move (t))
     {
         setTooltip ("O que é isto?"_u);
@@ -317,11 +361,25 @@ public:
     ParamCombo (juce::AudioProcessorValueTreeState& s, const juce::String& pid)
     {
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (s.getParameter (pid)))
-            addItemList (c->choices, 1);
+        {
+            choices = c->choices;
+            addItemList (choices, 1);
+        }
         setTooltip (help::param (pid));
         att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, pid, *this);
     }
+    // No modo Violão/Guitarra as opções não falam de voz (ex.: "Limitador de voz" vira "Limitador").
+    void setGuitarMode (bool g)
+    {
+        for (int i = 0; i < choices.size(); ++i)
+        {
+            const auto t = g ? choices[i].replace (" de voz", "") : choices[i];
+            if (getItemText (i) != t) changeItemText (i + 1, t);
+        }
+        setText (getItemText (getSelectedItemIndex()), juce::dontSendNotification);
+    }
 private:
+    juce::StringArray choices;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
 };
 
@@ -414,11 +472,11 @@ public:
         return *this;
     }
     ModulePanel& meter (Meter* m) { headerMeter = m; addAndMakeVisible (*m); return *this; }
-    // Botão "Editar" no cabeçalho: abre o gráfico de edição manual do módulo.
+    // Ícone de gráfico no cabeçalho: abre o gráfico de edição manual do módulo.
     ModulePanel& editable (std::function<void()> onEdit)
     {
-        edit = std::make_unique<juce::TextButton> ("Editar");
-        edit->setTooltip ("Abre o gráfico para ajustar este bloco à mão, arrastando os pontos da curva."_u);
+        edit = std::make_unique<GraphButton>();
+        edit->setTooltip ("Abrir o gráfico: ajuste este bloco à mão, arrastando os pontos da curva."_u);
         edit->onClick = std::move (onEdit);
         addAndMakeVisible (*edit);
         return *this;
@@ -438,9 +496,35 @@ public:
     {
         if (t == title) return;
         title = t;
-        if (info) info->setText (help::module (t));
+        if (info) info->setText (help::module (t, guitar));
         resized();
         repaint();
+    }
+    // Modo Violão/Guitarra: a explicação do ⓘ e as dicas dos controles falam do instrumento, não da voz.
+    void setGuitarMode (bool g)
+    {
+        guitar = g;
+        if (info) info->setText (help::module (title, guitar));
+        for (auto& [pid, comp] : byId)
+        {
+            if (auto* pc = dynamic_cast<ParamCombo*> (comp)) pc->setGuitarMode (guitar);
+            const auto tip = help::param (pid, guitar);
+            if (tip.isEmpty()) continue;
+            if (auto* k = dynamic_cast<Knob*> (comp)) k->slider.setTooltip (tip);
+            else if (auto* tc = dynamic_cast<juce::SettableTooltipClient*> (comp)) tc->setTooltip (tip);
+        }
+    }
+    bool isGuitarMode() const { return guitar; }
+    // Texto atual do ⓘ (para os testes).
+    juce::String getHelpText() const { return info ? info->getText() : juce::String(); }
+    // Dica atual de um controle (para os testes).
+    juce::String getControlTooltip (const juce::String& pid) const
+    {
+        auto it = byId.find (pid);
+        if (it == byId.end()) return {};
+        if (auto* k = dynamic_cast<Knob*> (it->second)) return k->slider.getTooltip();
+        if (auto* tc = dynamic_cast<juce::TooltipClient*> (it->second)) return tc->getTooltip();
+        return {};
     }
     // Apaga um controle que, no momento, não tem efeito (por exemplo, o limiar do gate com o gate desligado).
     void setControlEnabled (const juce::String& pid, bool enabled)
@@ -484,7 +568,7 @@ public:
         wanted[pid] = visible;
         applyVisibility();
     }
-    // Controles secundários: ficam só na tela "Editar"; no painel aparecem os principais.
+    // Controles secundários: ficam só na edição manual (ícone de gráfico); no painel aparecem os principais.
     void setSecondary (std::initializer_list<const char*> pids)
     {
         for (auto* pid : pids) secondary.insert (juce::String (pid));
@@ -559,7 +643,7 @@ public:
         auto head = r.removeFromTop (18);
         if (power) power->setBounds (head.removeFromLeft (18));
         if (info) { info->setBounds (head.removeFromRight (18)); head.removeFromRight (8); }
-        if (edit) { edit->setBounds (head.removeFromRight (48).withSizeKeepingCentre (48, 18)); head.removeFromRight (6); }
+        if (edit) { edit->setBounds (head.removeFromRight (28).withSizeKeepingCentre (28, 20)); head.removeFromRight (6); }
         if (extra) { extra->setBounds (head.removeFromRight (extraW).withSizeKeepingCentre (extraW, 18)); head.removeFromRight (6); }
         if (headerMeter)
         {
@@ -596,7 +680,7 @@ public:
         if (n == 0) return;
         const int perRow = juce::jlimit (1, 4, std::min (n, r.getWidth() / 56));
         const int rows = (n + perRow - 1) / perRow;
-        const int kh = std::min (84, r.getHeight() / rows), kw = r.getWidth() / perRow;
+        const int kh = std::min (100, r.getHeight() / rows), kw = r.getWidth() / perRow;
         for (int i = 0; i < n; ++i)
             shown[(size_t) i]->setBounds (r.getX() + (i % perRow) * kw, r.getY() + (i / perRow) * kh, kw, kh);
     }
@@ -620,10 +704,10 @@ private:
     juce::String title;
     std::map<juce::String, bool> wanted;
     std::set<juce::String> secondary;
-    bool collapsed = false, collapsible = false, userToggled = false;
+    bool collapsed = false, collapsible = false, userToggled = false, guitar = false;
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<InfoButton> info;
-    std::unique_ptr<juce::TextButton> edit;
+    std::unique_ptr<GraphButton> edit;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt;
     std::vector<std::unique_ptr<Knob>> knobs;
     std::vector<std::unique_ptr<juce::Component>> smalls;
