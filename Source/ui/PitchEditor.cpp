@@ -702,6 +702,7 @@ void PitchEditor::mouseDrag (const juce::MouseEvent& e)
         {
             if (e.getDistanceFromDragStart() < 2) return;
             history.push (dragBefore);
+            proc.useManualTuning();
             dragPushed = true;
             historyChanged();
         }
