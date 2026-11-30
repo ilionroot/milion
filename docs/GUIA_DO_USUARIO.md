@@ -25,7 +25,7 @@ O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas,
 | Controle | O que faz |
 |---|---|
 | **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra as abas Afinação e Harmonias somem, aparece o bloco **Amp**, o De-esser vira **Ruído de cordas**, a Rouquidão vira **Saturação** e aparecem Cordas e Captação. Também muda a lista de presets e o que o Analisar procura. |
-| **◀ Preset ▾ ▶** | Escolhe um preset. O menu mostra só os presets do modo atual. As setas andam entre eles. |
+| **◀ Preset ▾ ▶** | Escolhe um preset. O menu mostra só os presets do modo atual. As setas andam entre eles. Um **\*** depois do nome quer dizer que você mexeu e ainda não salvou: trocar de preset aí pergunta antes (**Salvar antes**, **Descartar e trocar** ou **Cancelar**). Trocar de preset **não** mexe no Tom e na Escala da música, no Microfone escolhido nem no Ganho e Ganho auto da Entrada (a não ser que o próprio preset escolha um microfone). |
 | **Salvar** | Salva o som atual como preset seu (fica em `Milion/Presets`, dentro da pasta Música do seu usuário; no Mac, `~/Music/Milion/Presets`). |
 | **Simples · Mix · EQ \| Afinação · Harmonias \| Referência** | As abas: o modo simples (cinco botões), os blocos de efeito, o EQ visual, a afinação, as harmonias e a referência. A aba ativa fica sublinhada. |
 | **Analisar** | Ouve 10 s do que está tocando **na faixa onde o Milion está** e ajusta a cadeia para essa gravação. |
@@ -62,7 +62,7 @@ O botão **Proteção** na barra de baixo (aparece em todas as abas, inclusive n
 | Luz | O que quer dizer |
 |---|---|
 | 🟢 Verde, "Proteção ligada" | Tudo certo: nenhum pico passa do Teto (-1 dB). |
-| 🟠 Laranja | Está segurando um pico agora. "Proteção: muito alto" = está segurando muito: abaixe a **Saída** ou o **Processado** para soar mais natural. |
+| 🟠 Laranja | Está segurando um pico agora. "Proteção: muito alto" = está segurando muito; passe o mouse para ver **o que está somando volume** (Saída, compensação do compressor, Punch, Harmonias, Dobra, Reverb, Estéreo...) e abaixe um deles. |
 | ⚪ Apagada, "Proteção desligada" | Sem proteção: se algo somar volume demais, o som pode estourar. |
 | 🔴 Vermelha, "Estourou! Ligar proteção" | O som passou do máximo com a proteção desligada. Um clique liga a proteção e apaga o aviso. |
 
@@ -101,7 +101,9 @@ Cada botão diz em quais blocos mexe ("mexe em: ..."). Na aba Mix, um **arco ver
 O som passa pelos blocos nesta ordem:
 
 ```
-Entrada → Limpeza → Ruído e gate → Microfone/Violão → Afinação + Harmonias → EQ corretivo → Respiração → Nivelador → Compressor → De-esser
+Entrada → Limpeza → Ruído e gate → Microfone/Violão → Afinação + Harmonias → EQ corretivo → Respiração → Nivelador → Compressor → Amp → Timbre → EQ visual → Rouquidão → De-esser → Punch → Modulação → Dobra → Delay/Reverb → Estéreo → Processado → Saída → Proteção
+
+O De-esser fica **depois** de tudo que realça agudo (Timbre, macro Brilho, EQ visual, Rouquidão), para esses realces não devolverem o "s".
         → Amp → Timbre → EQ visual → Rouquidão → Punch → Modulação → Dobra → Delay + Reverb → Saída
 ```
 
@@ -116,7 +118,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Ruído e gate** | Redutor de ruído que aprende o chiado de fundo sozinha, e gate para as pausas. |
 | **EQ corretivo** | Tira o som abafado (~250 Hz) e o nasal (~1 kHz). |
 | **Nivelador e respiração** | *Nivelador* (vocal rider): sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *Abaixar respiração* (de-breath): acha as respirações entre as frases e abaixa (ou realça, com Respiração dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão/Guitarra sobra só o *Nivelador*. |
-| **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador. O medidor GR mostra quanto está reduzindo. |
+| **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador de voz (segura a voz num teto antes dos efeitos; não é a Proteção, que protege a saída). A compensação automática devolve 3/4 do volume que a compressão tirou (até 9 dB), para não empurrar os picos para a Proteção. O medidor GR mostra quanto está reduzindo. |
 | **De-esser** | Abaixa só os "S" estridentes (sibilância). "Ouvir 's'" ajuda a achar a frequência certa. |
 | **Timbre** | Calor (corpo), Presença (voz à frente) e Brilho (ar nos agudos). |
 | **Rouquidão** (Saturação no violão) | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
@@ -126,7 +128,7 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no Editar. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
 | **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
-| **Saída** | Volume final, Processado (mistura com a voz original), largura estéreo e Proteção contra estouro (com o Teto). |
+| **Saída** | Volume final (vale para o som todo), Processado, largura estéreo e Proteção contra estouro (com o Teto). **Processado** abaixo de 100% mistura a voz já limpa, nivelada e afinada (sem compressor, EQ de tom, harmonias e efeitos): assim nunca volta a voz desafinada, o ruído ou a voz principal no "Ouvir só as harmonias". |
 
 ### Edição manual (gráficos)
 
@@ -246,7 +248,7 @@ Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com 
 
 Os presets de voz já ligam o **Nivelador** e o **Abaixar respiração** na medida do estilo: quase nada na bossa e no samba de roda, mais forte no pop, sertanejo, R&B e fala. Alguns também usam bandas do **EQ visual** (Lo-fi, Soul Carioca, Rap Seco, Vocal de Fundo, Aço Dedilhado, Violão Lo-fi). As **harmonias** só vêm ligadas nos presets da categoria Harmonias.
 
-Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do caráter do preset.
+Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do caráter do preset. Rodar o Analisar de novo não soma a correção de tom outra vez (parte do mesmo ponto, a não ser que você tenha mexido no botão), e ela já conta com a **correção do microfone** escolhido. O mesmo vale para o reverb e o estéreo do **Igualar minha faixa** (Referência). Quando o Analisar liga o Redutor de ruído, ele só liga o Gate junto se o ruído for muito alto.
 
 ## Dicas por microfone
 

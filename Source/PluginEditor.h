@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "ui/Widgets.h"
+#include "ui/ConfirmPanel.h"
 #include "ui/PitchEditor.h"
 #include "ui/MatchGraph.h"
 #include "ui/ModuleGraphs.h"
@@ -23,7 +24,7 @@ private:
     void timerCallback() override;
     void showPresetMenu();
     void stepPreset (int delta);
-    void savePreset();
+    void savePreset (std::function<void()> afterSave = {});
     void setSource (int s);
     void showPage (int page);
     void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
@@ -37,7 +38,16 @@ public:
     void timerCallbackForTests() { timerCallback(); }
     juce::PopupMenu keyMenu() const; // tons prováveis da última análise
     static constexpr int resetKeyItem = 1000;
+    // Trocar de preset com ajustes não salvos pergunta antes (Salvar / Descartar / Cancelar).
+    void requestPresetChange (std::function<void()> change);
+    bool isAskingAboutUnsavedPreset() const { return presetConfirm != nullptr; }
+    enum UnsavedChoice { KeepEditing = 0, SaveFirst = 1, Discard = 2 };
+    void answerUnsavedPreset (int choice);
+    void stepPresetForTests (int delta) { stepPreset (delta); }
+    juce::TextButton& getPresetButton() { return presetButton; }
 private:
+    std::unique_ptr<milion::ui::ConfirmPanel> presetConfirm;
+    std::function<void()> pendingPresetChange;
     void showKeyMenu();
     juce::TextButton keyButton;
 private:

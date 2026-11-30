@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <map>
 #include "Parameters.h"
 #include "dsp/Dynamics.h"
 #include "dsp/Denoiser.h"
@@ -63,7 +64,7 @@ public:
     struct Meters
     {
         std::atomic<float> inDb { -100 }, outDb { -100 }, compGr { 0 }, dsGr { 0 }, popGr { 0 }, limGr { 0 },
-                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateThreshDb { -60 },
+                           autoGainDb { 0 }, noiseFloorDb { -90 }, gateFloorDb { -90 }, gateThreshDb { -60 },
                            compInDb { -100 }, gateLevelDb { -100 }, riderDb { 0 }, breathDb { 0 };
         std::atomic<bool> gateOpen { false };
         // Proteção contra estouro (ficam acesos até a interface zerar):
@@ -100,11 +101,26 @@ public:
 
     juce::String currentPresetName { "Padrão"_u };
 
+    // Ajustes não salvos: compara os parâmetros com como estavam quando o preset foi carregado
+    // ou salvo (Tom, Escala, microfone e volume de entrada não contam: não fazem parte do preset).
+    bool isPresetModified() const;
+
+    // Módulos que estão somando volume antes da Proteção (para a dica do botão Proteção).
+    juce::StringArray levelBoosters() const;
+    void markPresetClean();
+
     // Modo Voz/Violão: cada modo guarda os próprios ajustes. Trocar salva o modo atual e
     // restaura o outro (ou carrega o ponto de partida do instrumento na primeira vez).
     void switchSource (int newSource);
     int getSource() const { return choice (milion::id::source); }
     void applyAnalysis (const milion::dsp::AnalysisResult& r);
+    // Começa a ouvir para o Analisar (com a correção do microfone/violão atual, para não corrigir duas vezes).
+    void startAnalysis();
+    // Correção do microfone (e do violão, no modo Violão) em dB numa frequência.
+    double inputCorrectionDb (double hz) const;
+    // EQs que não têm ponto no gráfico do EQ (correção do microfone/violão, EQ de referência e o
+    // que as macros Presença e Brilho somam), em dB numa frequência. O gráfico soma isto à curva total.
+    double hiddenEqResponseDb (double hz) const;
     // Tons prováveis da última análise (a melhor primeiro) e a escolha de um deles pelo usuário.
     std::vector<milion::dsp::KeyCandidate> keyCandidates;
     void chooseKey (int key, int scaleIndex);
@@ -185,8 +201,19 @@ private:
 
     std::unordered_map<std::string, std::atomic<float>*> params;
     std::vector<std::pair<juce::String, float>> analysisUndo; // id e valor normalizado anterior
+    // Ajustes que o Analisar/Referência somam a um valor: guarda (valor de partida, valor aplicado).
+    // Rodar de novo parte do mesmo valor de partida em vez de somar outra vez; mexer à mão recomeça.
+    std::map<juce::String, std::pair<float, float>> autoBase;
+    float autoBaseFor (const char* pid, float current) const;
+    void rememberAutoBase (const char* pid, float base);
     std::array<juce::ValueTree, 2> modeSnapshot;
     std::array<juce::String, 2> modePresetName;
+    // Valores de quando o preset foi carregado/salvo (id -> valor 0..1), do modo atual e dos guardados.
+    using PresetBase = std::map<juce::String, float>;
+    PresetBase presetBase;
+    std::array<PresetBase, 2> modePresetBase;
+    static juce::String baseToString (const PresetBase&);
+    static PresetBase baseFromString (const juce::String&);
     milion::dsp::PreviewPlayer preview { capture, notes };
     milion::dsp::MatchEq matchEq;
     std::array<std::atomic<float>, milion::dsp::kMatchBands> matchGains {};
@@ -211,7 +238,7 @@ private:
     milion::dsp::HarmonyMixer harmMixer;
     milion::dsp::MainVoiceGate mainGate;
     std::atomic<int> harmListen { 0 };
-    std::array<milion::dsp::DelayLine, 2> pitchBypassDelay, dryDelay;
+    std::array<milion::dsp::DelayLine, 2> pitchBypassDelay;
     milion::dsp::Compressor comp, punchComp;
     milion::dsp::DeEsser deEsser;
     milion::dsp::Grit grit;
