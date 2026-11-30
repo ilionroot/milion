@@ -1298,7 +1298,8 @@ public:
         {
             Handle h;
             h.label = CustomMic::bandLabel (b);
-            h.position = [this, b] { const auto& band = proc.getCustomMic().bands[(size_t) b];
+            h.position = [this, b] { const auto mic = proc.getCustomMic(); // cópia: getCustomMic() devolve por valor
+                                     const auto& band = mic.bands[(size_t) b];
                                      return juce::Point<float> (fx.toPx (band.freq), yd.toPx (band.gainDb)); };
             h.dragTo = [this, b] (juce::Point<float> m)
             {
@@ -1311,7 +1312,8 @@ public:
             };
             h.readout = [this, b]
             {
-                const auto& band = proc.getCustomMic().bands[(size_t) b];
+                const auto mic = proc.getCustomMic();
+                const auto& band = mic.bands[(size_t) b];
                 return (band.freq >= 1000.f ? juce::String (band.freq / 1000.f, 2) + " kHz" : juce::String (juce::roundToInt (band.freq)) + " Hz")
                        + ", " + (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB"
                        + (band.type == BandType::Peak ? ", Q " + juce::String (band.q, 2) : juce::String (" (prateleira)"));
