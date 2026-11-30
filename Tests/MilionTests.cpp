@@ -1103,6 +1103,223 @@ void setBand (MilionProcessor& p, int band, int type, float hz, float gain, floa
     setParam (p, veqId (band, VeqField::Q), q);
 }
 
+// Afinação: agulhas de erro de oitava e notas forçadas.
+class PitchSpikeTests : public juce::UnitTest
+{
+public:
+    PitchSpikeTests() : juce::UnitTest ("Afinação: agulhas e notas forçadas"_u, "Milion") {}
+
+    static milion::dsp::YinDetector::Result at (float midi)
+    {
+        milion::dsp::YinDetector::Result r;
+        if (midi > 0) { r.hz = milion::dsp::midiToHz (midi); r.voiced = true; r.confidence = 0.9f; }
+        return r;
+    }
+
+    void runTest() override
+    {
+        using namespace milion::dsp;
+        using milion::ui::PitchEditor;
+        const float dt = 256.f / 44100.f; // ~5,8 ms por análise
+
+        beginTest ("Filtro: uma oitava errada por 1 a 3 análises não passa"_u);
+        {
+            PitchGuard g;
+            std::vector<float> in;
+            for (int i = 0; i < 20; ++i) in.push_back (64.f);
+            in.push_back (52.f);                                  // sub-harmônico de 1 análise
+            for (int i = 0; i < 10; ++i) in.push_back (64.f);
+            for (int i = 0; i < 3; ++i) in.push_back (40.f);      // despenca por 3 análises
+            for (int i = 0; i < 10; ++i) in.push_back (64.2f);
+            float worst = 0;
+            int idx = 0;
+            for (float m : in)
+            {
+                const auto r = g.process (at (m), dt);
+                if (idx++ >= 2 && r.voiced) worst = std::max (worst, std::abs (hzToMidi (r.hz) - 64.f));
+            }
+            expectLessThan (worst, 0.5f);
+        }
+
+        beginTest ("Filtro: salto de verdade passa em ~25 ms"_u);
+        {
+            PitchGuard g;
+            for (int i = 0; i < 20; ++i) g.process (at (57.f), dt);
+            int frames = 0; float out = 0;
+            for (int i = 0; i < 30; ++i)
+            {
+                out = hzToMidi (g.process (at (69.f), dt).hz);
+                if (std::abs (out - 69.f) < 0.01f) break;
+                ++frames;
+            }
+            expectWithinAbsoluteError (out, 69.f, 0.01f);
+            expect (frames >= 3 && frames <= 6, "esperou " + juce::String (frames) + " análises");
+            // Deslizes e vibrato (passos pequenos) passam na hora.
+            for (int i = 0; i < 40; ++i)
+            {
+                const float m = 69.f + 0.6f * std::sin ((float) i * 0.5f) - (float) i * 0.1f;
+                expectWithinAbsoluteError (hzToMidi (g.process (at (m), dt).hz), m, 0.001f);
+            }
+        }
+
+        beginTest ("Filtro: começo de trecho espera duas análises concordarem"_u);
+        {
+            PitchGuard g;
+            expect (! g.process (at (45.f), dt).voiced, "primeira análise (errada) não passa");
+            expect (! g.process (at (57.f), dt).voiced, "não concorda com a anterior");
+            const auto r = g.process (at (57.1f), dt);
+            expect (r.voiced);
+            expectWithinAbsoluteError (hzToMidi (r.hz), 57.1f, 0.01f);
+            for (int i = 0; i < 20; ++i) g.process (at (-1), dt); // pausa longa: recomeça
+            expect (! g.process (at (60.f), dt).voiced);
+        }
+
+        beginTest ("Curva gravada: agulhas viram buraco, notas ficam"_u);
+        {
+            std::vector<CaptureFrame> f;
+            double t = 1.0;
+            auto add = [&] (float m, int count) { for (int i = 0; i < count; ++i) { f.push_back ({ t, m, 0.1f }); t += dt; } };
+            add (-1, 5);
+            add (40.f, 2);    // começo errado (despenca)
+            add (64.f, 40);
+            add (51.f, 1);    // agulha no meio
+            add (64.f, 40);
+            add (52.f, 3);    // fim errado
+            add (-1, 30);
+            add (70.f, 2);    // ilha solta de 12 ms
+            add (-1, 30);
+            add (62.f, 3);    // nota curta e solta de verdade (~17 ms) também some
+            add (-1, 30);
+            add (67.f, 14);   // nota curta (~80 ms) fica
+            const auto c = cleanPitchTrace (f);
+            int spikes = 0, kept = 0;
+            for (size_t i = 0; i < c.size(); ++i)
+            {
+                if (c[i].midi < 0) continue;
+                if (std::abs (c[i].midi - 64.f) > 0.01f && std::abs (c[i].midi - 67.f) > 0.01f) ++spikes;
+                if (std::abs (c[i].midi - 64.f) < 0.01f) ++kept;
+            }
+            expectEquals (spikes, 0);
+            expectEquals (kept, 80);
+            int k67 = 0; for (auto& x : c) if (std::abs (x.midi - 67.f) < 0.01f) ++k67;
+            expectEquals (k67, 14);
+            // A divisão em notas não ganha notas falsas nas pontas.
+            const auto notes = PitchEditor::segment (c);
+            expectEquals ((int) notes.size(), 2);
+            if (! notes.empty()) expectWithinAbsoluteError (notes[0].detected, 64.f, 0.01f);
+        }
+
+        // Duas notas detectadas e uma lacuna entre elas com voz instável (o detector não fez nota).
+        std::vector<PitchNote> ns (2);
+        ns[0].start = 1.0; ns[0].end = 1.5; ns[0].detected = ns[0].target = 60;
+        ns[1].start = 2.5; ns[1].end = 3.0; ns[1].detected = ns[1].target = 64;
+        std::vector<CaptureFrame> tr;
+        for (double t = 1.0; t < 3.0; t += 0.006)
+        {
+            float m = -1;
+            if (t < 1.5) m = 60.f;
+            else if (t >= 1.8 && t < 2.2) m = 61.4f + 0.8f * (float) std::sin (t * 40.0); // instável
+            else if (t >= 2.5) m = 64.f;
+            tr.push_back ({ t, m, 0.1f });
+        }
+
+        beginTest ("Forçar nota: ocupa o trecho cantado da lacuna"_u);
+        {
+            const auto n = PitchEditor::makeForcedNote (ns, tr, 2.0, 62.3f);
+            expect (n.has_value());
+            if (n)
+            {
+                expect (n->forced && n->enabled);
+                expectWithinAbsoluteError (n->target, 62.f, 1e-6f);
+                expectWithinAbsoluteError (n->start, 1.8, 0.02);
+                expectWithinAbsoluteError (n->end, 2.2, 0.02);
+                expectWithinAbsoluteError (n->detected, 61.4f, 0.5f);
+            }
+            // Em cima de uma nota existente não cria.
+            expect (! PitchEditor::makeForcedNote (ns, tr, 1.2, 62.f).has_value());
+            // Sem curva gravada (projeto reaberto): nota de 0,25 s centrada no clique.
+            const auto e = PitchEditor::makeForcedNote (ns, {}, 2.0, 66.f);
+            expect (e.has_value());
+            if (e) { expectWithinAbsoluteError (e->end - e->start, 0.25, 1e-6); expectWithinAbsoluteError (e->detected, 66.f, 1e-6f); }
+            // Encostada numa vizinha: não invade.
+            const auto c = PitchEditor::makeForcedNote (ns, {}, 1.55, 66.f);
+            expect (c.has_value());
+            if (c) expectGreaterOrEqual (c->start, 1.5);
+        }
+
+        beginTest ("Arrastar a borda respeita as vizinhas"_u);
+        {
+            auto v = ns;
+            PitchEditor::resizeNote (v, 1, true, 1.2);  // tenta passar por cima da nota 0
+            expectWithinAbsoluteError (v[1].start, 1.5, 1e-9);
+            PitchEditor::resizeNote (v, 0, false, 0.5); // fim antes do começo: fica com o mínimo
+            expectWithinAbsoluteError (v[0].end, 1.04, 1e-9);
+            PitchEditor::resizeNote (v, 1, false, 3.4);
+            expectWithinAbsoluteError (v[1].end, 3.4, 1e-9);
+        }
+
+        beginTest ("Editor: nota forçada entra no histórico, é salva e Delete apaga"_u);
+        {
+            MilionProcessor p;
+            milion::ui::PitchEditor ed (p);
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); p.notes.notes = ns; }
+            const int idx = ed.addForcedNote (2.0, 62.f);
+            expectEquals (idx, 1);
+            expectEquals (ed.numSelected(), 1);
+            {
+                const juce::SpinLock::ScopedLockType sl (p.notes.lock);
+                expectEquals ((int) p.notes.notes.size(), 3);
+                expect (p.notes.notes[1].forced);
+                expect (p.notes.notes[0].start < p.notes.notes[1].start && p.notes.notes[1].start < p.notes.notes[2].start);
+            }
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            {
+                const juce::SpinLock::ScopedLockType sl (q.notes.lock);
+                expectEquals ((int) q.notes.notes.size(), 3);
+                expect (q.notes.notes[1].forced && ! q.notes.notes[0].forced);
+            }
+            expect (ed.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey)));
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 2); }
+            expect (ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 3); }
+            expect (ed.undo());
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectEquals ((int) p.notes.notes.size(), 2); }
+        }
+
+        beginTest ("Nota forçada afina o som no trecho"_u);
+        {
+            const auto in = voiceLike (3.0, 220.f); // Lá3 = 57
+            std::vector<CaptureFrame> line;
+            for (double t = 0.1; t < 2.9; t += 0.006) line.push_back ({ t, 57.f, 0.1f });
+            const auto forced = PitchEditor::makeForcedNote ({}, line, 1.5, 60.f);
+            expect (forced.has_value());
+            auto run = [&] (bool withNote)
+            {
+                PitchEngine e; NoteStore store;
+                if (withNote && forced) store.notes.push_back (*forced);
+                e.notes = &store;
+                e.prepare (kSr);
+                e.settings.manual = true; e.settings.speedMs = 20;
+                juce::AudioBuffer<float> out (1, in.getNumSamples());
+                out.copyFrom (0, 0, in, 0, 0, in.getNumSamples());
+                const int lat = e.getLatency();
+                for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+                {
+                    const int n = std::min (512, out.getNumSamples() - pos);
+                    e.setHostTime ((double) (pos - lat) / kSr, true);
+                    e.process (out.getWritePointer (0) + pos, n);
+                }
+                return measuredMidi (out);
+            };
+            const float plain = run (false), tuned = run (true);
+            logMessage ("sem nota " + juce::String (plain, 2) + " / com nota forçada " + juce::String (tuned, 2));
+            expectWithinAbsoluteError (plain, 57.f, 0.1f);
+            expectWithinAbsoluteError (tuned, 60.f, 0.1f);
+        }
+    }
+};
+
 class VisualEqTests : public juce::UnitTest
 {
 public:
@@ -1790,7 +2007,7 @@ public:
             tl.setView (0, 64);
             expect (tl.getWholeButton().getToggleState(), "começa na faixa toda"_u);
             // Clique simples no compasso 2 da 3ª voz: marca o compasso inteiro só nela e liga "Só nos trechos".
-            tl.press (1, 5.0, 0.2, false); tl.release();
+            tl.press (1, 5.0, 0.2); tl.release();
             auto v = p.harmonySections.get (1);
             expectEquals ((int) v.size(), 1);
             if (! v.empty()) expect (v[0] == milion::dsp::HarmonySection { 4, 8 });
@@ -1798,16 +2015,16 @@ public:
             expect (p.harmonySections.isEnabled());
             expect (tl.getPartsButton().getToggleState());
             // Arrastar com Shift: encaixa no tempo.
-            tl.press (1, 9.0, 0.2, true); tl.dragTo (11.5); tl.release();
+            tl.press (1, 9.0, 0.2, milion::ui::HarmonySectionsView::Snap::Beat); tl.dragTo (11.5); tl.release();
             v = p.harmonySections.get (1);
             expectEquals ((int) v.size(), 2);
             if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 9, 12 });
             // Esticar pela borda.
-            tl.press (1, 12.05, 0.2, true); tl.dragTo (14.0); tl.release();
+            tl.press (1, 12.05, 0.2, milion::ui::HarmonySectionsView::Snap::Beat); tl.dragTo (14.0); tl.release();
             v = p.harmonySections.get (1);
             if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 9, 14 });
             // Mover o primeiro 2 compassos para frente: encosta no segundo e os dois viram um só.
-            tl.press (1, 6.0, 0.2, false); tl.dragTo (14.0); tl.release();
+            tl.press (1, 6.0, 0.2); tl.dragTo (14.0); tl.release();
             v = p.harmonySections.get (1);
             expectEquals ((int) v.size(), 1);
             if (! v.empty()) expect (v[0] == milion::dsp::HarmonySection { 9, 16 });
@@ -1836,6 +2053,124 @@ public:
             ed.setSize (1420, 820);
             expect (tl.voiceAtY (tl.rowArea (0).getCentreY()) == 0 && tl.voiceAtY (tl.rowArea (2).getCentreY()) == 2);
             expect (tl.getViewStart() <= 100.0 && tl.getViewStart() + tl.getViewLength() > 100.0, "a janela segue o cursor");
+        }
+
+        beginTest ("Linha do tempo: tamanho livre (Alt/Option) e desfazer/refazer"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            auto& tl = ed.getHarmonySections();
+            using Snap = milion::ui::HarmonySectionsView::Snap;
+            expect (milion::ui::HarmonySectionsView::snapFor (juce::ModifierKeys::altModifier) == Snap::Free);
+            expect (milion::ui::HarmonySectionsView::snapFor (juce::ModifierKeys::shiftModifier) == Snap::Beat);
+            expect (milion::ui::HarmonySectionsView::snapFor ({}) == Snap::Bar);
+            tl.setView (0, 64);
+            tl.press (0, 4.0, 0.2); tl.dragTo (7.0); tl.release();                 // [4, 8): compasso
+            expect (p.harmonySections.get (0) == std::vector<milion::dsp::HarmonySection> { { 4, 8 } });
+            // Livre: a borda vai exatamente até onde o mouse foi, sem grade.
+            tl.press (0, 8.0, 0.2, Snap::Free); tl.dragTo (9.37); tl.release();
+            auto v = p.harmonySections.get (0);
+            expectEquals ((int) v.size(), 1);
+            if (! v.empty()) expectWithinAbsoluteError (v[0].end, 9.37, 1e-9);
+            // Encurtar livre: bem menos que um compasso, mas nunca a zero.
+            tl.press (0, 4.0, 0.2, Snap::Free); tl.dragTo (9.36); tl.release();
+            v = p.harmonySections.get (0);
+            if (! v.empty()) { expectGreaterThan (v[0].end - v[0].start, 0.0); expectLessThan (v[0].end - v[0].start, 0.1); }
+            // Soltar o Alt no meio do arraste volta a encaixar.
+            tl.press (0, 20.0, 0.2, Snap::Free); tl.dragTo (21.3); tl.setSnap (Snap::Bar); tl.dragTo (21.3); tl.release();
+            v = p.harmonySections.get (0);
+            expectEquals ((int) v.size(), 2);
+            if (v.size() == 2) expect (v[1] == milion::dsp::HarmonySection { 20, 24 });
+            const auto afterAll = p.harmonySections.get (0);
+
+            // Ctrl/Cmd+Z desfaz passo a passo; Ctrl+Y e Ctrl/Cmd+Shift+Z refazem.
+            const auto cmdZ = juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0);
+            const auto ctrlZ = juce::KeyPress ('z', juce::ModifierKeys::ctrlModifier, 0);
+            const auto cmdShiftZ = juce::KeyPress ('z', juce::ModifierKeys (juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier), 0);
+            const auto ctrlY = juce::KeyPress ('y', juce::ModifierKeys::ctrlModifier, 0);
+            expect (tl.keyPressed (cmdZ));
+            expectEquals ((int) p.harmonySections.get (0).size(), 1, "desfez o último trecho"_u);
+            expect (tl.keyPressed (ctrlZ));
+            v = p.harmonySections.get (0);
+            if (! v.empty()) expectWithinAbsoluteError (v[0].start, 4.0, 1e-9);
+            expect (tl.keyPressed (ctrlZ)); expect (tl.keyPressed (ctrlZ));
+            expect (p.harmonySections.allEmpty(), "desfez até o começo"_u);
+            expect (! p.harmonySections.isEnabled(), "e o modo volta para faixa toda");
+            expect (! tl.canUndo());
+            expect (tl.keyPressed (ctrlY));
+            expect (p.harmonySections.get (0) == std::vector<milion::dsp::HarmonySection> { { 4, 8 } });
+            expect (p.harmonySections.isEnabled());
+            expect (tl.keyPressed (cmdShiftZ)); expect (tl.keyPressed (ctrlY)); expect (tl.keyPressed (ctrlY));
+            expect (p.harmonySections.get (0) == afterAll, "refez tudo");
+            expect (! tl.canRedo());
+            // Limpar, copiar e trocar o modo também desfazem.
+            tl.clearAll(); expect (p.harmonySections.allEmpty());
+            tl.undo(); expect (p.harmonySections.get (0) == afterAll);
+            tl.copyToOthers (0); tl.undo(); expect (p.harmonySections.get (1).empty());
+            tl.setMode (false); tl.undo(); expect (p.harmonySections.isEnabled());
+            // Uma mudança nova apaga o "refazer".
+            tl.undo(); expect (tl.canRedo());
+            tl.press (2, 40.0, 0.2); tl.release();
+            expect (! tl.canRedo());
+            // Clique sem mudar nada não entra no histórico.
+            tl.press (2, 42.0, 0.2); tl.release();
+            const bool couldUndo = tl.canUndo();
+            tl.press (2, 42.0, 0.2); tl.release();
+            expect (tl.canUndo() == couldUndo);
+        }
+
+        beginTest ("Ouvir na linha do tempo: voz gravada com as harmonias nos trechos"_u);
+        {
+            MilionProcessor p;
+            MilionEditor ed (p);
+            auto& tl = ed.getHarmonySections();
+            // Sem voz gravada: não toca e explica o que fazer.
+            expect (! tl.listenFrom (8.0));
+            expect (tl.getStatus().getText().contains ("grave a voz"));
+            p.hostPlaying.store (true);
+            expect (! tl.listenFrom (8.0), "com a DAW tocando a prévia não abre"_u);
+            p.hostPlaying.store (false);
+
+            // O som da prévia, sem placa de som: só a 2ª voz, marcada de 4 s a 8 s (120 BPM).
+            using namespace milion::dsp;
+            const auto in = voiceLike (12.0, 220.f, 0.f, 11);
+            PitchCapture cap; NoteStore notes;
+            cap.ensureAudio (kSr, 20.0);
+            for (int pos = 0; pos < in.getNumSamples(); pos += kBlock)
+                cap.pushAudio ((double) pos / kSr, in.getReadPointer (0, pos), std::min (kBlock, in.getNumSamples() - pos));
+            HarmonySections secs;
+            secs.set (0, { { 8, 16 } }); secs.setEnabled (true);
+            PitchCorrector::Settings ps; ps.amount = 0;
+            auto renderPreview = [&] (const PreviewPlayer::HarmonyPreview* hp)
+            {
+                PreviewPlayer pl (cap, notes);
+                pl.prepareOffline (kSr, kBlock);
+                expect (pl.startOffline (0.0, ps, 0.f, hp));
+                juce::AudioBuffer<float> out (2, in.getNumSamples()), blk (2, kBlock);
+                out.clear();
+                for (int pos = 0; pos + kBlock <= in.getNumSamples(); pos += kBlock)
+                {
+                    pl.renderBlock (blk.getArrayOfWritePointers(), 2, kBlock);
+                    for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, blk, c, 0, kBlock);
+                }
+                return out;
+            };
+            PreviewPlayer::HarmonyPreview hp;
+            hp.settings.enabled = true; hp.settings.key = 9; hp.settings.scaleMask = milion::scales()[1].mask;
+            for (auto& vv : hp.settings.voices) { vv.on = false; vv.humanize = 0; vv.formantSemis = 0; }
+            hp.settings.voices[0].on = true; hp.settings.voices[0].interval = (int) HarmonyInterval::ThirdUp;
+            hp.sections = &secs; hp.bpm = 120;
+            const auto plain = renderPreview (nullptr), withH = renderPreview (&hp);
+            expect (allFinite (withH));
+            const float before = diffDb (withH, plain, 1.0, 3.8), inside = diffDb (withH, plain, 4.3, 7.7), after = diffDb (withH, plain, 8.3, 11.5);
+            logMessage ("prévia: antes "_u + juce::String (before, 1) + " dB, no trecho " + juce::String (inside, 1) + " dB, depois " + juce::String (after, 1) + " dB");
+            expectGreaterThan (inside, -45.f, "no trecho a 2ª voz deveria soar na prévia"_u);
+            expectLessThan (before, inside - 40.f);
+            expectLessThan (after, inside - 40.f);
+            // Modo de escuta "só harmonias": a voz principal some da prévia.
+            hp.keepMain = false;
+            const auto onlyH = renderPreview (&hp);
+            expectLessThan (rmsDb (onlyH, (int) (1.0 * kSr), (int) (2.8 * kSr)), -100.f);
         }
     }
 };
@@ -2838,6 +3173,292 @@ public:
     }
 };
 
+// Conflitos entre controles (análise de redundâncias): cada correção tem um teste aqui.
+class ConflictTests : public juce::UnitTest
+{
+public:
+    ConflictTests() : juce::UnitTest ("Conflitos entre controles"_u, "Milion") {}
+
+    static int presetIndex (const juce::String& name)
+    {
+        const auto& all = milion::factoryPresets();
+        for (int i = 0; i < (int) all.size(); ++i) if (all[(size_t) i].name == name) return i;
+        return -1;
+    }
+    static float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+
+    // Voz com pausas, baixa (gravação fraca), com ruído de fundo constante.
+    static juce::AudioBuffer<float> quietVoiceWithPauses (double seconds, float voiceGain, float noiseAmp)
+    {
+        auto b = voiceLike (seconds, 220.f, 0.f, 3);
+        juce::Random rnd (11);
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const bool pause = std::fmod (i / kSr, 2.0) > 1.2;
+            const float v = (pause ? 0.f : b.getSample (0, i) * voiceGain) + noiseAmp * (rnd.nextFloat() * 2 - 1);
+            b.setSample (0, i, v); b.setSample (1, i, v);
+        }
+        return b;
+    }
+
+    void runTest() override
+    {
+        const auto in = voiceLike (3.0);
+
+        beginTest ("Trocar de preset mantém Tom, Escala, microfone e volume de entrada"_u);
+        {
+            MilionProcessor p;
+            setParam (p, "pitchKey", 0); setParam (p, "pitchScale", 1); setParam (p, "micProfile", 3);
+            setParam (p, "micAmount", 60); setParam (p, "inGain", 4); setParam (p, "autoLevelTarget", -22);
+            const int harm = presetIndex ("Coro em 3ª e 5ª"_u);
+            expect (harm >= 0);
+            p.setCurrentProgram (harm);
+            expect (val (p, "harmOn") > 0.5f, "o preset de harmonias aplica as harmonias");
+            expectEquals ((int) val (p, "pitchKey"), 0, "o tom da música continua (senão as harmonias saem erradas)"_u);
+            expectEquals ((int) val (p, "pitchScale"), 1);
+            expectEquals ((int) val (p, "micProfile"), 3, "o microfone escolhido continua"_u);
+            expectWithinAbsoluteError (val (p, "micAmount"), 60.f, 0.5f);
+            expectWithinAbsoluteError (val (p, "inGain"), 4.f, 0.05f);
+            expectWithinAbsoluteError (val (p, "autoLevelTarget"), -22.f, 0.3f);
+            // Um preset que escolhe o microfone ainda escolhe.
+            p.setCurrentProgram (presetIndex ("BM-800 Ajustado"));
+            expectEquals ((int) val (p, "micProfile"), 1);
+        }
+
+        beginTest ("Preset sabe quando tem ajustes não salvos"_u);
+        {
+            MilionProcessor p; p.setCurrentProgram (2);
+            expect (! p.isPresetModified());
+            setParam (p, "pitchKey", 7); setParam (p, "inGain", -3);
+            expect (! p.isPresetModified(), "Tom e ganho de entrada não são ajustes do preset"_u);
+            setParam (p, "compThresh", -35);
+            expect (p.isPresetModified());
+            // Vai e volta com o projeto.
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            expect (q.isPresetModified(), "o projeto reaberto lembra que havia ajustes não salvos"_u);
+            p.markPresetClean();
+            expect (! p.isPresetModified());
+            // Trocar de modo (Voz/Violão) e voltar mantém o estado.
+            setParam (p, "compThresh", -30);
+            p.switchSource (1); p.switchSource (0);
+            expect (p.isPresetModified());
+        }
+
+        beginTest ("Trocar de preset com ajustes não salvos pergunta antes"_u);
+        {
+            MilionProcessor p; p.setCurrentProgram (0);
+            MilionEditor ed (p);
+            const int start = p.getCurrentProgram();
+            ed.stepPresetForTests (1);
+            expect (p.getCurrentProgram() != start, "sem ajustes troca direto"_u);
+            expect (! ed.isAskingAboutUnsavedPreset());
+
+            const int now = p.getCurrentProgram();
+            setParam (p, "rvbMix", 33);
+            ed.timerCallbackForTests();
+            expect (ed.getPresetButton().getButtonText().contains ("*"), "o nome do preset mostra que há ajustes"_u);
+            ed.stepPresetForTests (1);
+            expect (ed.isAskingAboutUnsavedPreset(), "com ajustes pergunta"_u);
+            expectEquals (p.getCurrentProgram(), now, "e não troca enquanto não responder"_u);
+            ed.answerUnsavedPreset (MilionEditor::KeepEditing);
+            expect (! ed.isAskingAboutUnsavedPreset());
+            expectEquals (p.getCurrentProgram(), now, "Cancelar mantém o preset e os ajustes"_u);
+            expectWithinAbsoluteError (val (p, "rvbMix"), 33.f, 0.5f);
+
+            ed.stepPresetForTests (1);
+            ed.answerUnsavedPreset (MilionEditor::Discard);
+            expect (p.getCurrentProgram() != now, "Descartar troca"_u);
+            expect (! p.isPresetModified());
+        }
+
+        beginTest ("Processado abaixo de 100% não traz de volta a voz desafinada"_u);
+        {
+            auto setup = [] (MilionProcessor& p, float mix)
+            {
+                allOff (p); setParam (p, "pitchOn", 1); setParam (p, "pitchTranspose", 7); setParam (p, "mix", mix);
+            };
+            MilionProcessor a; setup (a, 100.f);
+            MilionProcessor b; setup (b, 40.f);
+            const auto full = render (a, in), part = render (b, in);
+            expectLessThan (residualDb (full, part), -60.f, "só afinação: a parte seca já é a voz afinada"_u);
+        }
+
+        beginTest ("Saída vale também para a parte seca do Processado"_u);
+        {
+            MilionProcessor p; allOff (p); setParam (p, "mix", 0.f); setParam (p, "outGain", -6.f);
+            const auto out = render (p, in);
+            expectWithinAbsoluteError (rmsDb (out, 0, in.getNumSamples()), rmsDb (in) - 6.f, 0.2f);
+        }
+
+        beginTest ("Ouvir só as harmonias com Processado abaixo de 100% não vaza a voz principal"_u);
+        {
+            using milion::dsp::HarmonyListen;
+            auto setup = [] (MilionProcessor& p, float mix)
+            {
+                allOff (p); setParam (p, "harmOn", 1); setParam (p, "pitchKey", 4); setParam (p, "pitchScale", 2);
+                setParam (p, "mix", mix); p.setHarmonyListen (HarmonyListen::OnlyHarmonies);
+            };
+            MilionProcessor a; setup (a, 100.f);
+            MilionProcessor b; setup (b, 50.f);
+            const auto full = render (a, in);
+            auto half = render (b, in);
+            half.applyGain (2.f);
+            expectLessThan (residualDb (full, half), -60.f, "metade do Processado = metade das harmonias, sem voz principal"_u);
+        }
+
+        beginTest ("Punch mistura sem aumentar o volume"_u);
+        {
+            MilionProcessor off; allOff (off);
+            MilionProcessor on; allOff (on); setParam (on, "punchOn", 1); setParam (on, "punchAmount", 100); setParam (on, "punchDrive", 60);
+            const float dOff = rmsDb (render (off, in), 0, in.getNumSamples()), dOn = rmsDb (render (on, in), 0, in.getNumSamples());
+            logMessage ("Punch 100%: " + juce::String (dOn - dOff, 2) + " dB");
+            expectLessThan (std::abs (dOn - dOff), 1.5f);
+        }
+
+        beginTest ("Compensação automática do compressor é conservadora"_u);
+        {
+            using milion::dsp::Compressor;
+            expectLessOrEqual (Compressor::kMaxAutoMakeupDb, 9.f);
+            Compressor c; c.prepare (kSr);
+            Compressor::Settings s; s.threshDb = -50; s.ratio = 20; s.style = Compressor::Clean; s.autoMakeup = true;
+            c.set (s);
+            auto b = voiceLike (3.0);
+            c.process (b.getArrayOfWritePointers(), 2, b.getNumSamples());
+            expectLessOrEqual (c.getMakeupDb(), 9.f + 1.0e-3f);
+        }
+
+        beginTest ("Botão Proteção diz o que está somando volume"_u);
+        {
+            MilionProcessor p; allOff (p);
+            expect (p.levelBoosters().isEmpty());
+            setParam (p, "outGain", 6.f); setParam (p, "punchOn", 1); setParam (p, "punchAmount", 80);
+            setParam (p, "width", 160);
+            render (p, in);
+            const auto b = p.levelBoosters();
+            expect (b.joinIntoString (",").contains ("Saída"_u));
+            expect (b.contains ("Punch"));
+            expect (b.joinIntoString (",").contains ("Estéreo"_u));
+            MilionEditor ed (p);
+            expect (ed.getProtectionButton().boosterHint().contains ("Punch"));
+        }
+
+        beginTest ("Analisar de novo não soma a correção de tom outra vez"_u);
+        {
+            MilionProcessor p; p.setCurrentProgram (0);
+            const float base = val (p, "presGain");
+            milion::dsp::AnalysisResult r; r.valid = true; r.presDeltaDb = 3.f; r.airDeltaDb = -2.f;
+            p.applyAnalysis (r);
+            expectWithinAbsoluteError (val (p, "presGain"), base + 3.f, 0.11f);
+            p.applyAnalysis (r);
+            expectWithinAbsoluteError (val (p, "presGain"), base + 3.f, 0.11f, "a segunda análise parte do mesmo valor"_u);
+            // Mexer à mão recomeça dali.
+            setParam (p, "presGain", 0.f);
+            p.applyAnalysis (r);
+            expectWithinAbsoluteError (val (p, "presGain"), 3.f, 0.11f);
+        }
+
+        beginTest ("Analisar conta com a correção do microfone"_u);
+        {
+            using milion::dsp::Assistant;
+            auto b = voiceLike (10.0, 220.f, 0.f, 5);
+            std::vector<float> x ((size_t) b.getNumSamples());
+            for (int i = 0; i < b.getNumSamples(); ++i) x[(size_t) i] = b.getSample (0, i);
+            const auto plain = Assistant::analyse (x, kSr, false);
+            // Um microfone cuja correção já realça 6 dB em 2-5 kHz: a análise deve pedir menos presença.
+            const auto withMic = Assistant::analyse (x, kSr, false, nullptr, 0, [] (double hz) { return hz > 1800 && hz < 5500 ? 6.0 : 0.0; });
+            expect (plain.valid && withMic.valid);
+            expectLessThan (withMic.presDeltaDb, plain.presDeltaDb - 0.5f);
+            // O processador passa a curva do microfone escolhido.
+            MilionProcessor p; setParam (p, "micProfile", 1); setParam (p, "micAmount", 100);
+            p.prepareToPlay (kSr, kBlock);
+            expectWithinAbsoluteError (p.inputCorrectionDb (5500.0), -3.0, 1.0);
+        }
+
+        beginTest ("Gate adaptativo fecha no ruído mesmo com o Ganho auto subindo uma gravação baixa"_u);
+        {
+            const auto x = quietVoiceWithPauses (8.0, 0.08f, 0.0006f); // voz ~-40 dB, ruído ~-70 dB
+            auto run = [&] (bool gateOn)
+            {
+                MilionProcessor p; allOff (p);
+                setParam (p, "autoLevel", 1); setParam (p, "autoLevelTarget", -18);
+                setParam (p, "gateOn", gateOn ? 1.f : 0.f); setParam (p, "gateAuto", 1); setParam (p, "gateThresh", -90);
+                setParam (p, "gateRange", 30);
+                return render (p, x);
+            };
+            const auto open = run (false), gated = run (true);
+            // Última pausa (7,2 s a 8 s), sem o começo (fim da frase).
+            const int s0 = (int) (7.35 * kSr), len = (int) (0.6 * kSr);
+            const float nOpen = rmsDb (open, s0, len), nGated = rmsDb (gated, s0, len);
+            logMessage ("ruído na pausa: sem gate " + juce::String (nOpen, 1) + " dB, com gate " + juce::String (nGated, 1) + " dB");
+            expectLessThan (nGated, nOpen - 4.f, "o gate deveria fechar nas pausas (antes ficava aberto: 0 dB)"_u);
+        }
+
+        beginTest ("Com o redutor de ruído ligado pela análise, o gate só entra com ruído muito alto"_u);
+        {
+            milion::dsp::AnalysisResult r; r.valid = true; r.noiseFloorDb = -55.f; r.activeRmsDb = -20.f;
+            MilionProcessor p; setParam (p, "micProfile", 0); p.applyAnalysis (r);
+            expect (val (p, "dnOn") > 0.5f);
+            expect (val (p, "gateOn") < 0.5f);
+            r.noiseFloorDb = -45.f;
+            MilionProcessor q; setParam (q, "micProfile", 0); q.applyAnalysis (r);
+            expect (val (q, "dnOn") > 0.5f && val (q, "gateOn") > 0.5f);
+            r.noiseFloorDb = -62.f;
+            MilionProcessor z; setParam (z, "micProfile", 0); z.applyAnalysis (r);
+            expect (val (z, "dnOn") < 0.5f && val (z, "gateOn") > 0.5f, "ruído moderado: só o gate"_u);
+        }
+
+        beginTest ("De-esser vem depois dos realces de agudo"_u);
+        {
+            // Voz com "s" (ruído agudo por cima): realçar o agudo no EQ visual faz o de-esser trabalhar mais.
+            auto x = voiceLike (3.0);
+            juce::Random rnd (8);
+            for (int i = 0; i < x.getNumSamples(); ++i)
+            {
+                const float sib = std::fmod (i / kSr, 0.5) < 0.12 ? 0.05f * (rnd.nextFloat() * 2 - 1) : 0.f;
+                for (int c = 0; c < 2; ++c) x.setSample (c, i, x.getSample (c, i) + sib);
+            }
+            auto gr = [&] (float shelfDb)
+            {
+                MilionProcessor p; allOff (p); setParam (p, "dsOn", 1); setParam (p, "dsFreq", 6500); setParam (p, "dsThresh", -12);
+                setParam (p, "dsRange", 20);
+                setParam (p, "veqOn", 1);
+                setParam (p, milion::veqId (5, milion::VeqField::Gain), shelfDb);
+                setParam (p, milion::veqId (5, milion::VeqField::Freq), 5000);
+                const auto out = render (p, x);
+                // Energia de agudo (diferença entre amostras realça o "s"): com o de-esser depois do EQ,
+                // o realce não volta inteiro.
+                juce::AudioBuffer<float> d (2, x.getNumSamples());
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 1; i < x.getNumSamples(); ++i) d.setSample (c, i, out.getSample (c, i) - out.getSample (c, i - 1));
+                return rmsDb (d, 1, x.getNumSamples() - 1);
+            };
+            const float flat = gr (0.f), boosted = gr (12.f);
+            logMessage ("agudo com +12 dB no EQ visual: " + juce::String (boosted - flat, 2) + " dB");
+            expectLessThan (boosted - flat, 10.f, "o de-esser segura parte do realce (antes dele, passava ~11 dB)"_u);
+        }
+
+        beginTest ("Gráfico do EQ soma a correção do microfone e as macros"_u);
+        {
+            MilionProcessor p; p.prepareToPlay (kSr, kBlock);
+            milion::ui::EqGraph g (p);
+            const double before = g.totalResponseDb (5500.0);
+            setParam (p, "micProfile", 1); setParam (p, "micAmount", 100);
+            expectWithinAbsoluteError (g.totalResponseDb (5500.0) - before, -3.0, 1.0);
+            setParam (p, "macroBright", 100);
+            expectGreaterThan (g.totalResponseDb (10000.0), before + 5.0);
+        }
+
+        beginTest ("Nomes que não se confundem"_u);
+        {
+            MilionProcessor p;
+            expectEquals (p.apvts.getParameter ("autoLevel")->getName (64), juce::String ("Ganho automático"_u));
+            auto* style = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter ("compStyle"));
+            expect (style != nullptr && style->choices[5] == "Limitador de voz");
+        }
+    }
+};
+
 static InterfaceTests interfaceTests;
 static WindowAndHelpTests windowAndHelpTests;
 static NullTests nullTests;
@@ -2851,6 +3472,7 @@ static AnalyseTests analyseTests;
 static ManualEditTests manualEditTests;
 static PlatformTests platformTests;
 static PianoRollTests pianoRollTests;
+static PitchSpikeTests pitchSpikeTests;
 static VisualEqTests visualEqTests;
 static OneKnobTests oneKnobTests;
 static HarmonyTests harmonyTests;
@@ -2860,6 +3482,7 @@ static PresetFeatureTests presetFeatureTests;
 static CustomMicTests customMicTests;
 static KeyDetectTests keyDetectTests;
 static ProtectionTests protectionTests;
+static ConflictTests conflictTests;
 
 int main()
 {

@@ -41,7 +41,8 @@ inline juce::String guitarModule (const juce::String& title)
               "Diminui a diferença entre as notas fortes e fracas. O violão fica mais constante e presente, sem sumir nos trechos tocados mais leve." },
             { "tira a vida das sílabas", "tira o ataque da palheta e dos dedos" },
             { "suave e musical, ótimo para voz", "suave e musical, ótimo para violão dedilhado" },
-            { "deixa a voz 'na cara' (estilo 1176)", "bom para batida forte e guitarra (estilo 1176)" } }) },
+            { "deixa a voz 'na cara' (estilo 1176)", "bom para batida forte e guitarra (estilo 1176)" },
+            { "Limitador de voz: segura a voz num teto", "Limitador: segura o som num teto" } }) },
         { "Timbre"_u, adapt (base ("Timbre"), {
             { "para deixar a voz bonita", "para deixar o violão bonito" },
             { "deixa a voz à frente e fácil de entender. Ótimo para realçar a voz rouca.",
@@ -86,6 +87,7 @@ inline juce::String guitarParam (const juce::String& pid)
         { "nasalFreq", "Onde está o som fanhoso (comum no violão plugado)."_u },
         { "compRatio", "Força da compressão (2:1 a 4:1 costuma bastar para violão)."_u },
         { "compAutoRelease", "Solta mais devagar em notas longas e rápido em ataques curtos."_u },
+        { "compStyle", "Limpo = transparente, Óptico = suave, Vintage = com cor. Limitador segura o som num teto (a Proteção, na Saída, é outra coisa)."_u },
         { "dsFreq", "Onde está o chiado das cordas (normalmente 2,5–5 kHz no aço)."_u },
         { "dsThresh", "Sensibilidade: a partir de quanto chiado ele age."_u },
         { "dsRange", "Quanto no máximo ele abaixa o chiado."_u },
@@ -123,13 +125,13 @@ inline juce::String module (const juce::String& title, bool guitar)
         { "Entrada e microfone"_u,
           "Prepara o som antes de tudo.\n\n"
           "• Ganho: volume que entra no plugin.\n"
-          "• Nível auto: ajusta sozinho o volume médio para o Alvo. Assim os presets soam iguais com gravação alta ou baixa.\n"
+          "• Ganho auto: ajusta sozinho o volume médio para o Alvo. Assim os presets soam iguais com gravação alta ou baixa. Com ele ligado o Ganho fica apagado (o Ganho auto já acerta o volume). Não confundir com o Nivelador, que corrige sílaba por sílaba.\n"
           "• Microfone: escolha o seu (BM-800, lapela, celular) para corrigir os defeitos típicos dele. Correção mic = quanto dessa correção usar.\n"
           "• Cordas / Captação / Correção violão: só no modo Violão. Compensam aço ou nylon e violão microfonado ou plugado (no cabo)."_u },
         { "Entrada e captação"_u,
           "Prepara o som do violão antes de tudo.\n\n"
           "• Ganho: volume que entra no plugin.\n"
-          "• Nível auto: ajusta sozinho o volume médio para o Alvo.\n"
+          "• Ganho auto: ajusta sozinho o volume médio para o Alvo (com ele ligado o Ganho fica apagado).\n"
           "• Microfone: se o violão foi gravado com microfone, escolha o seu para corrigir os defeitos dele.\n"
           "• Cordas: aço ou nylon. Captação: microfonado ou plugado (no cabo, captador piezo).\n"
           "• Correção violão: quanto da correção do tipo de violão usar. Ela tira o 'boom' do corpo e, no plugado, o som fanhoso do piezo."_u },
@@ -181,7 +183,7 @@ inline juce::String module (const juce::String& title, bool guitar)
           "   Vintage: válvula, mais cor e calor.\n"
           "   FET (rápido): agressivo e com pegada, deixa a voz 'na cara' (estilo 1176).\n"
           "   Bus / Glue: compressão leve que 'cola' e encorpa sem aparecer.\n"
-          "   Limitador: segura tudo num teto, não deixa passar nenhum pico.\n"
+          "   Limitador de voz: segura a voz num teto, antes dos efeitos. Não é a Proteção (que fica no fim e protege a saída).\n"
           "• GR (no topo): quanto ele está abaixando agora."_u },
         { "Nivelador e respiração"_u,
           "Dois ajudantes que trabalham antes do compressor, como um engenheiro com a mão no fader.\n\n"
@@ -309,6 +311,9 @@ inline juce::String module (const juce::String& title, bool guitar)
           "1. Clique em Gravar melodia e dê play na DAW no trecho cantado.\n"
           "2. Clique de novo para parar: as notas aparecem no quadro.\n"
           "3. Arraste uma nota para cima ou para baixo para mudar a altura (Option = ajuste fino).\n\n"
+          "• Forçar nota: onde o detector deixou uma lacuna, dê duplo clique no vazio, na altura desejada. A nota nova (mais clara) "
+          "ocupa o trecho cantado ali e é afinada como as outras; Delete apaga.\n"
+          "• Arraste a borda de uma nota para mudar onde ela começa ou termina.\n"
           "• Encaixar na escala: coloca todas as notas na nota da escala mais próxima.\n"
           "• Voltar ao original: desfaz as mudanças.\n"
           "• Desfazer / Refazer: volta ou refaz uma edição por vez (Cmd+Z e Cmd+Shift+Z).\n"
@@ -337,7 +342,7 @@ inline juce::String param (const juce::String& pid, bool guitar)
         if (auto g = detail::guitarParam (pid); g.isNotEmpty()) return g;
     static const std::map<juce::String, juce::String> m {
         { "inGain", "Volume que entra no plugin."_u },
-        { "autoLevel", "Ajusta sozinho o volume médio da voz para o Alvo."_u },
+        { "autoLevel", "Ganho auto: ajusta sozinho o volume médio da voz para o Alvo (com ele ligado o Ganho fica apagado)."_u },
         { "autoLevelTarget", "Volume médio desejado para o nível automático."_u },
         { "micProfile", "Seu microfone: corrige os defeitos típicos dele. Em \"Novo microfone...\" você cria o seu e desenha a curva no gráfico."_u },
         { "micAmount", "Quanto da correção do microfone usar."_u },
@@ -364,7 +369,7 @@ inline juce::String param (const juce::String& pid, bool guitar)
         { "nasalFreq", "Onde está o som nasal/fanhoso."_u },
         { "nasalGain", "Quanto cortar do nasal (negativo = corta)."_u },
         { "nasalQ", "Largura do corte do nasal."_u },
-        { "compStyle", "Limpo = transparente, Óptico = suave, Vintage = com cor."_u },
+        { "compStyle", "Limpo = transparente, Óptico = suave, Vintage = com cor. Limitador de voz segura a voz num teto (a Proteção, na Saída, é outra coisa)."_u },
         { "compThresh", "Volume a partir do qual o compressor age."_u },
         { "compRatio", "Força da compressão (4:1 = forte o bastante para voz)."_u },
         { "compAttack", "Quão rápido ele segura os picos."_u },
@@ -404,7 +409,7 @@ inline juce::String param (const juce::String& pid, bool guitar)
         { "chMix", "Quanto do chorus entra."_u },
         { "chWidth", "Quanto o chorus se abre no estéreo."_u },
         { "punchOn", "Liga a compressão paralela (voz mais firme)."_u },
-        { "punchAmount", "Quanto da cópia comprimida entra."_u },
+        { "punchAmount", "Quanto da cópia comprimida entra (o volume total se mantém)."_u },
         { "punchDrive", "Quanto a cópia é comprimida."_u },
         { "dblOn", "Liga a dobra (voz mais larga, como gravada 2 vezes)."_u },
         { "dblAmount", "Volume das cópias da dobra."_u },
@@ -429,8 +434,8 @@ inline juce::String param (const juce::String& pid, bool guitar)
         { "rvbLowCut", "Tira grave do reverb (mais limpo)."_u },
         { "rvbMod", "Movimento suave na cauda do reverb."_u },
         { "rvbDuck", "Abaixa o reverb enquanto você canta."_u },
-        { "outGain", "Volume final."_u },
-        { "mix", "0% = voz original, 100% = processada."_u },
+        { "outGain", "Volume final (vale para o som todo, inclusive a parte seca do Processado)."_u },
+        { "mix", "0% = só a voz limpa, nivelada e afinada (sem compressor, EQ de tom e efeitos). 100% = tudo."_u },
         { "width", "Abre ou fecha o estéreo (100% = normal)."_u },
         { "limOn", "Proteção contra estouro: nenhum pico passa do Teto, nem entre as amostras. Deixe ligada."_u },
         { "limCeiling", "Volume máximo permitido na saída."_u },

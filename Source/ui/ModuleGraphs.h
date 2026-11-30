@@ -365,7 +365,7 @@ protected:
             case dsp::Compressor::Opto:  note = "Óptico: joelho mínimo de 10 dB"_u; break;
             case dsp::Compressor::Fet:   note = "FET: joelho máximo de 3 dB"_u; break;
             case dsp::Compressor::Bus:   note = "Bus: razão até 4:1, joelho mín. 8 dB"_u; break;
-            case dsp::Compressor::Limit: note = "Limitador: razão e joelho fixos"_u; break;
+            case dsp::Compressor::Limit: note = "Limitador de voz: razão e joelho fixos"_u; break;
             default: break;
         }
         caption (g, note, info, juce::Justification::centredRight);
@@ -460,7 +460,7 @@ protected:
     void drawGraph (juce::Graphics& g) override
     {
         const bool on = raw (id::gateOn) > 0.5f, adaptive = raw (id::gateAuto) > 0.5f;
-        const float floorDb = proc.meters.noiseFloorDb.load();
+        const float floorDb = proc.meters.gateFloorDb.load(); // piso onde o gate age (depois do Ganho auto)
         const float t = dsp::AdaptiveGate::effectiveThresholdDb (thresh.get(), floorDb, adaptive), rg = range.get();
 
         drawFrame (g, area);

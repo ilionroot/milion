@@ -76,7 +76,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     // Geral
     p.c (source, "Fonte", { "Voz", "Violão/Guitarra"_u }, 0);
     p.f (inGain, "Ganho de entrada", -24.f, 24.f, 0.f, dB(), 0.1f);
-    p.b (autoLevel, "Nível automático"_u, true);
+    p.b (autoLevel, "Ganho automático"_u, true);
     p.f (autoLevelTarget, "Alvo do nível"_u, -30.f, -10.f, -18.f, dB(), 0.5f);
     p.f (outGain, "Ganho de saída"_u, -24.f, 24.f, 0.f, dB(), 0.1f);
     p.f (mix, "Processado", 0.f, 100.f, 100.f, pct(), 1.f);
@@ -135,7 +135,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     // Compressor
     p.b (compOn, "Compressor", true);
-    p.c (compStyle, "Estilo", { "Limpo", "Óptico"_u, "Vintage", "FET (rápido)"_u, "Bus / Glue", "Limitador" }, 1);
+    p.c (compStyle, "Estilo", { "Limpo", "Óptico"_u, "Vintage", "FET (rápido)"_u, "Bus / Glue", "Limitador de voz" }, 1);
     p.f (compThresh, "Limiar", -60.f, 0.f, -22.f, dB(), 0.1f);
     p.f (compRatio, "Razão"_u, skewed (1.f, 20.f, 4.f), 4.f, ratio());
     p.f (compAttack, "Ataque", skewed (0.1f, 100.f, 10.f), 10.f, ms());

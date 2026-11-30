@@ -45,6 +45,122 @@ int PitchEditor::noteAt (juce::Point<float> pt) const
     return -1;
 }
 
+int PitchEditor::edgeAt (juce::Point<float> pt, bool& leftEdge) const
+{
+    const auto ns = notesCopy();
+    for (int i = (int) ns.size() - 1; i >= 0; --i)
+    {
+        const auto r = noteRect (ns[(size_t) i]);
+        if (r.getWidth() < 16 || ! r.expanded (0, 2).contains (pt)) continue;
+        if (pt.x - r.getX() <= 5) { leftEdge = true; return i; }
+        if (r.getRight() - pt.x <= 5) { leftEdge = false; return i; }
+    }
+    return -1;
+}
+
+// ---- Forçar nota ---------------------------------------------------------------------------------
+std::optional<PitchNote> PitchEditor::makeForcedNote (const std::vector<PitchNote>& notes,
+                                                      const std::vector<CaptureFrame>& trace, double t, float midi)
+{
+    constexpr double minLen = 0.05, defaultLen = 0.25, reach = 0.15, joinGap = 0.08;
+
+    double lo = 0, hi = 1.0e9; // espaço livre entre as notas vizinhas
+    for (const auto& n : notes)
+    {
+        if (t >= n.start && t <= n.end) return std::nullopt;
+        if (n.end < t) lo = std::max (lo, n.end);
+        if (n.start > t) hi = std::min (hi, n.start);
+    }
+
+    // Quadro com voz mais perto do clique (dentro do espaço livre).
+    size_t best = trace.size();
+    double bestD = reach;
+    for (size_t i = 0; i < trace.size(); ++i)
+    {
+        const auto& f = trace[i];
+        if (f.midi < 0 || f.time <= lo || f.time >= hi) continue;
+        const double d = std::abs (f.time - t);
+        if (d < bestD) { bestD = d; best = i; }
+    }
+
+    double a = t - defaultLen * 0.5, b = t + defaultLen * 0.5;
+    if (best < trace.size())
+    {
+        // Estende pelo trecho com voz, pulando buracos curtos.
+        size_t i0 = best, i1 = best;
+        for (size_t k = best; k-- > 0;)
+        {
+            if (trace[k].time <= lo || trace[i0].time - trace[k].time > joinGap) break;
+            if (trace[k].midi >= 0) i0 = k;
+        }
+        for (size_t k = best + 1; k < trace.size(); ++k)
+        {
+            if (trace[k].time >= hi || trace[k].time - trace[i1].time > joinGap) break;
+            if (trace[k].midi >= 0) i1 = k;
+        }
+        a = std::min (trace[i0].time - 0.003, t);
+        b = std::max (trace[i1].time + 0.003, t);
+        if (b - a < minLen) { const double c = 0.5 * (a + b); a = c - minLen; b = c + minLen; }
+    }
+    a = std::max (a, lo);
+    b = std::min (b, hi);
+    if (b - a < minLen) return std::nullopt;
+
+    // Altura cantada no trecho (mediana); sem curva gravada, a própria nota escolhida.
+    std::vector<float> vals;
+    for (const auto& f : trace)
+        if (f.midi >= 0 && f.time >= a && f.time <= b) vals.push_back (f.midi);
+    PitchNote n;
+    n.start = a; n.end = b;
+    n.target = juce::jlimit (24.f, 96.f, std::round (midi));
+    if (vals.empty()) n.detected = n.target;
+    else
+    {
+        std::nth_element (vals.begin(), vals.begin() + (long) vals.size() / 2, vals.end());
+        n.detected = vals[vals.size() / 2];
+    }
+    n.flatten = 0.6f; // onde o detector falhou a voz costuma estar instável: começa mais firme
+    n.enabled = true;
+    n.forced = true;
+    return n;
+}
+
+int PitchEditor::addForcedNote (double time, float midi)
+{
+    const auto n = makeForcedNote (notesCopy(), trace, time, midi);
+    if (! n) return -1;
+    pushUndo();
+    int index = 0;
+    {
+        const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
+        auto& ns = proc.notes.notes;
+        auto it = std::upper_bound (ns.begin(), ns.end(), n->start, [] (double v, const PitchNote& x) { return v < x.start; });
+        index = (int) (it - ns.begin());
+        ns.insert (it, *n);
+    }
+    selected = { index };
+    if (onSelectionChanged) onSelectionChanged();
+    repaint();
+    return index;
+}
+
+void PitchEditor::resizeNote (std::vector<PitchNote>& ns, int i, bool leftEdge, double t)
+{
+    if (i < 0 || i >= (int) ns.size()) return;
+    constexpr double minLen = 0.04;
+    auto& n = ns[(size_t) i];
+    if (leftEdge)
+    {
+        const double lo = i > 0 ? ns[(size_t) i - 1].end : 0.0;
+        n.start = std::max (lo, std::min (t, n.end - minLen));
+    }
+    else
+    {
+        const double hi = i + 1 < (int) ns.size() ? ns[(size_t) i + 1].start : 1.0e9;
+        n.end = std::min (hi, std::max (t, n.start + minLen));
+    }
+}
+
 // ------------------------------------------------------------------------------------------------
 std::vector<PitchNote> PitchEditor::segment (const std::vector<CaptureFrame>& frames)
 {
@@ -107,6 +223,7 @@ void PitchEditor::rebuildTrace()
     trace.clear(); trace.reserve ((size_t) n);
     for (int i = 0; i < n; ++i) trace.push_back (proc.capture[i]);
     std::stable_sort (trace.begin(), trace.end(), [] (const CaptureFrame& a, const CaptureFrame& b) { return a.time < b.time; });
+    trace = dsp::cleanPitchTrace (std::move (trace)); // tira as agulhas de erro de oitava
     lastCaptureSize = n;
 }
 
@@ -270,6 +387,8 @@ void PitchEditor::timerCallback()
     }
     else { previewStallTicks = 0; }
 
+    if (playing && ! wasPlaying) followPlayhead = true; // play de novo: a tela volta a seguir o cursor
+    wasPlaying = playing;
     if (playing)
     {
         live.push_back ({ t, det });
@@ -379,7 +498,7 @@ void PitchEditor::paint (juce::Graphics& g)
             const auto r = noteRect (ns[i]);
             if (r.getRight() < (float) keyW || r.getX() > bounds.getRight()) continue;
             const bool sel = std::find (selected.begin(), selected.end(), (int) i) != selected.end();
-            const auto base = ns[i].enabled ? colours::ember : colours::dim;
+            const auto base = ! ns[i].enabled ? colours::dim : ns[i].forced ? colours::amber : colours::ember;
             g.setColour (base.withAlpha (sel ? 0.85f : 0.45f));
             g.fillRoundedRectangle (r, 3);
             g.setColour (sel ? juce::Colours::white : base);
@@ -478,7 +597,7 @@ void PitchEditor::paint (juce::Graphics& g)
     {
         // Cartão com fundo próprio, para o texto não brigar com a linha de afinação ao vivo.
         auto area = getLocalBounds().withTrimmedLeft (keyW).withTrimmedTop (rulerH);
-        auto card = area.withSizeKeepingCentre (std::min (620, area.getWidth() - 40), 150).toFloat();
+        auto card = area.withSizeKeepingCentre (std::min (620, area.getWidth() - 40), 168).toFloat();
         g.setColour (juce::Colour (0xf2191411));
         g.fillRoundedRectangle (card, 10);
         g.setColour (colours::panelEdge);
@@ -493,8 +612,9 @@ void PitchEditor::paint (juce::Graphics& g)
         g.drawFittedText ("1. Clique em \"Gravar melodia\", dê play na DAW no trecho cantado e clique de novo para parar.\n"
                           "2. Arraste cada nota para cima ou para baixo (Option = ajuste fino em cents).\n"
                           "3. Clique na régua de tempo para ouvir daquele ponto (DAW parada); Espaço pausa.\n"
+                          "Duplo clique no vazio força uma nota  •  Arraste a borda para mudar o tamanho\n"
                           "Shift-clique seleciona várias  •  Delete desliga a correção  •  Cmd + roda = zoom"_u,
-                          tr.toNearestInt(), juce::Justification::topLeft, 6);
+                          tr.toNearestInt(), juce::Justification::topLeft, 7);
     }
 }
 
@@ -512,8 +632,20 @@ void PitchEditor::mouseDown (const juce::MouseEvent& e)
         repaint();
         return;
     }
-    const int hit = noteAt (e.position);
     history.breakCoalescing();
+    bool left = false;
+    const int edge = edgeAt (e.position, left);
+    if (edge >= 0 && ! e.mods.isShiftDown())
+    {
+        // Borda da nota: arrastar muda o começo ou o fim.
+        selected = { edge };
+        resizeIndex = edge; resizeLeft = left;
+        dragBefore = notesCopy(); dragPushed = false;
+        if (onSelectionChanged) onSelectionChanged();
+        repaint();
+        return;
+    }
+    const int hit = noteAt (e.position);
     if (hit < 0)
     {
         if (! e.mods.isShiftDown()) selected.clear();
@@ -541,8 +673,28 @@ void PitchEditor::mouseDown (const juce::MouseEvent& e)
     repaint();
 }
 
+void PitchEditor::mouseMove (const juce::MouseEvent& e)
+{
+    bool left = false;
+    setMouseCursor (edgeAt (e.position, left) >= 0 ? juce::MouseCursor::LeftRightResizeCursor
+                                                   : juce::MouseCursor::NormalCursor);
+}
+
 void PitchEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    if (resizeIndex >= 0)
+    {
+        if (! dragPushed)
+        {
+            if (e.getDistanceFromDragStart() < 2) return;
+            history.push (dragBefore);
+            dragPushed = true;
+            historyChanged();
+        }
+        { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); resizeNote (proc.notes.notes, resizeIndex, resizeLeft, timeForX (e.position.x)); }
+        repaint();
+        return;
+    }
     if (! dragging || selected.empty()) return;
     float delta = midiForY (e.position.y) - dragStartMidi;
     const bool fine = e.mods.isAltDown();
@@ -567,12 +719,18 @@ void PitchEditor::mouseDrag (const juce::MouseEvent& e)
     repaint();
 }
 
-void PitchEditor::mouseUp (const juce::MouseEvent&) { dragging = false; }
+void PitchEditor::mouseUp (const juce::MouseEvent&) { dragging = false; resizeIndex = -1; }
 
 void PitchEditor::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (e.position.y < (float) rulerH || e.position.x < (float) keyW) { followPlayhead = true; return; }
     const int hit = noteAt (e.position);
-    if (hit < 0) { followPlayhead = true; return; }
+    if (hit < 0)
+    {
+        // Forçar nota: o detector deixou uma lacuna aqui; cria a nota na altura clicada.
+        addForcedNote (timeForX (e.position.x), std::round (midiForY (e.position.y)));
+        return;
+    }
     pushUndo();
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     auto& n = proc.notes.notes[(size_t) hit];
@@ -633,7 +791,17 @@ bool PitchEditor::keyPressed (const juce::KeyPress& k)
     auto& ns = proc.notes.notes;
     if (k.isKeyCode (juce::KeyPress::deleteKey) || k.isKeyCode (juce::KeyPress::backspaceKey))
     {
-        for (int i : selected) if (i < (int) ns.size()) ns[(size_t) i].enabled = ! ns[(size_t) i].enabled;
+        // Notas forçadas são apagadas; as detectadas só ligam/desligam a correção.
+        auto order = selected;
+        std::sort (order.rbegin(), order.rend());
+        bool removed = false;
+        for (int i : order)
+        {
+            if (i >= (int) ns.size()) continue;
+            if (ns[(size_t) i].forced) { ns.erase (ns.begin() + i); removed = true; }
+            else ns[(size_t) i].enabled = ! ns[(size_t) i].enabled;
+        }
+        if (removed) selected.clear();
     }
     else if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::downKey))
     {
