@@ -865,7 +865,9 @@ void MilionProcessor::setCurrentProgram (int index)
     const auto& list = factoryPresets();
     if (index < 0 || index >= (int) list.size()) return;
     currentProgram = index;
-    applyPreset (apvts, list[(size_t) index]);
+    const bool keepManual = manualTuningActive() && hasManualNotes();
+    applyPreset (apvts, list[(size_t) index]); // volta tudo ao padrão (Modo = Automático)
+    if (keepManual) useManualTuning();
     currentPresetName = list[(size_t) index].name;
     autoBase.clear();
     markPresetClean();
@@ -996,6 +998,28 @@ MilionProcessor::PresetBase MilionProcessor::baseFromString (const juce::String&
     for (auto& t : juce::StringArray::fromTokens (s, ";", ""))
         if (t.contains ("=")) b[t.upToFirstOccurrenceOf ("=", false, false)] = t.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
     return b;
+}
+
+bool MilionProcessor::loadUserPresetFile (const juce::File& f)
+{
+    const bool keepManual = manualTuningActive() && hasManualNotes();
+    if (! milion::loadUserPreset (apvts, f)) return false;
+    if (keepManual) useManualTuning();
+    currentPresetName = f.getFileNameWithoutExtension();
+    return true;
+}
+
+bool MilionProcessor::hasManualNotes()
+{
+    const juce::SpinLock::ScopedLockType sl (notes.lock);
+    return ! notes.notes.empty();
+}
+
+void MilionProcessor::useManualTuning()
+{
+    if (manualTuningActive()) return;
+    if (auto* prm = apvts.getParameter (milion::id::pitchMode))
+        prm->setValueNotifyingHost (prm->convertTo0to1 (1.0f));
 }
 
 const juce::String MilionProcessor::getProgramName (int index)
