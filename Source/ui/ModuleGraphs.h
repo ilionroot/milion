@@ -383,8 +383,8 @@ protected:
             gridLine (g, tR.toPx (t), yEnv.p1, tR.toPx (t), yEnv.p0);
             caption (g, juce::String ((int) t), { tR.toPx (t) - 16, yEnv.p0 + 4, 32, 12 }, juce::Justification::centred);
         }
-        caption (g, "voz entra: ataque (ms)", { tA.p0, yEnv.p0 + 16, tA.p1 - tA.p0, 12 }, juce::Justification::centred);
-        caption (g, "voz para: relaxamento (ms)", { tR.p0, yEnv.p0 + 16, tR.p1 - tR.p0, 12 }, juce::Justification::centred);
+        caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "som entra: ataque (ms)" : "voz entra: ataque (ms)", { tA.p0, yEnv.p0 + 16, tA.p1 - tA.p0, 12 }, juce::Justification::centred);
+        caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "som para: relaxamento (ms)" : "voz para: relaxamento (ms)", { tR.p0, yEnv.p0 + 16, tR.p1 - tR.p0, 12 }, juce::Justification::centred);
         caption (g, "redução"_u, { tA.p0, yEnv.p1 - 14, 80, 12 });
 
         juce::Path env;
@@ -661,7 +661,7 @@ protected:
         g.setColour (on ? colours::amber : colours::dim);
         const float ty = yDb.toPx (thresh.get());
         g.drawLine (fx.toPx (split), ty, fx.p1, ty, 1.2f);
-        caption (g, "limiar: o 'S' precisa passar tanto acima do resto da voz", { fx.toPx (split) + 6, ty - 15, 340, 12 });
+        caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "limiar: o chiado precisa passar tanto acima do resto do som" : "limiar: o 'S' precisa passar tanto acima do resto da voz", { fx.toPx (split) + 6, ty - 15, 340, 12 });
         caption (g, "tracejado = redução máxima; verde = redução agora"_u, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
     }
 
@@ -745,7 +745,7 @@ protected:
         // Voz original e cada repetição (cai pelo fator de repetições).
         g.setColour (colours::text.withAlpha (0.6f));
         g.fillRect (juce::Rectangle<float> (tx.toPx (0.f), yLvl.p1, 4.f, yLvl.p0 - yLvl.p1));
-        caption (g, "voz", { tx.toPx (0.f) + 6, yLvl.p1, 40, 12 });
+        caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "som" : "voz", { tx.toPx (0.f) + 6, yLvl.p1, 40, 12 });
         const float d = delayMs(), f = fb.get() / 100.f;
         float lvl = mix.get() / 100.f;
         for (int k = 1; lvl > 0.003f && k * d <= 4000.f && k < 200; ++k, lvl *= f)
@@ -837,7 +837,7 @@ protected:
 
         g.setColour (colours::text.withAlpha (0.6f));
         g.fillRect (juce::Rectangle<float> (tx.toPx (0.f), yDb.p1, 4.f, yDb.p0 - yDb.p1));
-        caption (g, "voz", { tx.toPx (0.f) + 6, yDb.p1, 40, 12 });
+        caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "som" : "voz", { tx.toPx (0.f) + 6, yDb.p1, 40, 12 });
 
         // Cauda: cai 60 dB em "decaimento" segundos depois do pré-atraso (o Gated corta de repente).
         const float p0 = pre.get(), dS = decay.get(), m = mixDb();
@@ -857,7 +857,7 @@ protected:
         g.setColour (on ? colours::amber : colours::dim);
         g.strokePath (tail, juce::PathStrokeType (1.8f));
         if (type == 8)
-            caption (g, "Gated (anos 80): a cauda é cortada logo que a voz para"_u, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
+            caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "Gated (anos 80): a cauda é cortada logo que o som para"_u : "Gated (anos 80): a cauda é cortada logo que a voz para"_u, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
 
         strip.draw (g, "FILTROS DA CAUDA", lowCut.get(), damp.get(), damp.get(), on);
     }
@@ -1601,7 +1601,7 @@ protected:
         caption (g, "baixos sobem, picos quase não mudam"_u, punchArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
 
         drawFrame (g, dblArea);
-        caption (g, "DOUBLER (onde as vozes dobradas ficam)", dblArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
+        caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "DOUBLER (onde as cópias dobradas ficam)" : "DOUBLER (onde as vozes dobradas ficam)", dblArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
         gridLine (g, xPan.toPx (0.f), yDly.p0, xPan.toPx (0.f), yDly.p1, true);
         for (float ms : { 10.f, 20.f, 30.f, 40.f, 50.f })
         {
@@ -1842,7 +1842,7 @@ protected:
             gridLine (g, xr.p0, yg.toPx (db), xr.p1, yg.toPx (db), db == 0.f);
             caption (g, (db > 0 ? "+" : "") + juce::String ((int) db) + " dB", { xr.p0 - 46, yg.toPx (db) - 6, 42, 12 }, juce::Justification::centredRight);
         }
-        caption (g, "frase mais baixa  <  nível de referência da voz  >  frase mais alta"_u, { xr.p0, yg.p0 + 16, xr.p1 - xr.p0, 12 },
+        caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "trecho mais baixo  <  nível de referência do som  >  trecho mais alto"_u : "frase mais baixa  <  nível de referência da voz  >  frase mais alta"_u, { xr.p0, yg.p0 + 16, xr.p1 - xr.p0, 12 },
                  juce::Justification::centred);
         juce::Path c;
         for (int i = 0; i <= 120; ++i)
@@ -1912,6 +1912,7 @@ public:
     }
     bool isOpen() const { return isVisible() && graph != nullptr; }
     GraphView* getGraph() const { return graph.get(); }
+    ModulePanel* getPanel() const { return panel.get(); }
 
     void paint (juce::Graphics& g) override
     {

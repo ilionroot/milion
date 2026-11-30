@@ -65,6 +65,7 @@ public:
             macros[i].name.setText (upperPt (names[i]), juce::dontSendNotification);
             macros[i].hint.setText (hints[i], juce::dontSendNotification);
             macros[i].targets.setText (targets[i], juce::dontSendNotification);
+            macros[i].knob->slider.setTooltip (help::param (macros[i].pid, g));
         }
     }
 

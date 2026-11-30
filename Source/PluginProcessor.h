@@ -107,6 +107,8 @@ public:
     float harmonySectionGain (int k) const { return harmGateNow[(size_t) k].load(); }
 
     juce::String currentPresetName { "Padrão"_u };
+    // Tamanho da janela neste projeto (0 = ainda não guardado). Vai junto com o projeto, fora dos presets.
+    std::atomic<int> editorWidth { 0 }, editorHeight { 0 };
 
     // Ajustes não salvos: compara os parâmetros com como estavam quando o preset foi carregado
     // ou salvo (Tom, Escala, microfone e volume de entrada não contam: não fazem parte do preset).

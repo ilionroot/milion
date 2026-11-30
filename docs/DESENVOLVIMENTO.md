@@ -55,10 +55,11 @@ Source/
     Macros.h              # modo "um botão": como as 5 macros somam por cima dos parâmetros
   ui/
     Widgets.h             # look & feel, botões giratórios, painéis, ⓘ
-    Help.h                # textos de ajuda (blocos e controles)
+    Help.h                # textos de ajuda (blocos e controles), com a versão do modo Violão/Guitarra
+    WindowSize.h          # tamanho da janela: limites, último tamanho usado (arquivo do usuário)
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
-    ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (entrada, limpeza, compressor, gate, de-esser, delay, reverb, modulação, amp, textura, punch/doubler, saída) e a tela "Editar"
+    ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (entrada, limpeza, compressor, gate, de-esser, delay, reverb, modulação, amp, textura, punch/doubler, saída) e a tela de edição manual (aberta pelo ícone de gráfico)
     EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
     OneKnobPage.h         # aba Simples (modo "um botão")
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
@@ -111,7 +112,7 @@ Dentro de `processBlock` e dos `process()` dos módulos:
 2. `Parameters.cpp`: crie-o em `createParameterLayout()` com faixa, padrão e formato (`dB()`, `hz()`, `ms()`, `pct()`…). **Em listas de escolha, só acrescente itens no fim**, para não quebrar presets e projetos salvos.
 3. `PluginProcessor.cpp`: leia com `p (id::meuParam)` / `on (...)` / `choice (...)` em `updateModules()` ou no `processBlock`.
 4. `PluginEditor.cpp`: adicione ao painel com `.knob (id::meuParam, "Nome")`, `.toggle (...)` ou `.combo (...)`.
-5. `ui/Help.h`: escreva a dica em `param()` e, se for um bloco novo, o texto em `module()`.
+5. `ui/Help.h`: escreva a dica em `param()` e, se for um bloco novo, o texto em `module()`. Se o texto fala de voz ou de cantar e o controle aparece no modo Violão/Guitarra, escreva também a versão do instrumento em `guitarParam()` / `guitarModule()` (um teste confere que nada no violão fala de voz).
 
 ### Adicionar um preset
 Em `Presets.cpp`, dentro de `build()`:
