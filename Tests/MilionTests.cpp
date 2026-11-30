@@ -3471,6 +3471,70 @@ public:
     }
 };
 
+// =================================================================================================
+// Nota arrastada na aba Afinação: tem que tocar na DAW, não só na prévia interna.
+class ForcedNoteTests : public juce::UnitTest
+{
+public:
+    ForcedNoteTests() : juce::UnitTest ("Nota forçada toca na DAW"_u, "Milion") {}
+
+    static int mode (MilionProcessor& p) { return (int) std::lround (p.apvts.getRawParameterValue ("pitchMode")->load()); }
+    static void forceNote (MilionProcessor& p)
+    {
+        // Lá3 cantado (57) arrastado para Dó#4 (61) durante toda a gravação.
+        const juce::SpinLock::ScopedLockType sl (p.notes.lock);
+        p.notes.notes = { { 0.0, 4.0, 57.f, 61.f, 0.f, true } };
+    }
+    static void tuneManual (MilionProcessor& p)
+    {
+        allOff (p);
+        setParam (p, "pitchOn", 1); setParam (p, "pitchMode", 1); setParam (p, "pitchSpeed", 0);
+    }
+
+    void runTest() override
+    {
+        using Head = HarmonySectionTests::FakeHead;
+        const auto in = voiceLike (4.0, 220.f);
+
+        beginTest ("No modo Manual a nota forçada sai na reprodução da DAW"_u);
+        {
+            MilionProcessor p; tuneManual (p); forceNote (p);
+            Head head;
+            const float m = measuredMidi (HarmonySectionTests::renderWithHead (p, in, head));
+            logMessage ("ouvido na DAW: " + juce::String (m, 2) + " (alvo 61)");
+            expectWithinAbsoluteError (m, 61.f, 0.15f);
+        }
+
+        beginTest ("Trocar de preset não tira a edição da reprodução"_u);
+        {
+            MilionProcessor p; tuneManual (p); forceNote (p);
+            p.setCurrentProgram (2); // os presets voltam tudo ao padrão, que é o Automático
+            expectEquals (mode (p), 1, "o preset voltou para o Automático e a nota forçada sumiu da DAW"_u);
+            p.setCurrentProgram (5);
+            expectEquals (mode (p), 1);
+        }
+
+        beginTest ("Sem notas editadas o preset continua escolhendo o modo"_u);
+        {
+            MilionProcessor p; setParam (p, "pitchMode", 1);
+            p.setCurrentProgram (2);
+            expectEquals (mode (p), 0);
+        }
+
+        beginTest ("Editar notas no piano-roll passa para o modo Manual"_u);
+        {
+            MilionProcessor p; forceNote (p);
+            milion::ui::PitchEditor ed (p);
+            setParam (p, "pitchMode", 0);
+            ed.snapToScale();
+            expectEquals (mode (p), 1);
+            setParam (p, "pitchMode", 0);
+            ed.resetTargets();
+            expectEquals (mode (p), 1);
+        }
+    }
+};
+
 static InterfaceTests interfaceTests;
 static WindowAndHelpTests windowAndHelpTests;
 static NullTests nullTests;
@@ -3494,6 +3558,7 @@ static PresetFeatureTests presetFeatureTests;
 static CustomMicTests customMicTests;
 static KeyDetectTests keyDetectTests;
 static ProtectionTests protectionTests;
+static ForcedNoteTests forcedNoteTests;
 static ConflictTests conflictTests;
 
 int main()
