@@ -3567,7 +3567,12 @@ int main()
     // Os testes não mexem no tamanho de janela guardado do usuário.
     milion::ui::window::storageOverride() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-testes-janela.xml");
     milion::ui::window::storageOverride().deleteFile();
-    juce::UnitTestRunner runner;
+    // Escreve cada linha direto na saída (no Windows o log padrão do JUCE só vai para o depurador,
+    // e numa queda o CI não mostrava em que teste parou).
+    struct ConsoleRunner : juce::UnitTestRunner
+    {
+        void logMessage (const juce::String& m) override { std::cout << m.toStdString() << std::endl; }
+    } runner;
     runner.setAssertOnFailure (false);
     runner.runTestsInCategory ("Milion");
     int failures = 0;

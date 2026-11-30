@@ -104,5 +104,11 @@ target_include_directories(MilionTests PRIVATE Source)
 target_compile_definitions(MilionTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_UNIT_TESTS=1)
 target_link_libraries(MilionTests PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_audio_formats
     PUBLIC juce::juce_recommended_config_flags)
+# Os testes criam vários MilionProcessor (~105 KB cada) na pilha. No Windows a pilha padrão é de 1 MB
+# (no Mac e no Linux, 8 MB) e o MSVC não reaproveita o espaço entre blocos: a pilha estourava.
+if(MSVC)
+    target_link_options(MilionTests PRIVATE /STACK:16777216)
+    target_link_options(MilionRender PRIVATE /STACK:16777216)
+endif()
 add_test(NAME MilionTests COMMAND MilionTests)
 set_tests_properties(MilionTests PROPERTIES TIMEOUT 900)
