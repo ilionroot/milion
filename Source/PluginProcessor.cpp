@@ -19,6 +19,7 @@ MilionProcessor::MilionProcessor()
     for (auto* e : { &pitch, &pitchLow }) { e->notes = &notes; e->capture = &capture; }
     syncCustomMic();
     apvts.state.addListener (this);
+    markPresetClean();
 }
 
 CustomMic MilionProcessor::getCustomMic() const
@@ -126,7 +127,6 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     // As linhas de atraso cobrem a maior latência (modo normal); no modo de baixa latência só leem mais perto.
     for (auto& d : pitchBypassDelay) d.prepare (pitch.getLatency() + 8);
-    for (auto& d : dryDelay) d.prepare (latencyFor (false, true) + 8);
     lastLowLatency = lowLatency.load();
     limiter.setLookahead (! lastLowLatency);
     limiter.reset();
@@ -390,13 +390,6 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         work.applyGainRamp (0, 0, n, inGainSm, inTarget); work.applyGainRamp (1, 0, n, inGainSm, inTarget);
         inGainSm = inTarget;
 
-        // Cópia seca para o Mix geral (alinhada pela latência até a proteção, que fica depois do mix).
-        const int dryLatency = totalLatency - limiter.latencySamples();
-        for (int c = 0; c < 2; ++c)
-        {
-            float* d = dry.getWritePointer (c);
-            for (int i = 0; i < n; ++i) { dryDelay[(size_t) c].push (w[c][i]); d[i] = dryDelay[(size_t) c].readInt (dryLatency); }
-        }
 
         // Assistente ouve o sinal cru (após o ganho de entrada).
         for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
@@ -413,6 +406,8 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (! lastLowLatency) denoiser.process (w, 2, n); // espectral: fica de fora na baixa latência
         if (on (id::gateOn)) gate.process (w, 2, n);
         meters.noiseFloorDb.store (gate.getNoiseFloorDb());
+        // Piso no ponto do gate (com ele desligado, estima pelo piso da entrada mais o Ganho auto).
+        meters.gateFloorDb.store (on (id::gateOn) ? gate.getGateFloorDb() : gate.getNoiseFloorDb() + leveler.getGainDb());
         meters.gateThreshDb.store (gate.getThresholdDb());
         meters.gateOpen.store (gate.isOpen());
         meters.gateLevelDb.store (gate.getLevelDb());
@@ -455,6 +450,11 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         // Vozes extras entram aqui, antes do EQ, compressor e efeitos: soam como um coro na mesma sala.
         // Modo de escuta: só as harmonias (ou uma voz só), sem a voz principal. Vale só com as harmonias soando.
         mainGate.process (w, 2, n, ! harmOn || harmonyListenKeepsMain (harmListen.load()));
+        // Cópia "seca" para o Processado: a voz já limpa, nivelada e afinada, antes das harmonias,
+        // do compressor, do EQ de tom e dos efeitos. Assim o Processado abaixo de 100% nunca traz de
+        // volta a voz desafinada (que soaria como um chorus), o ruído ou um volume diferente, e no
+        // modo "só harmonias" a voz principal continua calada. Daqui até o mix nada tem latência.
+        for (int c = 0; c < 2; ++c) dry.copyFrom (c, 0, w[c], n);
         if (harmOn)
         {
             // Trechos com/sem harmonia: a voz que sai do motor agora entrou há "latência do motor"
@@ -494,8 +494,6 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (compActive) comp.process (w, 2, n);
         meters.compGr.store (compActive ? comp.getGainReductionDb() : 0.f);
         meters.compInDb.store (compActive ? comp.getDetectorDb() : -100.f);
-        if (on (id::dsOn)) deEsser.process (w, 2, n);
-        meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
         // Amp de guitarra só no modo Violão/Guitarra: na voz ele fica escondido e não age.
         if (guitar && on (id::ampOn)) amp.process (w, n);
         warmthEq.process (w, 2, n); presEq.process (w, 2, n); airEq.process (w, 2, n); brightEq.process (w, 2, n);
@@ -507,12 +505,20 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (analyse) tapAfterEq.push (w, 2, n);
         if (gritActive) grit.process (w, 2, n);
 
+        // De-esser depois de tudo que realça agudo (Brilho, macro Brilho, EQ visual, Textura):
+        // assim esses realces não devolvem o "s" que ele tirou.
+        if (on (id::dsOn)) deEsser.process (w, 2, n);
+        meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
+
         if (on (id::punchOn))
         {
             for (int c = 0; c < 2; ++c) punchBuf.copyFrom (c, 0, work, c, 0, n);
             punchComp.process (punchBuf.getArrayOfWritePointers(), 2, n);
-            const float amt = p (id::punchAmount) / 100.f;
-            for (int c = 0; c < 2; ++c) work.addFrom (c, 0, punchBuf, c, 0, n, amt);
+            // Mistura paralela que mantém o volume: a cópia comprimida soma por cima e o total é
+            // compensado (ela soa ~metade do volume da voz), senão ligar o Punch só deixaria tudo mais
+            // alto (e a Proteção segurando).
+            const float amt = p (id::punchAmount) / 100.f, norm = 1.0f / (1.0f + 0.5f * amt);
+            for (int c = 0; c < 2; ++c) { work.applyGain (c, 0, n, norm); work.addFrom (c, 0, punchBuf, c, 0, n, amt * norm); }
         }
 
         // Referência: ouve a própria faixa aqui (antes de modulação, delay e reverb) e aplica o EQ de correspondência.
@@ -561,10 +567,6 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                 w[0][i] = m + s; w[1][i] = m - s;
             }
 
-        const float outTarget = dbToGain (p (id::outGain));
-        work.applyGainRamp (0, 0, n, outGainSm, outTarget); work.applyGainRamp (1, 0, n, outGainSm, outTarget);
-        outGainSm = outTarget;
-
         // Mix geral.
         const float mixT = p (id::mix) / 100.f;
         for (int c = 0; c < 2; ++c)
@@ -577,6 +579,11 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             }
         }
         mixSm = mixT;
+
+        // Saída depois do mix: vale para o som todo, inclusive a parte seca do Processado.
+        const float outTarget = dbToGain (p (id::outGain));
+        work.applyGainRamp (0, 0, n, outGainSm, outTarget); work.applyGainRamp (1, 0, n, outGainSm, outTarget);
+        outGainSm = outTarget;
 
         // Proteção contra estouro: o último estágio, depois de tudo que soma volume (efeitos,
         // estéreo, saída e o mix com o som seco). Mesmo desligada mantém o atraso (latência fixa).
@@ -630,10 +637,16 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     set (id::dsFreq, juce::jlimit (2500.f, 12000.f, r.sibilanceHz));
     if (! r.guitar) set (id::dsThresh, r.dsThreshDb);
 
-    // Tom: a análise corrige em cima do que o preset escolheu (mantém o estilo).
-    set (id::presGain, juce::jlimit (-12.f, 12.f, cur (id::presGain) + r.presDeltaDb));
-    set (id::airGain, juce::jlimit (-12.f, 12.f, cur (id::airGain) + r.airDeltaDb));
-    set (id::warmthGain, juce::jlimit (-12.f, 12.f, cur (id::warmthGain) + r.warmthDeltaDb));
+    // Tom: a análise corrige em cima do que o preset escolheu (mantém o estilo). Ela ouve o som
+    // antes do EQ, então rodar de novo mede a mesma coisa: parte do valor de antes da análise
+    // anterior (se ninguém mexeu) para não somar a correção duas vezes.
+    for (auto [pid, delta] : { std::pair<const char*, float> { id::presGain, r.presDeltaDb },
+                               { id::airGain, r.airDeltaDb }, { id::warmthGain, r.warmthDeltaDb } })
+    {
+        const float base = autoBaseFor (pid, cur (pid));
+        set (pid, juce::jlimit (-12.f, 12.f, base + delta));
+        rememberAutoBase (pid, base);
+    }
 
     // Nível que chega ao compressor: alvo do nivelador (se ligado) ou nível medido.
     const float lvl = on (id::autoLevel) ? cur (id::autoLevelTarget) : r.activeRmsDb;
@@ -642,13 +655,16 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     // Ruído: liga limpeza quando o piso é alto (lapela e celular costumam precisar).
     const float noiseHint = micNoiseHintDb();
     const float gainAfter = on (id::autoLevel) ? cur (id::autoLevelTarget) - r.activeRmsDb : 0.f;
-    if (r.noiseFloorDb + noiseHint > -58.f)
+    const bool denoise = r.noiseFloorDb + noiseHint > -58.f;
+    if (denoise)
     {
         set (id::dnOn, 1);
         set (id::dnReduction, juce::jlimit (6.f, 14.f, (r.noiseFloorDb + noiseHint + 75.f) * 0.4f));
     }
     set (id::gateThresh, juce::jlimit (-90.f, -20.f, r.noiseFloorDb + gainAfter + 10.f));
-    set (id::gateOn, r.noiseFloorDb > -65.f ? 1.f : 0.f);
+    // Com o redutor de ruído ligado, o gate só entra se o ruído for muito alto: os dois juntos
+    // (mais o Abaixar respiração) deixavam as pausas "mortas" e o gate cortando respirações.
+    set (id::gateOn, r.noiseFloorDb > -65.f && (! denoise || r.noiseFloorDb > -50.f) ? 1.f : 0.f);
 
     if (! r.guitar && r.key >= 0 && r.keyConfident)
     {
@@ -682,11 +698,13 @@ void MilionProcessor::switchSource (int newSource)
 
     modeSnapshot[(size_t) cur] = apvts.copyState();
     modePresetName[(size_t) cur] = currentPresetName;
+    modePresetBase[(size_t) cur] = presetBase;
 
     if (modeSnapshot[(size_t) newSource].isValid())
     {
         apvts.replaceState (modeSnapshot[(size_t) newSource].createCopy());
         currentPresetName = modePresetName[(size_t) newSource];
+        presetBase = modePresetBase[(size_t) newSource];
     }
     else
     {
@@ -702,6 +720,32 @@ void MilionProcessor::switchSource (int newSource)
 bool MilionProcessor::startPreview (double t)
 {
     return preview.start (t, pitch.settings, p (milion::id::pitchFormant));
+}
+
+bool MilionProcessor::startHarmonyPreview (double t)
+{
+    using namespace milion;
+    dsp::PreviewPlayer::HarmonyPreview hp;
+    auto& hs = hp.settings;
+    hs.enabled = on (id::harmOn) && choice (id::source) != 1;
+    hs.midi = false; // na prévia não chega teclado: usa a escala
+    hs.key = choice (id::pitchKey);
+    hs.scaleMask = scales()[(size_t) juce::jlimit (0, (int) scales().size() - 1, choice (id::pitchScale))].mask;
+    const int listen = harmListen.load();
+    for (size_t k = 0; k < (size_t) dsp::HarmonySettings::kVoices; ++k)
+    {
+        const auto& ids = id::harmonyVoices()[k];
+        auto& v = hs.voices[k];
+        v.on = on (ids.on) && dsp::harmonyListenKeepsVoice (listen, (int) k);
+        v.interval = choice (ids.interval);
+        v.formantSemis = p (ids.formant);
+        v.humanize = p (ids.humanize) / 100.f;
+        hp.levelDb[k] = p (ids.level); hp.pan[k] = p (ids.pan) / 100.f; hp.humanize[k] = v.humanize;
+    }
+    hp.keepMain = dsp::harmonyListenKeepsMain (listen);
+    hp.sections = &harmonySections;
+    hp.bpm = std::max (20.0, hostBpm.load());
+    return preview.start (t, pitch.settings, p (id::pitchFormant), &hp);
 }
 
 void MilionProcessor::setWithUndo (const char* pid, float v)
@@ -768,16 +812,21 @@ juce::String MilionProcessor::applyMatch()
     const float wet = refProfile.wetness - ownProfile.wetness;
     if (std::abs (wet) > 0.06f)
     {
-        const float mixNow = on (id::rvbOn) ? p (id::rvbMix) : 0.f;
+        // A faixa é ouvida antes do reverb do plugin: igualar de novo mediria o mesmo e somaria
+        // outra vez. Parte do volume de reverb de antes do último ajuste (se ninguém mexeu).
+        const float mixNow = autoBaseFor (id::rvbMix, on (id::rvbOn) ? p (id::rvbMix) : 0.f);
         const float mixNew = juce::jlimit (0.f, 40.f, mixNow + wet * 45.f);
         setWithUndo (id::rvbOn, mixNew > 2.f ? 1.f : 0.f);
         setWithUndo (id::rvbMix, mixNew);
+        rememberAutoBase (id::rvbMix, mixNow);
         done.add (wet > 0 ? "mais ambiente" : "menos ambiente");
     }
     const float corr = ownProfile.correlation - refProfile.correlation;
     if (corr > 0.12f)
     {
-        setWithUndo (id::width, juce::jlimit (60.f, 180.f, p (id::width) + corr * 100.f));
+        const float widthNow = autoBaseFor (id::width, p (id::width)); // ouvida antes do Estéreo: idem
+        setWithUndo (id::width, juce::jlimit (60.f, 180.f, widthNow + corr * 100.f));
+        rememberAutoBase (id::width, widthNow);
         if (refProfile.correlation < 0.7f) { setWithUndo (id::dblOn, 1.f); setWithUndo (id::dblAmount, 20.f); }
         done.add ("mais aberto no estéreo"_u);
     }
@@ -820,6 +869,135 @@ void MilionProcessor::setCurrentProgram (int index)
     applyPreset (apvts, list[(size_t) index]); // volta tudo ao padrão (Modo = Automático)
     if (keepManual) useManualTuning();
     currentPresetName = list[(size_t) index].name;
+    autoBase.clear();
+    markPresetClean();
+}
+
+juce::StringArray MilionProcessor::levelBoosters() const
+{
+    juce::StringArray b;
+    const bool guitar = choice (id::source) == 1;
+    if (p (id::outGain) > 0.5f) b.add ("Saída +"_u + juce::String (p (id::outGain), 1) + " dB");
+    if (compActive && comp.getMakeupDb() > 4.f) b.add ("compensação do compressor +"_u + juce::String (comp.getMakeupDb(), 1) + " dB");
+    if (on (id::punchOn) && p (id::punchAmount) > 40.f) b.add ("Punch");
+    if (on (id::harmOn) && ! guitar) b.add ("Harmonias");
+    if (on (id::dblOn) && p (id::dblAmount) > 20.f) b.add ("Dobra");
+    if (on (id::chOn) && p (id::chMix) > 50.f) b.add ("Modulação"_u);
+    if (on (id::dlyOn) && dlyMix01 > 0.2f) b.add ("Delay");
+    if (rvbActive && rvbMix01 > 0.25f) b.add ("Reverb");
+    if (p (id::width) > 120.f) b.add ("Estéreo "_u + juce::String (juce::roundToInt (p (id::width))) + "%");
+    return b;
+}
+
+float MilionProcessor::autoBaseFor (const char* pid, float current) const
+{
+    const auto it = autoBase.find (pid);
+    return it != autoBase.end() && std::abs (it->second.second - current) < 1.0e-3f ? it->second.first : current;
+}
+
+void MilionProcessor::rememberAutoBase (const char* pid, float base)
+{
+    autoBase[pid] = { base, p (pid) };
+}
+
+double MilionProcessor::inputCorrectionDb (double hz) const
+{
+    const double sr = currentSr > 0 ? currentSr : 44100.0;
+    double db = milion::dsp::ProfileEq::magnitudeDb (activeMicCurve(), p (id::micAmount) / 100.f, sr, hz);
+    if (choice (id::source) == 1)
+    {
+        const int gi = juce::jlimit (0, 1, choice (id::gtrString)) * 2 + juce::jlimit (0, 1, choice (id::gtrPickup));
+        db += milion::dsp::ProfileEq::magnitudeDb (guitarProfiles()[(size_t) gi], p (id::gtrAmount) / 100.f, sr, hz);
+    }
+    return db;
+}
+
+double MilionProcessor::hiddenEqResponseDb (double hz) const
+{
+    const double sr = currentSr > 0 ? currentSr : 44100.0;
+    double db = inputCorrectionDb (hz);
+
+    // EQ de referência: as 27 faixas, interpoladas em oitavas.
+    if (on (id::matchOn))
+    {
+        const double amt = p (id::matchAmount) / 100.0;
+        const double k = std::log2 (hz / 40.0) * 3.0;
+        const int k0 = juce::jlimit (0, kMatchBands - 1, (int) std::floor (k)), k1 = std::min (kMatchBands - 1, k0 + 1);
+        const double t = juce::jlimit (0.0, 1.0, k - k0);
+        db += amt * (matchGains[(size_t) k0].load() * (1.0 - t) + matchGains[(size_t) k1].load() * t);
+    }
+
+    // Macros: o que elas somam por cima dos pontos Abafado, Presença e Brilho, e a prateleira própria do Brilho.
+    const auto mc = Macros::fromPercent (p (id::macroPresence), p (id::macroRasp), p (id::macroSpace), p (id::macroBright), p (id::macroControl));
+    auto peakDb = [&] (double f, double q, double g) { return BiquadCoeffs::peak (sr, f, q, g).magnitudeDb (sr, hz); };
+    const bool tone = on (id::toneOn);
+    if (mc.presence != 0.f)
+    {
+        const float pres = tone ? p (id::presGain) : 0.f;
+        db += peakDb (p (id::presFreq), p (id::presQ), mc.presGainDb (pres)) - (tone ? peakDb (p (id::presFreq), p (id::presQ), pres) : 0.0);
+        if (on (id::eqcOn))
+            db += peakDb (p (id::mudFreq), p (id::mudQ), mc.mudGainDb (p (id::mudGain))) - peakDb (p (id::mudFreq), p (id::mudQ), p (id::mudGain));
+    }
+    if (mc.bright != 0.f)
+    {
+        const float air = tone ? p (id::airGain) : 0.f;
+        db += BiquadCoeffs::highShelf (sr, p (id::airFreq), 0.7, mc.airGainDb (air)).magnitudeDb (sr, hz)
+            - (tone ? BiquadCoeffs::highShelf (sr, p (id::airFreq), 0.7, air).magnitudeDb (sr, hz) : 0.0);
+        db += BiquadCoeffs::highShelf (sr, Macros::brightHz, 0.7, mc.brightShelfDb()).magnitudeDb (sr, hz);
+    }
+    return db;
+}
+
+void MilionProcessor::startAnalysis()
+{
+    // Copia a curva agora (a análise roda em outra thread).
+    std::vector<std::pair<double, double>> table;
+    for (double f = 40; f < 20000; f *= std::pow (2.0, 1.0 / 12.0)) table.push_back ({ f, inputCorrectionDb (f) });
+    assistant.start (choice (id::source) == 1, [table] (double hz)
+    {
+        auto it = std::lower_bound (table.begin(), table.end(), hz, [] (const auto& e, double v) { return e.first < v; });
+        if (it == table.begin()) return table.front().second;
+        if (it == table.end()) return table.back().second;
+        const auto& a = *(it - 1); const auto& b = *it;
+        return a.second + (b.second - a.second) * std::log (hz / a.first) / std::log (b.first / a.first);
+    });
+}
+
+void MilionProcessor::markPresetClean()
+{
+    presetBase.clear();
+    for (auto* prm : getParameters())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            presetBase[r->getParameterID()] = r->getValue();
+}
+
+bool MilionProcessor::isPresetModified() const
+{
+    if (presetBase.empty()) return false; // sem referência (projeto antigo): não pergunta à toa
+    for (auto* prm : getParameters())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        {
+            const auto pid = r->getParameterID();
+            if (pid == milion::id::source || milion::keptAcrossPresets (pid)) continue;
+            const auto it = presetBase.find (pid);
+            if (it == presetBase.end() || std::abs (it->second - r->getValue()) > 1.0e-4f) return true;
+        }
+    return false;
+}
+
+juce::String MilionProcessor::baseToString (const PresetBase& b)
+{
+    juce::StringArray a;
+    for (auto& [k, v] : b) a.add (k + "=" + juce::String (v, 6));
+    return a.joinIntoString (";");
+}
+
+MilionProcessor::PresetBase MilionProcessor::baseFromString (const juce::String& s)
+{
+    PresetBase b;
+    for (auto& t : juce::StringArray::fromTokens (s, ";", ""))
+        if (t.contains ("=")) b[t.upToFirstOccurrenceOf ("=", false, false)] = t.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+    return b;
 }
 
 bool MilionProcessor::loadUserPresetFile (const juce::File& f)
@@ -857,6 +1035,7 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     xml->setAttribute ("preset", currentPresetName);
     xml->setAttribute ("baixaLatencia", lowLatency.load());
+    xml->createNewChildElement ("PresetBase")->setAttribute ("v", baseToString (presetBase));
     auto* notesXml = xml->createNewChildElement ("Notes");
     {
         const juce::SpinLock::ScopedLockType sl (notes.lock);
@@ -866,6 +1045,7 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             e->setAttribute ("s", n.start); e->setAttribute ("e", n.end);
             e->setAttribute ("d", n.detected); e->setAttribute ("t", n.target);
             e->setAttribute ("f", n.flatten); e->setAttribute ("on", n.enabled);
+            if (n.forced) e->setAttribute ("forcada", true);
         }
     }
     // Ajustes guardados de cada modo (Voz / Violão).
@@ -874,6 +1054,7 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
         {
             auto* e = xml->createNewChildElement (m == 0 ? "ModoVoz" : "ModoViolao");
             e->setAttribute ("preset", modePresetName[(size_t) m]);
+            e->setAttribute ("base", baseToString (modePresetBase[(size_t) m]));
             if (auto snap = modeSnapshot[(size_t) m].createXml()) e->addChildElement (snap.release());
         }
 
@@ -910,6 +1091,12 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
     currentPresetName = xml->getStringAttribute ("preset", "Padrão"_u);
     lowLatency.store (xml->getBoolAttribute ("baixaLatencia", false));
     xml->removeAttribute ("baixaLatencia");
+    presetBase.clear();
+    if (auto* bx = xml->getChildByName ("PresetBase"))
+    {
+        presetBase = baseFromString (bx->getStringAttribute ("v"));
+        xml->removeChildElement (bx, true);
+    }
     std::vector<PitchNote> loaded;
     if (auto* nx = xml->getChildByName ("Notes"))
     {
@@ -919,6 +1106,7 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
             n.start = e->getDoubleAttribute ("s"); n.end = e->getDoubleAttribute ("e");
             n.detected = (float) e->getDoubleAttribute ("d"); n.target = (float) e->getDoubleAttribute ("t");
             n.flatten = (float) e->getDoubleAttribute ("f"); n.enabled = e->getBoolAttribute ("on", true);
+            n.forced = e->getBoolAttribute ("forcada", false);
             loaded.push_back (n);
         }
         xml->removeChildElement (nx, true);
@@ -931,6 +1119,7 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (auto* e = xml->getChildByName (m == 0 ? "ModoVoz" : "ModoViolao"))
         {
             modePresetName[(size_t) m] = e->getStringAttribute ("preset");
+            modePresetBase[(size_t) m] = baseFromString (e->getStringAttribute ("base"));
             if (auto* snap = e->getFirstChildElement()) modeSnapshot[(size_t) m] = juce::ValueTree::fromXml (*snap);
             xml->removeChildElement (e, true);
         }

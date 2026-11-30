@@ -394,11 +394,21 @@ const std::vector<Preset>& factoryPresets()
     return list;
 }
 
+bool keptAcrossPresets (const juce::String& pid)
+{
+    // Coisas da gravação e da música, não do som: Tom e Escala (afinação e harmonias), microfone
+    // e o volume que chega. O preset só muda esses se ele mesmo disser um valor.
+    static const juce::StringArray kept { id::pitchKey, id::pitchScale, id::micProfile, id::micAmount,
+                                          id::inGain, id::autoLevel, id::autoLevelTarget };
+    return kept.contains (pid);
+}
+
 void applyPreset (juce::AudioProcessorValueTreeState& apvts, const Preset& p)
 {
     for (auto* prm : apvts.processor.getParameters())
         if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (prm))
-            r->setValueNotifyingHost (r->getDefaultValue());
+            if (! keptAcrossPresets (r->getParameterID()))
+                r->setValueNotifyingHost (r->getDefaultValue());
 
     for (auto& [pid, value] : p.values)
         if (auto* r = apvts.getParameter (pid))

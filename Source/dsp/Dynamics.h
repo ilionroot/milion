@@ -11,6 +11,7 @@ class Compressor
 {
 public:
     enum Style { Clean = 0, Opto = 1, Vintage = 2, Fet = 3, Bus = 4, Limit = 5 };
+    static constexpr float kAutoMakeupShare = 0.75f, kMaxAutoMakeupDb = 9.0f;
 
     struct Settings
     {
@@ -87,7 +88,9 @@ public:
             sustain = std::min (1.0f, grDb / 6.0f) + susCoef * (sustain - std::min (1.0f, grDb / 6.0f));
             avgGr = grDb + avgCoef * (avgGr - grDb);
 
-            currentMakeup = st.autoMakeup ? std::min (12.0f, avgGr * 0.85f) + st.makeupDb : st.makeupDb;
+            // Automática conservadora: devolve 3/4 da redução média (até 9 dB). Ela vale também nos
+            // ataques, antes de o compressor agir, e devolver tudo empurrava esses picos para a Proteção.
+            currentMakeup = st.autoMakeup ? std::min (kMaxAutoMakeupDb, avgGr * kAutoMakeupShare) + st.makeupDb : st.makeupDb;
             const float g = dbToGain (currentMakeup - grDb);
 
             float outPeak = 0;
@@ -167,21 +170,29 @@ private:
 
 // ---------------------------------------------------------------------------------------------
 // Gate/expansor que aprende o piso de ruído e se ajusta sozinho.
+// Dois detectores: um ouve a entrada crua (analyse: piso para o nivelador, rider e medidores) e
+// outro ouve o sinal no ponto em que o gate age (process), depois do Ganho auto e da limpeza.
+// Antes os dois dividiam o mesmo piso: com o Ganho auto subindo 8-12 dB numa gravação baixa,
+// o limiar adaptativo ficava abaixo do ruído e o gate não fechava.
 class AdaptiveGate
 {
 public:
     void prepare (double sampleRate) { sr = sampleRate; reset(); }
-    void reset() { env.reset(); gain = 1; noiseFloorDb = -70; holdCount = 0; open = false; rmsAcc = 0; rmsN = 0; }
+    void reset() { raw = {}; at = {}; gain = 1; appliedLast = false; }
 
     void set (float threshDb, float rangeDb, bool adaptive)
     {
         userThresh = threshDb; range = rangeDb; autoMode = adaptive;
-        env.setTimes (sr, 1.0, 40.0);
+        raw.env.setTimes (sr, 1.0, 40.0);
+        at.env.setTimes (sr, 1.0, 40.0);
     }
 
-    float getNoiseFloorDb() const { return noiseFloorDb; }
-    float getThresholdDb() const { return effThresh; }
-    float getLevelDb() const { return levelDb; }
+    // Piso de ruído da entrada (antes do Ganho auto).
+    float getNoiseFloorDb() const { return raw.noiseFloorDb; }
+    // Piso no ponto em que o gate age.
+    float getGateFloorDb() const { return at.noiseFloorDb; }
+    float getThresholdDb() const { return shown().effThresh; }
+    float getLevelDb() const { return shown().levelDb; }
 
     // Limiar que o gate usa: no modo adaptativo nunca fica abaixo do piso de ruído + 8 dB.
     static float effectiveThresholdDb (float userThreshDb, float noiseFloor, bool adaptive)
@@ -193,14 +204,23 @@ public:
     {
         return inDb >= threshDb ? inDb : inDb - rangeDb;
     }
-    bool isOpen() const { return open; }
+    bool isOpen() const { return shown().open; }
 
-    // Atualiza só o detector (para o piso de ruído) sem aplicar ganho.
-    void analyse (const float* const* data, int numCh, int n) { run (const_cast<float* const*> (data), numCh, n, false); }
-    void process (float* const* data, int numCh, int n) { run (data, numCh, n, true); }
+    // Atualiza só o detector da entrada (para o piso de ruído) sem aplicar ganho.
+    void analyse (const float* const* data, int numCh, int n) { appliedLast = false; run (raw, const_cast<float* const*> (data), numCh, n, false); }
+    void process (float* const* data, int numCh, int n) { appliedLast = true; run (at, data, numCh, n, true); }
 
 private:
-    void run (float* const* data, int numCh, int n, bool apply)
+    struct Detector
+    {
+        EnvelopeFollower env;
+        float levelDb = -100, noiseFloorDb = -70, effThresh = -60, rmsAcc = 0;
+        int holdCount = 0, rmsN = 0;
+        bool open = false;
+    };
+    const Detector& shown() const { return appliedLast ? at : raw; }
+
+    void run (Detector& d, float* const* data, int numCh, int n, bool apply)
     {
         const float attC = onePoleCoef (sr, 2.0), relC = onePoleCoef (sr, 120.0);
         const int holdLen = (int) (0.06 * sr);
@@ -212,37 +232,36 @@ private:
         {
             float x = 0;
             for (int c = 0; c < numCh; ++c) x = std::max (x, std::abs (data[c][i]));
-            const float lvl = gainToDb (env.process (x));
+            const float lvl = gainToDb (d.env.process (x));
             blockDb = std::max (blockDb, lvl);
 
-            rmsAcc += x * x;
-            if (++rmsN >= win)
+            d.rmsAcc += x * x;
+            if (++d.rmsN >= win)
             {
-                const float r = gainToDb (std::sqrt (rmsAcc / (float) rmsN));
-                noiseFloorDb = r < noiseFloorDb ? r : std::min (noiseFloorDb + risePerWin, r);
-                noiseFloorDb = std::clamp (noiseFloorDb, -100.0f, -20.0f);
-                rmsAcc = 0; rmsN = 0;
+                const float r = gainToDb (std::sqrt (d.rmsAcc / (float) d.rmsN));
+                d.noiseFloorDb = r < d.noiseFloorDb ? r : std::min (d.noiseFloorDb + risePerWin, r);
+                d.noiseFloorDb = std::clamp (d.noiseFloorDb, -100.0f, -20.0f);
+                d.rmsAcc = 0; d.rmsN = 0;
             }
 
-            effThresh = effectiveThresholdDb (userThresh, noiseFloorDb, autoMode);
-            if (lvl > effThresh) { open = true; holdCount = holdLen; }
-            else if (lvl < effThresh - 4.0f) { if (holdCount > 0) --holdCount; else open = false; }
+            d.effThresh = effectiveThresholdDb (userThresh, d.noiseFloorDb, autoMode);
+            if (lvl > d.effThresh) { d.open = true; d.holdCount = holdLen; }
+            else if (lvl < d.effThresh - 4.0f) { if (d.holdCount > 0) --d.holdCount; else d.open = false; }
 
             if (apply)
             {
-                const float target = open ? 1.0f : dbToGain (-range);
+                const float target = d.open ? 1.0f : dbToGain (-range);
                 gain = target + (target > gain ? attC : relC) * (gain - target);
                 for (int c = 0; c < numCh; ++c) data[c][i] *= gain;
             }
         }
-        levelDb = blockDb;
+        d.levelDb = blockDb;
     }
 
     double sr = 44100;
-    EnvelopeFollower env;
-    float userThresh = -60, range = 12, gain = 1, levelDb = -100, noiseFloorDb = -70, effThresh = -60, rmsAcc = 0;
-    int holdCount = 0, rmsN = 0;
-    bool autoMode = true, open = false;
+    Detector raw, at;
+    float userThresh = -60, range = 12, gain = 1;
+    bool autoMode = true, appliedLast = false;
 };
 
 // ---------------------------------------------------------------------------------------------

@@ -16,6 +16,7 @@ public:
         std::function<float()> grDb;          // quanto está segurando agora (dB)
         std::function<bool()> clipped, saved; // indicadores que ficam acesos
         std::function<void()> resetIndicators;
+        std::function<juce::StringArray()> boosters; // o que mais está somando volume agora
     };
 
     ProtectionButton (juce::AudioProcessorValueTreeState& s, Source src) : state (s), source (std::move (src))
@@ -45,7 +46,7 @@ public:
             tip = "Proteção contra estouro ligada: nenhum pico passa de "_u + juce::String (ceil, 1) + " dB (medido entre as amostras, "
                   "como nos serviços de streaming). Luz laranja = segurando um pico agora. "_u
                   + (saved ? "Já segurou picos que teriam estourado. "_u : juce::String())
-                  + (peakGr > 3.f ? "Está segurando muito: abaixe a Saída ou o Processado para soar mais natural. "_u : juce::String())
+                  + (peakGr > 3.f ? "Está segurando muito: "_u + boosterHint() : juce::String())
                   + "Clique para desligar. O teto fica no bloco Saída."_u;
         }
         else
@@ -108,6 +109,14 @@ public:
     }
 
     const juce::String& getText() const { return text; }
+
+    // Dica de onde vem o volume a mais (público para os testes).
+    juce::String boosterHint() const
+    {
+        const auto list = source.boosters ? source.boosters() : juce::StringArray();
+        if (list.isEmpty()) return "abaixe a Saída para soar mais natural. "_u;
+        return "o que mais soma volume agora: "_u + list.joinIntoString (", ") + ". Abaixe um deles ou a Saída. "_u;
+    }
 
 private:
     juce::AudioProcessorValueTreeState& state;

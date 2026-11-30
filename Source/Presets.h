@@ -12,7 +12,10 @@ struct Preset
 
 const std::vector<Preset>& factoryPresets();
 
-// Volta todos os parâmetros ao padrão e aplica os valores do preset.
+// Parâmetros que trocar de preset não volta ao padrão (Tom, Escala, microfone e volume de entrada).
+bool keptAcrossPresets (const juce::String& paramId);
+
+// Volta os parâmetros ao padrão (menos os de keptAcrossPresets) e aplica os valores do preset.
 void applyPreset (juce::AudioProcessorValueTreeState& apvts, const Preset& p);
 
 // Presets do usuário (arquivos .milionpreset em ~/Music/Milion/Presets).
