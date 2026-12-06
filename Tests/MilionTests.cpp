@@ -1,5 +1,6 @@
 // Testes automatizados do Milion. Rodam no CI (ctest) e localmente:
 //   cmake --build build --target MilionTests && ctest --test-dir build --output-on-failure
+#include <typeinfo>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <set>
 #include "../Source/PluginProcessor.h"
@@ -2451,7 +2452,7 @@ public:
                     expect (dynamic_cast<milion::ui::GraphButton*> (b) != nullptr && b->getButtonText() != "Editar", "ainda é o botão Editar"_u);
                     expect (b->getTooltip().contains ("gráfico"_u), "o ícone precisa de dica: "_u + b->getTooltip());
                     expect (b->getWidth() <= 30 && b->getHeight() >= 16, "ícone com tamanho de ícone: "_u + b->getBounds().toString());
-                    if (m->getModuleTitle() == "Compressor") comp = m;
+                    if (m->getModuleTitle() == "Rouquidão"_u) comp = m; // (o Compressor abre a tela dele no Estúdio)
                 }
             expect (icons >= 15, "ícones achados: "_u + juce::String (icons));
             expect (comp != nullptr);
@@ -4834,6 +4835,238 @@ static KeyDetectTests keyDetectTests;
 static ProtectionTests protectionTests;
 static ForcedNoteTests forcedNoteTests;
 static ConflictTests conflictTests;
+
+// =================================================================================================
+// Aba Estúdio (telas dedicadas) e o cuidado com os textos: nada cortado, espremido ou por cima de outra coisa.
+class StudioTests : public juce::UnitTest
+{
+public:
+    StudioTests() : juce::UnitTest ("Estúdio: telas dedicadas e textos que cabem"_u, "Milion") {}
+
+    using Ed = MilionEditor;
+
+    static void setParam (MilionProcessor& p, const char* pid, float v)
+    {
+        if (auto* prm = p.apvts.getParameter (pid)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+    }
+    static bool showing (juce::Component& c, juce::Component& root)
+    {
+        for (auto* k = &c; k != nullptr && k != &root; k = k->getParentComponent())
+            if (! k->isVisible()) return false;
+        return true;
+    }
+    static juce::String where (juce::Component& c)
+    {
+        for (auto* k = c.getParentComponent(); k != nullptr; k = k->getParentComponent())
+            if (auto* m = dynamic_cast<milion::ui::ModulePanel*> (k)) return " [" + m->getModuleTitle() + "]";
+        return {};
+    }
+    static bool isTextWidget (juce::Component& c)
+    {
+        return dynamic_cast<juce::Label*> (&c) != nullptr || dynamic_cast<juce::Button*> (&c) != nullptr
+            || dynamic_cast<juce::ComboBox*> (&c) != nullptr || dynamic_cast<milion::ui::Knob*> (&c) != nullptr
+            || dynamic_cast<juce::Slider*> (&c) != nullptr;
+    }
+
+    // Tudo que aparece na tela agora: texto que não cabe, título cortado, controles um por cima do outro.
+    static juce::StringArray textProblems (juce::Component& root)
+    {
+        juce::StringArray bad;
+        constexpr float squash = 0.85f; // o quanto um texto pode ser apertado na horizontal, no máximo
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            std::vector<juce::Component*> widgets;
+            for (auto* k : c.getChildren())
+            {
+                if (! k->isVisible() || k->getWidth() <= 0 || k->getHeight() <= 0) continue;
+                if (isTextWidget (*k)) widgets.push_back (k);
+                if (auto* l = dynamic_cast<juce::Label*> (k))
+                {
+                    const auto t = l->getText();
+                    if (t.isNotEmpty() && ! t.containsChar ('\n') && ! l->isBeingEdited())
+                    {
+                        const auto bd = l->getBorderSize();
+                        const float avail = (float) (l->getWidth() - bd.getLeftAndRight());
+                        const float w = milion::ui::fonts::width (l->getFont(), t);
+                        // Rótulos de várias linhas (texto de ajuda) quebram de propósito: só os de uma linha contam.
+                        const bool oneLine = (float) l->getHeight() < l->getFont().getHeight() * 2.f;
+                        if (oneLine && w * squash > avail + 0.5f)
+                            bad.add ("texto não cabe: \""_u + t + "\" (" + juce::String (w, 0) + " em " + juce::String (avail, 0) + " px, borda " + juce::String (bd.getLeftAndRight()) + ")" + where (*l));
+                        if (oneLine && (float) (l->getHeight() - bd.getTopAndBottom()) + 1.f < l->getFont().getHeight())
+                            bad.add ("texto cortado embaixo: \""_u + t + "\"" + where (*l));
+                    }
+                }
+                else if (auto* tb = dynamic_cast<milion::ui::TabButton*> (k))
+                {
+                    if (milion::ui::fonts::width (milion::ui::TabButton::font (true), tb->getButtonText()) * squash > (float) tb->getWidth() - 4.f)
+                        bad.add ("aba apertada: "_u + tb->getButtonText());
+                }
+                else if (auto* b = dynamic_cast<juce::TextButton*> (k))
+                {
+                    const auto f = b->getLookAndFeel().getTextButtonFont (*b, b->getHeight());
+                    if (b->getButtonText().isNotEmpty() && milion::ui::fonts::width (f, b->getButtonText()) * squash > (float) b->getWidth() - 12.f)
+                        bad.add ("botão apertado: \""_u + b->getButtonText() + "\" (" + juce::String (b->getWidth()) + " px)" + where (*b));
+                }
+                else if (auto* tg = dynamic_cast<juce::ToggleButton*> (k); tg != nullptr && dynamic_cast<milion::ui::PowerButton*> (k) == nullptr)
+                {
+                    const auto t = tg->getButtonText();
+                    const float avail = (float) (tg->getWidth() - tg->getHeight() - 4);
+                    if (t.isNotEmpty() && milion::ui::fonts::width (juce::Font (juce::FontOptions (12.5f)), t) * squash > avail)
+                        bad.add ("opção apertada: \""_u + t + "\"" + where (*tg));
+                }
+                if (auto* m = dynamic_cast<milion::ui::ModulePanel*> (k); m != nullptr && ! m->titleFits())
+                    bad.add ("título cortado: "_u + m->shownTitle() + " (" + juce::String (m->getWidth()) + " px)");
+                walk (*k);
+            }
+            for (size_t i = 0; i < widgets.size(); ++i)
+                for (size_t j = i + 1; j < widgets.size(); ++j)
+                {
+                    const auto a = widgets[i]->getBounds(), b = widgets[j]->getBounds();
+                    if (a.getIntersection (b).getWidth() > 1 && a.getIntersection (b).getHeight() > 1)
+                        bad.add ("um por cima do outro: "_u + widgets[i]->getName() + "/" + juce::String (typeid (*widgets[i]).name()) + " "
+                                 + a.toString() + " e " + widgets[j]->getName() + "/" + juce::String (typeid (*widgets[j]).name()) + " " + b.toString() + where (*widgets[i]));
+                }
+        };
+        walk (root);
+        bad.removeDuplicates (false);
+        return bad;
+    }
+
+    void runTest() override
+    {
+        beginTest ("Aba Estúdio: faixa Cadeia na ordem do áudio, EQ e Afinação dentro dela"_u);
+        {
+            MilionProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<Ed*> (ed.get());
+            expect (me != nullptr);
+            if (me == nullptr) return;
+            auto& strip = me->getStudioStrip();
+            expect (! strip.isVisible(), "a faixa só aparece no Estúdio"_u);
+            // EQ e Afinação não são mais abas do topo.
+            for (auto* k : ed->getChildren())
+                if (auto* t = dynamic_cast<milion::ui::TabButton*> (k))
+                    expect (t->getButtonText() != "EQ" && t->getButtonText() != "Afinação"_u, "aba antiga no topo: "_u + t->getButtonText());
+            me->getStudioTab().onClick();
+            expect (me->getPage() == Ed::EqPage, "o Estúdio abre no EQ da primeira vez"_u);
+            expect (strip.isVisible() && me->getStudioTab().getToggleState());
+            const juce::StringArray order { "Afinação"_u, "Compressor", "EQ", "De-esser", "Delay", "Reverb" };
+            const int pages[] = { Ed::PitchPage, Ed::CompPage, Ed::EqPage, Ed::DeEsserPage, Ed::DelayPage, Ed::ReverbPage };
+            for (int i = 0; i < order.size(); ++i)
+            {
+                auto* chip = strip.chip (i);
+                expect (chip != nullptr && chip->getButtonText() == order[i], "ordem da faixa: "_u + order[i]);
+                if (chip == nullptr) continue;
+                chip->onClick();
+                expect (me->getPage() == pages[i] && chip->getToggleState(), "a faixa abre a tela: "_u + order[i]);
+            }
+            // Volta para a Mix e de novo para o Estúdio: abre a última tela usada.
+            me->showPage (Ed::MixPage);
+            expect (! strip.isVisible());
+            me->getStudioTab().onClick();
+            expect (me->getPage() == Ed::ReverbPage, "lembra a última tela do Estúdio"_u);
+            // O ícone de gráfico dos blocos com tela própria abre a tela no Estúdio.
+            me->showPage (Ed::MixPage);
+            for (auto* k : mixPageOf (*ed)->getChildren())
+                if (auto* m = dynamic_cast<milion::ui::ModulePanel*> (k); m != nullptr && m->getModuleTitle() == "De-esser")
+                    m->getEditButton()->onClick();
+            expect (me->getPage() == Ed::DeEsserPage, "o ícone do De-esser abre a tela do De-esser"_u);
+            // LED da faixa acompanha o liga/desliga do bloco.
+            setParam (p, milion::id::dlyOn, 0);
+            me->timerCallbackForTests();
+            setParam (p, milion::id::dlyOn, 1);
+            me->timerCallbackForTests();
+        }
+
+        beginTest ("Telas do Estúdio mexem nos mesmos ajustes da Mix"_u);
+        {
+            MilionProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<Ed*> (ed.get());
+            if (me == nullptr) { expect (false); return; }
+            for (int pg : { Ed::CompPage, Ed::DeEsserPage, Ed::DelayPage, Ed::ReverbPage })
+            {
+                auto* sc = me->getStudioScreen (pg);
+                expect (sc != nullptr && sc->getChoices() != nullptr, "tela sem os ladrilhos de escolha"_u);
+                if (sc == nullptr || sc->getChoices() == nullptr) continue;
+                me->showPage (pg);
+                expect (sc->isVisible() && sc->getWidth() > 900 && sc->getGraph().getWidth() > 500, "tela pequena demais"_u);
+            }
+            // Ladrilho do estilo do compressor muda o parâmetro, e o parâmetro muda o ladrilho.
+            auto* grid = me->getStudioScreen (Ed::CompPage)->getChoices();
+            expect (grid->numTiles() == 6);
+            grid->tile (3)->onClick();
+            expect ((int) p.apvts.getRawParameterValue (milion::id::compStyle)->load() == 3, "clicar no FET muda o estilo"_u);
+            setParam (p, milion::id::compStyle, 1);
+            expect (grid->getSelected() == 1 && grid->tile (1)->getToggleState(), "o ladrilho segue o parâmetro"_u);
+            auto* rv = me->getStudioScreen (Ed::ReverbPage)->getChoices();
+            expect (rv->numTiles() == 9);
+            rv->tile (2)->onClick();
+            expect ((int) p.apvts.getRawParameterValue (milion::id::rvbType)->load() == 2, "Hall escolhido pelo ladrilho"_u);
+            // Medição ao vivo do compressor anda com o timer.
+            me->showPage (Ed::CompPage);
+            p.meters.compInDb.store (-10.f); p.meters.compGr.store (4.f);
+            for (int i = 0; i < 5; ++i) me->timerCallbackForTests();
+        }
+
+        beginTest ("Estúdio no violão: sem Afinação, e o De-esser vira Ruído de cordas"_u);
+        {
+            MilionProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<Ed*> (ed.get());
+            if (me == nullptr) { expect (false); return; }
+            me->showPage (Ed::PitchPage);
+            p.switchSource (1);
+            me->timerCallbackForTests();
+            expect (me->getPage() == Ed::EqPage, "no violão a afinação some e o Estúdio vai para o EQ"_u);
+            expect (! me->getStudioStrip().chip (0)->isVisible());
+            expect (me->getStudioStrip().chip (3)->getButtonText() == "Ruído de cordas"_u);
+            auto& pnl = me->getStudioScreen (Ed::CompPage)->getPanel();
+            expect (pnl.isGuitarMode());
+            for (auto& b : WindowAndHelpTests::voiceTexts (pnl)) expect (false, "no violão: "_u + b);
+        }
+
+        beginTest ("Textos cabem e não se sobrepõem em nenhuma página"_u);
+        {
+            for (int mode : { 0, 1 })
+            {
+                MilionProcessor p;
+                p.switchSource (mode);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+                auto* me = dynamic_cast<Ed*> (ed.get());
+                if (me == nullptr) { expect (false); return; }
+                me->timerCallbackForTests();
+                namespace win = milion::ui::window;
+                for (auto sz : { juce::Point<int> (win::minW, win::minH), juce::Point<int> (win::defaultW, win::defaultH), juce::Point<int> (1900, 1080) })
+                {
+                    ed->setSize (sz.x, sz.y);
+                    for (int pg = 0; pg <= Ed::ReverbPage; ++pg)
+                    {
+                        if (mode == 1 && (pg == Ed::PitchPage || pg == Ed::HarmPage)) continue;
+                        me->showPage (pg);
+                        me->timerCallbackForTests();
+                        const auto where = (mode == 0 ? juce::String ("voz") : juce::String ("violão"_u)) + ", página " + juce::String (pg)
+                                         + ", " + juce::String (sz.x) + "x" + juce::String (sz.y) + ": ";
+                        for (auto& b : textProblems (*ed)) expect (false, where + b);
+                    }
+                    // Telas de gráfico (edição manual) dos blocos.
+                    using M = Ed::Manual;
+                    for (auto w : { M::Input, M::Cleanup, M::Gate, M::Modulation, M::Amp, M::Texture, M::PunchDoubler, M::Output, M::Rider })
+                    {
+                        me->showPage (Ed::MixPage);
+                        me->openManual (w);
+                        for (auto& b : textProblems (*ed)) expect (false, "gráfico " + juce::String ((int) w) + ", " + juce::String (sz.x) + ": " + b);
+                    }
+                    me->showPage (Ed::MixPage);
+                }
+            }
+        }
+    }
+
+    static juce::Component* mixPageOf (juce::Component& root) { return WindowAndHelpTests::mixPageOf (root); }
+};
+
+static StudioTests studioTests;
 
 int main()
 {

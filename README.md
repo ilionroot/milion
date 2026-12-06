@@ -27,7 +27,8 @@
 | 🎚️ **Referência** | Carregue o áudio de uma voz ou violão com o som que você quer: o Milion compara com a sua faixa e cria um EQ de 27 faixas, além de ajustar compressão, ambiente, largura e "S" para chegar perto. |
 | 🎯 **Afinação automática e manual** | Tom e escala, velocidade, humanizar, tolerância, vibrato, formante. No modo manual você grava a melodia e arrasta as notas num piano-roll, com **Desfazer/Refazer**, o macro **Corrigir centro** e **prévia** que toca direto na saída do computador. |
 | 🎶 **Harmonias automáticas** | Até 3 vozes extras no tom (3ª, 5ª, oitava...), cada uma com volume, pan, formante e humanizar. Modo MIDI opcional: as notas do teclado definem as vozes. |
-| 📈 **EQ visual com analisador** | Aba **EQ**: arraste os pontos sobre o espectro ao vivo (antes e depois), com 6 bandas livres (que podem ser dinâmicas) e os EQs da aba Mix no mesmo gráfico. |
+| 🎚️ **Estúdio: telas dedicadas** | Aba **Estúdio** com telas grandes para EQ, afinação, compressor, de-esser, delay e reverb, na ordem do som. Mesmos ajustes da aba Mix, com histórico e medidores ao vivo. |
+| 📈 **EQ visual com analisador** | Estúdio, tela **EQ**: arraste os pontos sobre o espectro ao vivo (antes e depois), com 6 bandas livres (que podem ser dinâmicas) e os EQs da aba Mix no mesmo gráfico. |
 | ✋ **Edição manual com gráficos** | **Ícone de gráfico** em cada bloco da aba Mix: curva do compressor, gate, de-esser, repetições do delay, cauda do reverb, saturação do amp... tudo arrastável. |
 | ⏱️ **Baixa latência para gravar** | Um botão na barra de baixo reduz a latência de ~74 ms para ~32 ms (com afinação) ou 0 ms (sem), para gravar ouvindo o efeito. |
 | 🛡️ **Nunca estoura** | Botão **Proteção** sempre à vista: limitador true peak no fim de tudo, com luz que avisa quando está segurando ou quando estourou. |
@@ -42,24 +43,32 @@
 <table>
   <tr>
     <td><img src="docs/images/simples.png" alt="Aba Simples com as cinco macros"></td>
-    <td><img src="docs/images/editar.png" alt="Edição manual do compressor"></td>
+    <td><img src="docs/images/editar.png" alt="Edição manual da rouquidão"></td>
   </tr>
   <tr>
     <td align="center"><sub>Aba Simples: cinco botões que mexem na cadeia inteira</sub></td>
-    <td align="center"><sub>Gráfico do bloco: curva do compressor arrastável</sub></td>
+    <td align="center"><sub>Gráfico do bloco: faixa e curva da rouquidão arrastáveis</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/eq-visual.png" alt="EQ visual com analisador"></td>
+    <td colspan="2"><img src="docs/images/estudio-compressor.png" alt="Estúdio: tela do compressor"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Aba EQ: pontos arrastáveis sobre o espectro ao vivo</sub></td>
+    <td colspan="2" align="center"><sub>Estúdio: tela do compressor com estilos, histórico e medidores</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/eq-visual.png" alt="EQ visual com analisador"></td>
+    <td><img src="docs/images/estudio-reverb.png" alt="Estúdio: tela do reverb"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Estúdio, EQ: pontos arrastáveis sobre o espectro ao vivo</sub></td>
+    <td align="center"><sub>Estúdio, Reverb: cauda, filtros e os 9 tipos de espaço</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/afinacao.png" alt="Afinação manual com as notas gravadas"></td>
     <td><img src="docs/images/harmonias.png" alt="Aba Harmonias com três vozes"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Aba Afinação: automático ou nota por nota</sub></td>
+    <td align="center"><sub>Estúdio, Afinação: automático ou nota por nota</sub></td>
     <td align="center"><sub>Aba Harmonias: até 3 vozes extras no tom</sub></td>
   </tr>
   <tr>

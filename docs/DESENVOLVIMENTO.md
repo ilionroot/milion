@@ -60,8 +60,9 @@ Source/
     PitchEditor.h/.cpp    # piano-roll da afinação manual
     MatchGraph.h          # gráfico da aba Referência
     ModuleGraphs.h        # edição manual: gráficos arrastáveis dos módulos (entrada, limpeza, compressor, gate, de-esser, delay, reverb, modulação, amp, textura, punch/doubler, saída) e a tela de edição manual (aberta pelo ícone de gráfico)
-    EqGraph.h             # gráfico da aba EQ: pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
+    EqGraph.h             # gráfico do EQ (Estúdio): pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
     OneKnobPage.h         # aba Simples (modo "um botão")
+    Studio.h              # aba Estúdio: faixa Cadeia, telas dos módulos, ladrilhos de escolha, histórico e medidores
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
 Tools/Shots.cpp           # MilionRender shots: gera as capturas de tela de docs/images
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg

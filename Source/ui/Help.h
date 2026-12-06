@@ -172,7 +172,7 @@ inline juce::String module (const juce::String& title, bool guitar)
           "• Nasal (~800–1500 Hz): som de 'nariz', fanhoso.\n\n"
           "Hz = onde mexe. dB = quanto (negativo corta). Q = largura: Q alto é um corte estreito e cirúrgico, Q baixo é largo e suave."_u },
         { "EQ visual"_u,
-          "Liga ou desliga as 6 bandas livres da aba EQ.\n\n"
+          "Liga ou desliga as 6 bandas livres do EQ (aba Estúdio).\n\n"
           "• Arraste os pontos no gráfico: para os lados muda a frequência, para cima e para baixo o ganho (Shift = só frequência).\n"
           "• Roda do mouse = Q (largura). Duplo clique = zera o ganho. Botão direito = tipo e liga/desliga.\n"
           "• Os pontos quadrados são os EQs dos blocos da aba Mix (corta graves, Abafado, Nasal, Calor, Presença, Brilho).\n"
@@ -330,7 +330,7 @@ inline juce::String module (const juce::String& title, bool guitar)
         { "Harmonias"_u,
           "Cria até 3 vozes extras a partir da sua voz, como um coro cantando junto.\n\n"
           "• Escala (automático): cada voz segue a sua melodia num intervalo da escala (3ª, 5ª, oitava...). "
-          "Usa o Tom e a Escala daqui, que são os mesmos da aba Afinação. Acerte o tom (ou use Analisar) para as vozes não desafinarem.\n"
+          "Usa o Tom e a Escala daqui, que são os mesmos da Afinação (aba Estúdio). Acerte o tom (ou use Analisar) para as vozes não desafinarem.\n"
           "• MIDI (teclado): as notas que você segura no teclado viram as vozes, da mais grave para a mais aguda. "
           "Funciona em DAWs que mandam MIDI para efeitos (VST3, app independente). No GarageBand use o modo Escala.\n\n"
           "As vozes entram antes do EQ, compressor e reverb, então soam na mesma sala que a voz principal. "

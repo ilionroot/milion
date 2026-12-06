@@ -54,7 +54,7 @@ public:
         addAndMakeVisible (clearButton);
 
         recordButton.setTooltip ("Grava a sua voz com a DAW tocando, para depois ouvir as harmonias clicando na régua com a DAW parada. "
-                                 "É a mesma gravação do Gravar melodia da aba Afinação."_u);
+                                 "É a mesma gravação do Gravar melodia da Afinação (aba Estúdio)."_u);
         recordButton.onClick = [this] { if (onRecord) onRecord (! (isRecording && isRecording())); poll(); };
         addAndMakeVisible (recordButton);
         setWantsKeyboardFocus (true);

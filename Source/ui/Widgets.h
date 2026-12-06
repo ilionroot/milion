@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <array>
 #include <set>
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -11,15 +12,28 @@ namespace milion::ui
 {
 namespace colours
 {
-    inline const juce::Colour bg        { 0xff14110f };
-    inline const juce::Colour panel     { 0xff201a16 };
-    inline const juce::Colour panelEdge { 0xff352a22 };
+    // Grafite e brasa: fundo quase preto, painéis um tom acima, borda fina e o laranja só como destaque.
+    inline const juce::Colour bg        { 0xff0f0e0d };
+    inline const juce::Colour panel     { 0xff171514 };
+    inline const juce::Colour panelEdge { 0xff2a2522 };
+    inline const juce::Colour hairline  { 0xff221f1d };
+    inline const juce::Colour display   { 0xff0b0a09 }; // fundo dos gráficos
+    inline const juce::Colour field     { 0xff0f0e0d }; // caixas de escolha
+    inline const juce::Colour button    { 0xff1f1b19 };
     inline const juce::Colour text      { 0xfff2e6dc };
-    inline const juce::Colour dim       { 0xff9c8b7e };
+    inline const juce::Colour dim       { 0xffa89d94 };
     inline const juce::Colour ember     { 0xffff6a2b };
     inline const juce::Colour amber     { 0xffffb347 };
-    inline const juce::Colour track     { 0xff3a2f28 };
+    inline const juce::Colour track     { 0xff2c2724 };
     inline const juce::Colour ok        { 0xff7bd88f };
+}
+
+// Fontes da interface. Títulos em caixa alta com letras um pouco afastadas (ver upperPt).
+namespace fonts
+{
+    inline juce::Font title (float h = 11.5f) { return juce::Font (juce::FontOptions (h, juce::Font::bold).withKerningFactor (0.08f)); }
+    inline juce::Font label (float h = 11.5f) { return juce::Font (juce::FontOptions (h)); }
+    inline float width (const juce::Font& f, const juce::String& t) { return juce::GlyphArrangement::getStringWidth (f, t); }
 }
 
 // Maiúsculas que respeitam os acentos do português.
@@ -40,18 +54,18 @@ public:
         using namespace colours;
         setColour (juce::ResizableWindow::backgroundColourId, bg);
         setColour (juce::Label::textColourId, text);
-        setColour (juce::ComboBox::backgroundColourId, track);
+        setColour (juce::ComboBox::backgroundColourId, field);
         setColour (juce::ComboBox::outlineColourId, panelEdge);
         setColour (juce::ComboBox::textColourId, text);
         setColour (juce::ComboBox::arrowColourId, amber);
-        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff221b17));
+        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff1b1816));
         setColour (juce::PopupMenu::highlightedBackgroundColourId, ember.withAlpha (0.8f));
         setColour (juce::PopupMenu::textColourId, text);
         setColour (juce::PopupMenu::headerTextColourId, amber);
-        setColour (juce::TextButton::buttonColourId, track);
+        setColour (juce::TextButton::buttonColourId, button);
         setColour (juce::TextButton::buttonOnColourId, ember);
         setColour (juce::TextButton::textColourOffId, text);
-        setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        setColour (juce::TextButton::textColourOnId, juce::Colour (0xff1a0d06));
         setColour (juce::ToggleButton::textColourId, text);
         setColour (juce::ToggleButton::tickColourId, ember);
         setColour (juce::Slider::textBoxTextColourId, text);
@@ -67,34 +81,85 @@ public:
 
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override
     {
-        const auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (4);
+        const auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3);
         const float r = std::min (b.getWidth(), b.getHeight()) * 0.5f;
         const auto c = b.getCentre();
         const float ang = a0 + pos * (a1 - a0);
         const bool enabled = s.isEnabled();
+        const float arcR = r - 2.f, stroke = juce::jlimit (2.5f, 4.f, r * 0.1f);
 
+        // Trilho e arco de valor (bipolar quando o parâmetro tem zero no meio).
         juce::Path track;
-        track.addCentredArc (c.x, c.y, r - 3, r - 3, 0, a0, a1, true);
+        track.addCentredArc (c.x, c.y, arcR, arcR, 0, a0, a1, true);
         g.setColour (colours::track);
-        g.strokePath (track, juce::PathStrokeType (4.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-        // Arco de valor (bipolar quando o parâmetro tem zero no meio).
+        g.strokePath (track, juce::PathStrokeType (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         const double mn = s.getMinimum(), mx = s.getMaximum();
         float from = a0;
         if (mn < 0 && mx > 0) from = a0 + (float) s.valueToProportionOfLength (0.0) * (a1 - a0);
         juce::Path val;
-        val.addCentredArc (c.x, c.y, r - 3, r - 3, 0, std::min (from, ang), std::max (from, ang), true);
-        juce::ColourGradient grad (colours::ember, c.x - r, c.y + r, colours::amber, c.x + r, c.y - r, false);
-        g.setGradientFill (grad);
-        if (! enabled) g.setColour (colours::dim);
-        g.strokePath (val, juce::PathStrokeType (4.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        val.addCentredArc (c.x, c.y, arcR, arcR, 0, std::min (from, ang), std::max (from, ang), true);
+        g.setColour (enabled ? colours::ember : colours::dim.withAlpha (0.6f));
+        g.strokePath (val, juce::PathStrokeType (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        g.setColour (juce::Colour (0xff2b231e));
-        g.fillEllipse (c.x - r + 8, c.y - r + 8, (r - 8) * 2, (r - 8) * 2);
+        // Corpo usinado: sombra, metal escuro em degradê e borda clara fina.
+        const float br = r - stroke - 4.f;
+        if (br < 4.f) return;
+        g.setColour (juce::Colour (0xff070606));
+        g.fillEllipse (c.x - br - 1.5f, c.y - br, (br + 1.5f) * 2, (br + 2.f) * 2);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3431), c.x, c.y - br, juce::Colour (0xff1b1817), c.x, c.y + br, false));
+        g.fillEllipse (c.x - br, c.y - br, br * 2, br * 2);
+        g.setColour (juce::Colour (0xff4a423d));
+        g.drawEllipse (c.x - br, c.y - br, br * 2, br * 2, 1.f);
         juce::Path ptr;
-        ptr.addRoundedRectangle (-1.5f, -(r - 9), 3.f, (r - 9) * 0.55f, 1.5f);
-        g.setColour (enabled ? colours::text : colours::dim);
+        ptr.addRoundedRectangle (-1.4f, -(br - 2.5f), 2.8f, br * 0.55f, 1.4f);
+        g.setColour (enabled ? juce::Colour (0xfff4ebe3) : colours::dim);
         g.fillPath (ptr, juce::AffineTransform::rotation (ang).translated (c.x, c.y));
+    }
+
+    void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& bgColour, bool over, bool down) override
+    {
+        auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+        const bool on = b.getToggleState();
+        auto fill = bgColour;
+        if (! on && fill == findColour (juce::TextButton::buttonColourId)) fill = colours::button;
+        if (down) fill = fill.brighter (0.12f);
+        else if (over) fill = fill.brighter (0.06f);
+        g.setColour (fill);
+        g.fillRoundedRectangle (r, 7.f);
+        g.setColour (on ? fill.brighter (0.2f) : colours::panelEdge.brighter (over ? 0.25f : 0.f));
+        g.drawRoundedRectangle (r, 7.f, 1.f);
+    }
+
+    void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
+    {
+        const auto font = getTextButtonFont (b, b.getHeight());
+        g.setFont (font);
+        g.setColour (b.findColour (b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId)
+                      .withMultipliedAlpha (b.isEnabled() ? 1.f : 0.45f));
+        // Uma linha só; se não couber, diminui um pouco e, no limite, corta com reticências (nunca quebra a linha).
+        g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (6, 0), juce::Justification::centred, 1, 0.85f);
+    }
+
+    void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
+    {
+        auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+        g.setColour (colours::field);
+        g.fillRoundedRectangle (r, 6.f);
+        g.setColour (box.hasKeyboardFocus (true) ? colours::ember.withAlpha (0.6f) : colours::panelEdge);
+        g.drawRoundedRectangle (r, 6.f, 1.f);
+        const float cx = (float) w - 12.f, cy = (float) h * 0.5f;
+        juce::Path chev;
+        chev.startNewSubPath (cx - 4.f, cy - 2.f);
+        chev.lineTo (cx, cy + 2.f);
+        chev.lineTo (cx + 4.f, cy - 2.f);
+        g.setColour (box.isEnabled() ? colours::amber : colours::dim);
+        g.strokePath (chev, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    void positionComboBoxText (juce::ComboBox& box, juce::Label& l) override
+    {
+        l.setBounds (4, 1, box.getWidth() - 26, box.getHeight() - 2);
+        l.setFont (getComboBoxFont (box));
+        l.setMinimumHorizontalScale (0.85f);
     }
 
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool) override
@@ -102,8 +167,9 @@ public:
         auto r = b.getLocalBounds().toFloat();
         const bool onState = b.getToggleState();
         auto box = r.removeFromLeft (r.getHeight()).reduced (3);
-        g.setColour (onState ? colours::ember : colours::track);
+        g.setColour (onState ? colours::ember : colours::field);
         g.fillRoundedRectangle (box, 4);
+        if (! onState) { g.setColour (colours::panelEdge.brighter (0.2f)); g.drawRoundedRectangle (box.reduced (0.5f), 4, 1); }
         if (highlighted) { g.setColour (colours::amber.withAlpha (0.5f)); g.drawRoundedRectangle (box, 4, 1); }
         if (onState)
         {
@@ -116,7 +182,7 @@ public:
         }
         g.setColour (b.isEnabled() ? colours::text : colours::dim);
         g.setFont (juce::FontOptions (12.5f));
-        g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (4), juce::Justification::centredLeft, 1);
+        g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (4), juce::Justification::centredLeft, 1, 0.85f);
     }
 
     // Canto de redimensionar a janela: três riscos diagonais bem visíveis (laranja ao passar o mouse).
@@ -128,8 +194,17 @@ public:
             g.drawLine ((float) w - s * k, (float) h - 2.f, (float) w - 2.f, (float) h - s * k, 1.6f);
     }
 
+    // Valor embaixo dos botões giratórios: sem margem lateral, para caber em blocos estreitos.
+    juce::Label* createSliderTextBox (juce::Slider& s) override
+    {
+        auto* l = juce::LookAndFeel_V4::createSliderTextBox (s);
+        l->setBorderSize ({ 1, 0, 1, 0 });
+        l->setMinimumHorizontalScale (0.85f);
+        return l;
+    }
+
     juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::FontOptions (12.5f); }
-    juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (std::min (14.f, h * 0.55f)); }
+    juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (std::min (13.f, h * 0.52f)); }
     juce::Font getPopupMenuFont() override { return juce::FontOptions (14.f); }
 };
 
@@ -137,19 +212,25 @@ public:
 class PowerButton : public juce::ToggleButton
 {
 public:
+    // LED: anel escuro com a luz laranja acesa quando o bloco está ligado.
     void paintButton (juce::Graphics& g, bool highlighted, bool) override
     {
-        auto r = getLocalBounds().toFloat().reduced (2);
+        auto r = getLocalBounds().toFloat().reduced (1.5f);
+        const float d = std::min (r.getWidth(), r.getHeight());
+        r = r.withSizeKeepingCentre (d, d);
         const bool on = getToggleState();
-        g.setColour (on ? colours::ember : colours::track);
+        g.setColour (colours::field);
         g.fillEllipse (r);
-        if (highlighted) { g.setColour (colours::amber); g.drawEllipse (r, 1); }
-        auto c = r.getCentre(); const float rad = r.getWidth() * 0.28f;
-        juce::Path p;
-        p.addCentredArc (c.x, c.y, rad, rad, 0, 0.7f, juce::MathConstants<float>::twoPi - 0.7f, true);
-        g.setColour (on ? juce::Colours::white : colours::dim);
-        g.strokePath (p, juce::PathStrokeType (1.6f));
-        g.drawLine (c.x, c.y - rad - 1, c.x, c.y - 1, 1.6f);
+        g.setColour (on ? juce::Colour (0xff5a2e1a) : (highlighted ? colours::dim : colours::panelEdge.brighter (0.2f)));
+        g.drawEllipse (r, 1.f);
+        auto led = r.withSizeKeepingCentre (d * 0.46f, d * 0.46f);
+        if (on)
+        {
+            g.setColour (colours::ember.withAlpha (0.35f));
+            g.fillEllipse (led.expanded (2.f));
+        }
+        g.setColour (on ? colours::ember : colours::track.brighter (0.1f));
+        g.fillEllipse (led);
     }
 };
 
@@ -264,6 +345,19 @@ public:
         name.setBounds (r.removeFromTop (14));
         slider.setBounds (r);
     }
+    // Dica do botão (vale também para a caixa do valor embaixo dele).
+    void setTip (const juce::String& t)
+    {
+        slider.setTooltip (t);
+        for (auto* c : slider.getChildren())
+            if (auto* l = dynamic_cast<juce::Label*> (c)) l->setTooltip (t);
+    }
+    // O botão costuma ser criado antes de entrar na janela: quando ganha o visual da janela,
+    // a caixa do valor é refeita com ele (senão ficaria com a margem do visual padrão do JUCE).
+    void parentHierarchyChanged() override
+    {
+        if (&getLookAndFeel() != lastLnf) { lastLnf = &getLookAndFeel(); slider.sendLookAndFeelChange(); }
+    }
     // Valor que realmente toca quando uma macro da aba Simples age por cima do botão.
     // Aparece como um arco fino, do valor do botão até o valor efetivo.
     void setGhost (std::optional<double> v)
@@ -293,6 +387,7 @@ public:
 
 private:
     std::optional<double> ghost;
+    juce::LookAndFeel* lastLnf = nullptr;
     juce::Label name;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
 };
@@ -341,18 +436,22 @@ public:
     using juce::TextButton::TextButton;
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
     {
-        auto r = getLocalBounds().toFloat();
+        auto r = getLocalBounds().toFloat().reduced (1.f, 3.f);
         const bool on = getToggleState();
-        if (highlighted || down) { g.setColour (colours::text.withAlpha (0.06f)); g.fillRoundedRectangle (r.reduced (1), 4); }
-        g.setColour (on ? colours::text : (highlighted ? colours::text.withAlpha (0.85f) : colours::dim));
-        g.setFont (juce::FontOptions (14.f, on ? juce::Font::bold : juce::Font::plain));
-        g.drawText (getButtonText(), r, juce::Justification::centred);
+        if (on) { g.setColour (juce::Colour (0xff221e1b)); g.fillRoundedRectangle (r, 7.f); }
+        else if (highlighted || down) { g.setColour (colours::text.withAlpha (0.05f)); g.fillRoundedRectangle (r, 7.f); }
+        g.setColour (on ? juce::Colour (0xfffff6ef) : (highlighted ? colours::text.withAlpha (0.9f) : colours::dim));
+        g.setFont (font (on));
+        g.drawFittedText (getButtonText(), r.toNearestInt(), juce::Justification::centred, 1, 0.85f);
         if (on)
         {
             g.setColour (colours::ember);
-            g.fillRoundedRectangle (r.removeFromBottom (3).reduced (8, 0), 1.5f);
+            g.fillRoundedRectangle (r.removeFromBottom (2.f).reduced (10.f, 0.f), 1.f);
         }
     }
+    static juce::Font font (bool on = true) { return juce::FontOptions (13.f, on ? juce::Font::bold : juce::Font::plain); }
+    // Largura que a aba precisa para o texto caber inteiro (em negrito, como fica quando aberta).
+    int idealWidth() const { return (int) std::ceil (fonts::width (font (true), getButtonText())) + 22; }
 };
 
 class ParamCombo : public juce::ComboBox
@@ -398,10 +497,11 @@ public:
     {
         auto r = getLocalBounds().toFloat();
         g.setColour (colours::dim);
-        g.setFont (juce::FontOptions (10.5f));
+        g.setFont (fonts::title (9.5f));
         auto lab = r.removeFromLeft (label.isEmpty() ? 0.f : label.length() > 3 ? 36.f : 26.f);
         g.drawText (label, lab, juce::Justification::centredLeft);
-        g.setColour (colours::track);
+        r = r.withSizeKeepingCentre (r.getWidth(), std::min (r.getHeight(), 6.f));
+        g.setColour (juce::Colour (0xff1f1c1a));
         g.fillRoundedRectangle (r, 3);
         float frac;
         if (isGr) frac = juce::jlimit (0.f, 1.f, value / rangeDb);
@@ -510,7 +610,7 @@ public:
             if (auto* pc = dynamic_cast<ParamCombo*> (comp)) pc->setGuitarMode (guitar);
             const auto tip = help::param (pid, guitar);
             if (tip.isEmpty()) continue;
-            if (auto* k = dynamic_cast<Knob*> (comp)) k->slider.setTooltip (tip);
+            if (auto* k = dynamic_cast<Knob*> (comp)) k->setTip (tip);
             else if (auto* tc = dynamic_cast<juce::SettableTooltipClient*> (comp)) tc->setTooltip (tip);
         }
     }
@@ -612,7 +712,7 @@ public:
         for (auto& k : knobs) if (k->isVisible()) ++n;
         if (n > 0)
         {
-            const int perRow = juce::jlimit (1, 4, std::min (n, (width - 20) / knobMinW));
+            const int perRow = juce::jlimit (1, maxPerRow, std::min (n, (width - 20) / knobMinW));
             h += ((n + perRow - 1) / perRow) * 84;
         }
         return h;
@@ -622,22 +722,38 @@ public:
     {
         auto r = getLocalBounds().toFloat().reduced (3);
         g.setColour (colours::panel);
-        g.fillRoundedRectangle (r, 8);
+        g.fillRoundedRectangle (r, 10);
         g.setColour (colours::panelEdge);
-        g.drawRoundedRectangle (r, 8, 1);
-        g.setColour (colours::text);
-        g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
-        auto tr = r.reduced (12, 6).removeFromTop (16).withTrimmedLeft (power ? 22.f : 0.f);
+        g.drawRoundedRectangle (r.reduced (0.5f), 10, 1);
+        // Brilho fino na borda de cima (o painel parece uma peça, não um retângulo chapado).
+        g.setColour (juce::Colours::white.withAlpha (0.035f));
+        g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 10, r.getRight() - 10);
+        auto tr = titleArea().toFloat();
         if (! accent.isTransparent())
         {
             g.setColour (accent);
             g.fillEllipse (tr.removeFromLeft (10).withSizeKeepingCentre (9, 9));
             tr.removeFromLeft (6);
-            g.setColour (colours::text);
         }
-        g.drawText (upperPt (title) + (collapsible ? (collapsed ? juce::String ("  ▸"_u) : juce::String ("  ▾"_u)) : juce::String()),
-                    tr, juce::Justification::centredLeft);
+        g.setColour (colours::text);
+        g.setFont (fonts::title (titleSize));
+        g.drawFittedText (shownTitle(), tr.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
     }
+    // Título como aparece (caixa alta) e se ele cabe inteiro no espaço (para os testes).
+    juce::String shownTitle() const
+    {
+        return upperPt (title) + (collapsible ? (collapsed ? juce::String ("  ▸"_u) : juce::String ("  ▾"_u)) : juce::String());
+    }
+    bool titleFits() const
+    {
+        auto tr = titleArea();
+        if (! accent.isTransparent()) tr.removeFromLeft (16);
+        return fonts::width (fonts::title (titleSize), shownTitle()) <= (float) tr.getWidth() + 0.5f;
+    }
+    // Título maior (telas do Estúdio).
+    void setTitleSize (float h) { titleSize = h; repaint(); }
+    // Quantos botões giratórios cabem por linha (padrão 4; as telas do Estúdio usam mais).
+    void setMaxKnobsPerRow (int n) { maxPerRow = std::max (1, n); resized(); }
 
     void resized() override
     {
@@ -650,7 +766,7 @@ public:
         if (headerMeter)
         {
             // O medidor fica à direita do título, sem passar por cima dele (títulos longos ficam com um medidor menor).
-            const float titleW = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)), upperPt (title));
+            const float titleW = fonts::width (fonts::title (titleSize), shownTitle());
             const int free = head.getWidth() - (power ? 22 : 0) - (accent.isTransparent() ? 0 : 16) - (int) std::ceil (titleW) - 10;
             const int mw = std::min (head.getWidth() / 2, free);
             headerMeter->setVisible (mw >= 24);
@@ -680,7 +796,7 @@ public:
         for (auto& k : knobs) if (k->isVisible()) shown.push_back (k.get());
         const int n = (int) shown.size();
         if (n == 0) return;
-        const int perRow = juce::jlimit (1, 4, std::min (n, r.getWidth() / knobMinW));
+        const int perRow = juce::jlimit (1, maxPerRow, std::min (n, r.getWidth() / knobMinW));
         const int rows = (n + perRow - 1) / perRow;
         const int kh = std::min (100, r.getHeight() / rows), kw = r.getWidth() / perRow;
         for (int i = 0; i < n; ++i)
@@ -717,7 +833,18 @@ private:
     std::map<juce::String, juce::Component*> byId;
     Meter* headerMeter = nullptr;
     juce::Component::SafePointer<juce::Component> extra;
-    int extraW = 0, knobMinW = 56;
+    int extraW = 0, knobMinW = 56, maxPerRow = 4;
+    float titleSize = 11.5f;
+    // Espaço do título: entre o LED e os botões do cabeçalho (ⓘ, gráfico, extra e medidor).
+    juce::Rectangle<int> titleArea() const
+    {
+        auto head = getLocalBounds().reduced (10, 8).removeFromTop (18);
+        int left = head.getX() + (power ? 26 : 2), right = head.getRight();
+        for (juce::Component* c : { (juce::Component*) info.get(), (juce::Component*) edit.get(), extra.getComponent(), (juce::Component*) headerMeter })
+            if (c != nullptr && c->isVisible() && c->getParentComponent() == this && c->getY() < head.getBottom() && c->getWidth() > 0)
+                right = std::min (right, c->getX() - 6);
+        return { left, head.getY(), std::max (0, right - left), head.getHeight() };
+    }
     juce::Colour accent { juce::Colours::transparentBlack };
 };
 } // namespace milion::ui

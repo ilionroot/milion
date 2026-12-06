@@ -10,8 +10,9 @@ Este guia explica, em linguagem simples, como usar o Milion na voz e no violão.
 - [Aba Simples (modo "um botão")](#aba-simples-modo-um-botão)
 - [Os blocos da aba Mix](#os-blocos-da-aba-mix)
   - [Edição manual (gráficos)](#edição-manual-gráficos)
-- [Aba EQ](#aba-eq)
-- [Aba Afinação](#aba-afinação)
+- [Aba Estúdio (telas dedicadas)](#aba-estúdio-telas-dedicadas)
+  - [Estúdio: EQ](#estúdio-eq)
+  - [Estúdio: Afinação](#estúdio-afinação)
 - [Aba Harmonias](#aba-harmonias)
 - [Aba Referência](#aba-referência)
 - [Presets](#presets)
@@ -24,10 +25,10 @@ O cabeçalho tem três grupos: à esquerda o modo e o preset, no centro as abas,
 
 | Controle | O que faz |
 |---|---|
-| **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra as abas Afinação e Harmonias somem, aparece o bloco **Amp**, o De-esser vira **Ruído de cordas**, a Rouquidão vira **Saturação** e aparecem Cordas e Captação. As explicações do **ⓘ** e as dicas do mouse passam a falar do instrumento em vez da voz. Também muda a lista de presets e o que o Analisar procura. |
+| **Voz / Violão/Guitarra** | Muda o modo. Cada modo **guarda os próprios ajustes** (trocar e voltar não perde nada) e a tela se adapta: no Violão/Guitarra a Afinação (no Estúdio) e a aba Harmonias somem, aparece o bloco **Amp**, o De-esser vira **Ruído de cordas**, a Rouquidão vira **Saturação** e aparecem Cordas e Captação. As explicações do **ⓘ** e as dicas do mouse passam a falar do instrumento em vez da voz. Também muda a lista de presets e o que o Analisar procura. |
 | **◀ Preset ▾ ▶** | Escolhe um preset. O menu mostra só os presets do modo atual. As setas andam entre eles. Um **\*** depois do nome quer dizer que você mexeu e ainda não salvou: trocar de preset aí pergunta antes (**Salvar antes**, **Descartar e trocar** ou **Cancelar**). Trocar de preset **não** mexe no Tom e na Escala da música, no Microfone escolhido nem no Ganho e Ganho auto da Entrada (a não ser que o próprio preset escolha um microfone). |
 | **Salvar** | Salva o som atual como preset seu (fica em `Milion/Presets`, dentro da pasta Música do seu usuário; no Mac, `~/Music/Milion/Presets`). |
-| **Simples · Mix · EQ \| Afinação · Harmonias \| Referência** | As abas: o modo simples (cinco botões), os blocos de efeito, o EQ visual, a afinação, as harmonias e a referência. A aba ativa fica sublinhada. |
+| **Simples · Mix · Estúdio \| Harmonias \| Referência** | As abas: o modo simples (cinco botões), os blocos de efeito, as telas grandes de cada módulo (EQ, afinação, compressor, de-esser, delay e reverb), as harmonias e a referência. A aba ativa fica destacada. |
 | **Analisar** | Ouve 10 s do que está tocando **na faixa onde o Milion está** e ajusta a cadeia para essa gravação. |
 | **Desfazer ajuste** | Volta só os controles que o Analisar mudou. |
 | **IN / OUT** | Medidores de entrada e saída. |
@@ -138,9 +139,9 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 
 ### Edição manual (gráficos)
 
-![Edição manual do compressor](images/editar.png)
+![Edição manual da rouquidão](images/editar.png)
 
-Todos os blocos da página Mix têm um **ícone de gráfico** no cabeçalho, ao lado do ⓘ (passe o mouse por cima para ver a dica). No EQ corretivo e no Timbre ele leva para a aba EQ, onde você arrasta as curvas; nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
+Todos os blocos da página Mix têm um **ícone de gráfico** no cabeçalho, ao lado do ⓘ (passe o mouse por cima para ver a dica). No EQ corretivo e no Timbre ele leva para o EQ do Estúdio, onde você arrasta as curvas; no Compressor, De-esser, Delay e Reverb ele abre a tela do módulo no [Estúdio](#aba-estúdio-telas-dedicadas); nos outros ele abre uma tela com o gráfico do bloco ao lado dos mesmos botões giratórios. Arraste os pontos para ajustar à mão; botões e gráfico ficam sempre sincronizados (e a DAW grava a automação).
 
 - **Shift** enquanto arrasta = ajuste fino. **Duplo clique** num ponto = volta ao valor padrão. **Roda do mouse** sobre um ponto = passo a passo. **Esc** ou **Fechar** volta para a página Mix.
 - **Entrada**: a curva de correção do microfone (e do violão, no modo Violão/Guitarra), com o ponto no lugar onde ela mais mexe para dosar a correção; barras de ganho e de alvo do nível automático. Com um microfone seu escolhido, os pontos viram as 5 bandas da curva dele (veja [Criar o seu microfone](#criar-o-seu-microfone)).
@@ -157,9 +158,24 @@ Todos os blocos da página Mix têm um **ícone de gráfico** no cabeçalho, ao 
 - **Saída**: volume e teto do limitador na curva de entrada x saída, abertura estéreo (de mono até mais largo) e Processado.
 - **Nivelador e respiração**: quanto o nivelador sobe as frases baixas e desce as altas (o ponto muda a intensidade e o alcance de uma vez), a velocidade, e o volume e a sensibilidade do Abaixar respiração.
 
-## Aba EQ
+## Aba Estúdio (telas dedicadas)
 
-![Aba EQ](images/eq-visual.png)
+![Estúdio: compressor](images/estudio-compressor.png)
+
+O Estúdio junta as **telas grandes** dos módulos principais, no estilo dos plugins de estúdio. Embaixo do cabeçalho aparece a faixa **Cadeia**, com os módulos na ordem em que o som passa por eles: **Afinação → Compressor → EQ → De-esser → Delay → Reverb**. A bolinha de cada um acende quando o módulo está ligado. A aba abre na última tela que você usou.
+
+Tudo aqui é o **mesmo ajuste** dos blocos da aba Mix: mexer numa tela muda o bloco, e o contrário também. Não existe uma cópia separada.
+
+- **Compressor:** a curva de entrada x saída e o tempo (ataque e relaxamento) arrastáveis, os **6 estilos** em ladrilhos (clique para trocar), o **histórico dos últimos 6 s** (o que entra em cinza, o que sai em âmbar e a redução em laranja, com a linha tracejada do Limiar) e os medidores grandes **IN / GR / OUT**. Embaixo, todos os botões do compressor numa linha só.
+- **De-esser** (no violão, **Ruído de cordas**): a faixa onde ele age, o modo (**Só agudos** ou **Banda inteira**) em ladrilhos, o histórico com a redução e os medidores IN / GR.
+- **Delay:** as repetições no tempo, o tipo (Digital, Fita, Analógico, Reverso) em ladrilhos e todos os controles.
+- **Reverb:** a cauda no tempo (com as caudas grave e aguda), os filtros da cauda, os **9 tipos de espaço** em ladrilhos com uma frase sobre cada um e todos os controles.
+
+![Estúdio: reverb](images/estudio-reverb.png)
+
+## Estúdio: EQ
+
+![EQ do Estúdio](images/eq-visual.png)
 
 Um equalizador que você ajusta **arrastando os pontos** sobre o espectro do som ao vivo, como nos EQs de estúdio.
 
@@ -174,7 +190,7 @@ Como mexer:
 - **Roda do mouse** sobre o ponto: Q (largura). Q alto = estreito e cirúrgico.
 - **Duplo clique** num ponto zera o ganho. Duplo clique num lugar vazio liga uma banda livre que esteja desligada, ali mesmo.
 - **Botão direito** no ponto: tipo da banda, ligar/desligar, zerar.
-- Os botões embaixo do gráfico mostram os mesmos valores. **Zerar bandas** volta as 6 bandas livres ao começo, sem mexer nos blocos da aba Mix.
+- Os botões embaixo do gráfico mostram os mesmos valores (cada banda com a cor do ponto dela). Na barra de cima ficam o liga/desliga do EQ visual, o **Analisador** e o **Zerar bandas**, que volta as 6 bandas livres ao começo, sem mexer nos blocos da aba Mix.
 
 **Banda dinâmica (Din):** liga no botão **Din** do painel da banda (só Sino e Prateleiras). Aí o ganho da banda só aparece quando aquela faixa passa do **Limiar**: abaixo dele a banda não faz nada; 10 dB acima, ela aplica o ganho todo. Serve para tirar uma ressonância ou um "ardido" só nas notas fortes, sem deixar a voz opaca nas partes calmas. No gráfico, o ponto mostra o ganho que está sendo aplicado agora.
 
@@ -182,7 +198,7 @@ Os sinos e prateleiras do Milion seguem a curva de um EQ analógico até perto d
 
 O EQ visual fica depois do Timbre e antes da Rouquidão na cadeia. As mudanças são suavizadas, então dá para arrastar com o som tocando sem estalos.
 
-## Aba Afinação
+## Estúdio: Afinação
 
 ### Modo automático
 Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles principais:
