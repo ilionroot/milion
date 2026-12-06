@@ -45,7 +45,7 @@ Source/
     Denoiser.h            # redução de ruído espectral (STFT 1024/256, rastreio de mínimo)
     Pitch.h               # YIN, PSOLA, lógica de correção, notas e gravação da melodia
     Preview.h             # prévia da afinação manual tocando direto na saída do sistema
-    Effects.h             # textura (ADAA), doubler, modulação, delay, reverb FDN, EQs de perfil, anti-zumbido
+    Effects.h             # textura (ADAA), doubler, modulação, delay, reverb (FDN de 16 linhas com decaimento por faixa + plate de Dattorro), EQs de perfil, anti-zumbido
     Amp.h                 # simulador de amp (oversampling 4x) e gabinete
     Assistant.h           # análise do botão Analisar (espectro, tom, sibilância, ruído)
     KeyDetect.h           # detecção de tom: notas da voz ou cromagrama do violão, escala e candidatas
@@ -152,7 +152,7 @@ Gera `mix`, `ajuda`, `editar`, `simples`, `eq-visual`, `afinacao`, `harmonias` e
 cmake --build build --target MilionTests
 ctest --test-dir build --output-on-failure
 ```
-`Tests/MilionTests.cpp` usa `juce::UnitTest` com sinais sintéticos (não depende de gravações). Cobre: teste nulo, afinação neutra e afinação de uma nota desafinada, todos os presets e todas as opções de compressor/delay/reverb/modulação/amp (sem `NaN`, sem passar de 0 dBFS, sem silêncio indevido), salvar/reabrir o estado, Desfazer do Analisar e a Referência. **Todo recurso novo deve vir com teste.**
+`Tests/MilionTests.cpp` usa `juce::UnitTest` com sinais sintéticos (não depende de gravações). Cobre: teste nulo, afinação neutra e afinação de uma nota desafinada, todos os presets e todas as opções de compressor/delay/reverb/modulação/amp (sem `NaN`, sem passar de 0 dBFS, sem silêncio indevido), salvar/reabrir o estado, Desfazer do Analisar e a Referência. **Todo recurso novo deve vir com teste.** Para rodar só alguns testes: `MILION_TEST=Espaço ./MilionTests` (roda os que têm o trecho no nome).
 
 ### Testes que devem continuar passando
 - **Teste nulo:** com todos os módulos desligados, a saída deve ser idêntica à entrada (resíduo < -80 dB). Roda no CI.

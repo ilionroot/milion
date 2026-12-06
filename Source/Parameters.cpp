@@ -43,6 +43,7 @@ Attr qf()    { return fmt ("", [] (float v) { return juce::String (v, 2); }); }
 Attr ratio() { return fmt (":1", [] (float v) { return juce::String (v, 1) + ":1"; }); }
 Attr secs()  { return fmt ("s", [] (float v) { return juce::String (v, 2) + " s"; }); }
 Attr cents() { return fmt ("cents", [] (float v) { return juce::String (juce::roundToInt (v)) + " c"; }); }
+Attr timesMult() { return fmt ("x", [] (float v) { return juce::String (v, 2) + juce::String::fromUTF8 ("\xc3\x97"); }); }
 Attr semis() { return fmt ("st", [] (float v) { return (std::abs (v - std::round (v)) < 0.05f ? juce::String (juce::roundToInt (v)) : juce::String (v, 1)) + " st"; }); }
 
 struct Builder
@@ -222,6 +223,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (rvbSize, "Tamanho", 0.f, 100.f, 50.f, pct(), 1.f);
     p.f (rvbDamp, "Reverb - corte agudos", freqRange (1000.f, 16000.f), 6500.f, hz());
     p.f (rvbLowCut, "Reverb - corte graves", freqRange (50.f, 1000.f), 250.f, hz());
+    p.f (rvbBassMult, "Reverb - cauda grave", skewed (0.5f, 2.0f, 1.0f, 0.01f), 1.1f, timesMult());
+    p.f (rvbHighMult, "Reverb - cauda aguda", skewed (0.1f, 1.0f, 0.4f, 0.01f), 0.5f, timesMult());
     p.f (rvbMod, "Modulação"_u, 0.f, 100.f, 30.f, pct(), 1.f);
     p.f (rvbDuck, "Reverb - ducking", 0.f, 100.f, 30.f, pct(), 1.f);
     p.f (rvbMix, "Reverb - mistura", 0.f, 100.f, 15.f, pct(), 1.f);

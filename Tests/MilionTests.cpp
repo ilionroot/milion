@@ -1,6 +1,7 @@
 // Testes automatizados do Milion. Rodam no CI (ctest) e localmente:
 //   cmake --build build --target MilionTests && ctest --test-dir build --output-on-failure
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <set>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
 #include "../Source/PluginEditor.h"
@@ -3535,6 +3536,219 @@ public:
     }
 };
 
+// ---------------------------------------------------------------------------------------------
+// Espaço: reverb (decaimento por faixa, estéreo, estabilidade) e dobra.
+namespace space
+{
+using milion::dsp::FdnReverb;
+
+std::array<std::vector<float>, 2> runReverb (const FdnReverb::Settings& s, const std::vector<float>& inL, const std::vector<float>& inR, int extra)
+{
+    FdnReverb rv;
+    rv.prepare (kSr);
+    rv.set (s);
+    const int n = (int) inL.size() + extra;
+    std::array<std::vector<float>, 2> out { std::vector<float> ((size_t) n), std::vector<float> ((size_t) n) };
+    std::vector<float> a (kBlock), b (kBlock), wl (kBlock), wr (kBlock), duck (kBlock, 1.0f);
+    for (int pos = 0; pos < n; pos += kBlock)
+    {
+        const int m = std::min (kBlock, n - pos);
+        for (int i = 0; i < m; ++i)
+        {
+            const size_t k = (size_t) (pos + i);
+            a[(size_t) i] = k < inL.size() ? inL[k] : 0.f;
+            b[(size_t) i] = k < inR.size() ? inR[k] : 0.f;
+        }
+        const float* in[2] = { a.data(), b.data() };
+        float* wet[2] = { wl.data(), wr.data() };
+        rv.process (in, wet, duck.data(), m);
+        for (int i = 0; i < m; ++i) { out[0][(size_t) (pos + i)] = wl[(size_t) i]; out[1][(size_t) (pos + i)] = wr[(size_t) i]; }
+    }
+    return out;
+}
+
+// Tempo de decaimento (RT60) de uma faixa de 1/2 oitava em volta de fc: curva de Schroeder,
+// reta entre -5 e -25 dB, extrapolada para 60 dB.
+double bandRt60 (const std::vector<float>& x, double fc)
+{
+    milion::dsp::Biquad f1, f2;
+    f1.set (milion::dsp::BiquadCoeffs::bandPass (kSr, fc, 2.8));
+    f2.set (milion::dsp::BiquadCoeffs::bandPass (kSr, fc, 2.8));
+    std::vector<double> e (x.size());
+    for (size_t i = 0; i < x.size(); ++i) { const double y = f2.process (f1.process (x[i])); e[i] = y * y; }
+    for (size_t i = e.size() - 1; i-- > 0;) e[i] += e[i + 1];
+    const double total = e[0];
+    double t5 = -1, t25 = -1;
+    for (size_t i = 0; i < e.size(); ++i)
+    {
+        const double db = 10.0 * std::log10 (e[i] / total + 1e-30);
+        if (t5 < 0 && db <= -5.0) t5 = (double) i / kSr;
+        if (t25 < 0 && db <= -25.0) { t25 = (double) i / kSr; break; }
+    }
+    return (t5 < 0 || t25 < 0) ? -1.0 : 3.0 * (t25 - t5);
+}
+
+double correlation (const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to)
+{
+    double ab = 0, aa = 0, bb = 0;
+    for (size_t i = from; i < to; ++i) { ab += (double) a[i] * b[i]; aa += (double) a[i] * a[i]; bb += (double) b[i] * b[i]; }
+    return ab / std::sqrt (aa * bb + 1e-30);
+}
+} // namespace space
+
+class SpaceTests : public juce::UnitTest
+{
+public:
+    SpaceTests() : juce::UnitTest ("Espaço: reverb e dobra"_u, "Milion") {}
+
+    void runTest() override
+    {
+        using namespace space;
+        using milion::dsp::DecayFilter;
+
+        beginTest ("Decaimento por faixa: o filtro de cada linha bate com os tempos pedidos");
+        {
+            DecayFilter f;
+            const double len = 2000;
+            f.set (kSr, len, 3.0, 1.5, 0.5, 250.0, 4000.0);
+            const double gL = DecayFilter::gainFor (kSr, len, 3.0), gM = DecayFilter::gainFor (kSr, len, 1.5), gH = DecayFilter::gainFor (kSr, len, 0.5);
+            expectWithinAbsoluteError (f.magnitude (kSr, 30.0), gL, 0.02 * gL);
+            expectWithinAbsoluteError (f.magnitude (kSr, 1000.0), gM, 0.06 * gM);
+            expectWithinAbsoluteError (f.magnitude (kSr, 18000.0), gH, 0.04 * gH);
+            double worst = 0;
+            for (double hz = 10; hz < 22000; hz *= 1.05) worst = std::max (worst, f.magnitude (kSr, hz));
+            expect (worst < 1.0, "ganho por volta sempre abaixo de 1 (estável)"_u);
+        }
+
+        beginTest ("Linhas do reverb com comprimentos primos e diferentes");
+        {
+            FdnReverb rv; rv.prepare (kSr);
+            for (int type : { 1, 2, 5 })
+            {
+                FdnReverb::Settings s; s.type = type; rv.set (s);
+                std::set<int> seen;
+                for (int k = 0; k < FdnReverb::L; ++k)
+                {
+                    const int v = (int) rv.lineLength (k);
+                    bool prime = v > 2;
+                    for (int d = 2; d * d <= v && prime; ++d) prime = v % d != 0;
+                    expect (prime, "linha " + juce::String (k) + " = " + juce::String (v));
+                    seen.insert (v);
+                }
+                expectEquals ((int) seen.size(), FdnReverb::L);
+            }
+        }
+
+        beginTest ("Tempo de decaimento medido bate com o Decaimento, graves e agudos seguem os multiplicadores");
+        {
+            std::vector<float> imp (64, 0.f); imp[0] = 1.f;
+            for (int type : { FdnReverb::Hall, FdnReverb::Room, FdnReverb::Plate })
+            {
+                FdnReverb::Settings s; s.type = type; s.decayS = 2.0f; s.predelayMs = 0; s.lowCutHz = 20; s.mod01 = 0.3f;
+                s.bassMult = 1.0f; s.highMult = 1.0f; s.dampHz = 4000;
+                auto flat = runReverb (s, imp, imp, (int) (kSr * 5));
+                const double t1k = bandRt60 (flat[0], 1000.0);
+                const juce::String nm = "tipo " + juce::String (type) + ": ";
+                expect (t1k > 1.6 && t1k < 2.5, nm + "RT60 em 1 kHz = " + juce::String (t1k, 2) + " s (pedido 2 s)");
+
+                s.bassMult = 2.0f; s.highMult = 0.35f; s.dampHz = 3000;
+                auto shaped = runReverb (s, imp, imp, (int) (kSr * 8));
+                const double lo = bandRt60 (shaped[0], 90.0), mid = bandRt60 (shaped[0], 1000.0), hi = bandRt60 (shaped[0], 9000.0);
+                expect (lo > 1.5 * mid, nm + "graves 2x: " + juce::String (lo, 2) + " s contra " + juce::String (mid, 2) + " s");
+                expect (hi > 0 && hi < 0.6 * mid, nm + "agudos 0,35x: " + juce::String (hi, 2) + " s contra " + juce::String (mid, 2) + " s");
+            }
+        }
+
+        beginTest ("Cauda estéreo: esquerda e direita descorrelacionadas mesmo com entrada mono"_u);
+        {
+            juce::Random rnd (7);
+            std::vector<float> burst ((size_t) (kSr * 0.05));
+            for (auto& v : burst) v = 0.3f * (rnd.nextFloat() * 2 - 1);
+            for (int type : { FdnReverb::Plate, FdnReverb::Room, FdnReverb::Hall, FdnReverb::Cathedral })
+            {
+                FdnReverb::Settings s; s.type = type; s.decayS = 2.0f; s.predelayMs = 0;
+                auto o = runReverb (s, burst, burst, (int) (kSr * 2));
+                const double c = correlation (o[0], o[1], (size_t) (kSr * 0.15), (size_t) (kSr * 1.5));
+                expect (std::abs (c) < 0.35, "tipo " + juce::String (type) + ": correlação "_u + juce::String (c, 2));
+            }
+        }
+
+        beginTest ("Reflexões iniciais: Sala tem energia nos primeiros 50 ms, Plate não precisa delas"_u);
+        {
+            std::vector<float> imp (64, 0.f); imp[0] = 1.f;
+            FdnReverb::Settings s; s.type = FdnReverb::Room; s.predelayMs = 0; s.lowCutHz = 20;
+            auto o = runReverb (s, imp, imp, (int) (kSr * 0.06));
+            double early = 0;
+            for (size_t i = 0; i < (size_t) (kSr * 0.05); ++i) early += o[0][i] * o[0][i];
+            expect (early > 1e-3, "energia inicial " + juce::String (early));
+        }
+
+        beginTest ("Estável no extremo: Catedral, 10 s, graves 2x, sem estourar nem travar"_u);
+        {
+            juce::Random rnd (11);
+            std::vector<float> noise ((size_t) kSr);
+            for (auto& v : noise) v = 0.5f * (rnd.nextFloat() * 2 - 1);
+            for (int type : { FdnReverb::Cathedral, FdnReverb::Plate, FdnReverb::Shimmer })
+            {
+                FdnReverb::Settings s; s.type = type; s.decayS = 10.0f; s.bassMult = 2.0f; s.highMult = 1.0f; s.size01 = 1.0f; s.mod01 = 1.0f;
+                auto o = runReverb (s, noise, noise, (int) (kSr * 20));
+                float peak = 0; bool finite = true;
+                for (int c = 0; c < 2; ++c) for (float v : o[(size_t) c]) { finite = finite && std::isfinite (v); peak = std::max (peak, std::abs (v)); }
+                expect (finite, "sem NaN");
+                expect (peak < 4.0f, "pico " + juce::String (peak));
+                double first = 0, last = 0;
+                for (size_t i = (size_t) (kSr * 1.5); i < (size_t) (kSr * 2.5); ++i) first += o[0][i] * o[0][i];
+                for (size_t i = o[0].size() - (size_t) kSr; i < o[0].size(); ++i) last += o[0][i] * o[0][i];
+                expect (last < first * 0.1, "a cauda cai depois que a entrada para");
+            }
+        }
+
+        beginTest ("Dobra: desafinação nunca passa do pedido e o movimento não se repete"_u);
+        {
+            milion::dsp::Doubler d;
+            d.prepare (kSr);
+            for (float cents : { 4.f, 8.f, 30.f })
+            {
+                d.set (0.5f, 0.8f, cents, 18.f);
+                const int n = (int) (kSr * 12);
+                std::vector<float> l ((size_t) kBlock, 0.1f), r ((size_t) kBlock, 0.1f);
+                std::array<std::vector<double>, 2> traj;
+                for (int pos = 0; pos < n; pos += kBlock)
+                {
+                    float* io[2] = { l.data(), r.data() };
+                    for (int i = 0; i < kBlock; ++i)
+                    {
+                        d.process (io, 1);
+                        for (size_t k = 0; k < 2; ++k) traj[k].push_back (d.currentDelay (k));
+                    }
+                }
+                const double maxDev = std::pow (2.0, cents / 1200.0) - 1.0;
+                for (size_t k = 0; k < 2; ++k)
+                {
+                    double worst = 0, minD = 1e9;
+                    for (size_t i = 1; i < traj[k].size(); ++i)
+                    {
+                        worst = std::max (worst, std::abs (traj[k][i] - traj[k][i - 1]));
+                        minD = std::min (minD, traj[k][i]);
+                    }
+                    expect (worst <= maxDev * 1.05, juce::String (cents) + " cents: desvio "_u + juce::String (worst / maxDev, 2) + "x do pedido");
+                    expect (worst >= maxDev * 0.3, "chega perto do desvio pedido");
+                    expect (minD >= 18.0 * (k == 0 ? 1.0 : 1.37) * 0.001 * kSr - 1.0, "nunca abaixo do atraso escolhido");
+                    // Um seno a 0,6 Hz se repetiria a cada ~1,64 s: aqui o trecho seguinte é diferente.
+                    const size_t lag = (size_t) (kSr / 0.61);
+                    double diff = 0, span = 0;
+                    for (size_t i = 0; i + lag < traj[k].size(); i += 64)
+                    { diff += std::abs (traj[k][i + lag] - traj[k][i]); span = std::max (span, traj[k][i]); }
+                    diff /= (double) ((traj[k].size() - lag) / 64);
+                    expect (diff > 0.1 * d.excursionSamples (k), "movimento não periódico"_u);
+                }
+            }
+        }
+    }
+};
+
+
+static SpaceTests spaceTests;
 static InterfaceTests interfaceTests;
 static WindowAndHelpTests windowAndHelpTests;
 static NullTests nullTests;
@@ -3574,7 +3788,16 @@ int main()
         void logMessage (const juce::String& m) override { std::cout << m.toStdString() << std::endl; }
     } runner;
     runner.setAssertOnFailure (false);
-    runner.runTestsInCategory ("Milion");
+    // MILION_TEST=trecho roda só os testes cujo nome contém o trecho (para iterar rápido).
+    if (const char* only = std::getenv ("MILION_TEST"); only != nullptr && *only != 0)
+    {
+        juce::Array<juce::UnitTest*> sel;
+        for (auto* t : juce::UnitTest::getTestsInCategory ("Milion"))
+            if (t->getName().containsIgnoreCase (only)) sel.add (t);
+        runner.runTests (sel);
+    }
+    else
+        runner.runTestsInCategory ("Milion");
     int failures = 0;
     for (int i = 0; i < runner.getNumResults(); ++i)
         failures += runner.getResult (i)->failures;
