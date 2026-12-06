@@ -100,9 +100,13 @@ private:
     juce::TextButton recordButton { "Gravar melodia" }, snapButton { "Encaixar na escala" },
                      resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" },
                      undoEditButton { "Desfazer" }, redoEditButton { "Refazer" }, centerButton { "Corrigir centro" };
-    juce::Slider flattenSlider, centerSlider;
+    juce::Slider centerSlider;
+    // Ajustes por nota: Deriva, Vibrato, Volume e Formante (selecionadas ou todas).
+    std::array<juce::Slider, 4> noteSliders;
+    std::array<juce::Label, 4> noteSliderLabels;
     void updateEditHistoryButtons();
-    juce::Label flattenLabel, liveLabel, flattenHintL, flattenHintR;
+    void refreshNoteSliders();
+    juce::Label flattenLabel, liveLabel;
 
     // Página Harmonias
     juce::Component harmPage;

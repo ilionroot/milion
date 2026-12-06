@@ -11,7 +11,7 @@ Mapa do que ainda pode entrar, módulo por módulo. As referências de mercado u
 |---|---|---|
 | **Modo "um botão"** | Aba **Simples**: 5 macros (Presença, Rouquidão, Espaço, Brilho, Controle) por cima de toda a cadeia, como o VOXA. | #8 |
 | **Desfazer/Refazer no piano-roll** | Aba Afinação, modo manual: botões e Cmd+Z / Cmd+Shift+Z. | #9 |
-| **Macros de correção** | "Corrigir centro" (com porcentagem) e "Firmeza das notas" (deriva), nas notas selecionadas ou em todas. | #9 |
+| **Macros de correção** | "Corrigir centro" (com porcentagem) e Deriva, Vibrato, Volume e Formante por nota, nas notas selecionadas ou em todas. | #9 |
 | **Vocal rider e de-breath** | Bloco **Nivelador e respiração** da aba Mix, antes do compressor. | #10 |
 | **Harmonias automáticas** | Aba **Harmonias**: até 3 vozes no tom (3ª, 5ª, oitava...), com volume, pan, formante e humanizar; modo MIDI opcional. | #11 |
 | **Windows e Linux** | VST3 e app independente; instaladores `.exe`/`.zip` (Windows) e `.tar.gz` (Linux) gerados pelo CI depois de cada merge na `main`. | #12, #18 |

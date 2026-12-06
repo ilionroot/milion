@@ -1124,6 +1124,9 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             e->setAttribute ("s", n.start); e->setAttribute ("e", n.end);
             e->setAttribute ("d", n.detected); e->setAttribute ("t", n.target);
             e->setAttribute ("f", n.flatten); e->setAttribute ("on", n.enabled);
+            e->setAttribute ("v", n.vibrato);
+            if (n.gainDb != 0) e->setAttribute ("g", n.gainDb);
+            if (n.formant != 0) e->setAttribute ("fm", n.formant);
             if (n.forced) e->setAttribute ("forcada", true);
         }
     }
@@ -1219,6 +1222,10 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
             n.start = e->getDoubleAttribute ("s"); n.end = e->getDoubleAttribute ("e");
             n.detected = (float) e->getDoubleAttribute ("d"); n.target = (float) e->getDoubleAttribute ("t");
             n.flatten = (float) e->getDoubleAttribute ("f"); n.enabled = e->getBoolAttribute ("on", true);
+            // Projetos antigos: a "firmeza" tirava deriva e vibrato juntos.
+            n.vibrato = (float) e->getDoubleAttribute ("v", 1.0 - n.flatten);
+            n.gainDb = (float) e->getDoubleAttribute ("g", 0.0);
+            n.formant = (float) e->getDoubleAttribute ("fm", 0.0);
             n.forced = e->getBoolAttribute ("forcada", false);
             loaded.push_back (n);
         }

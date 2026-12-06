@@ -99,9 +99,40 @@ struct PitchNote
     double start = 0, end = 0;    // segundos na linha do tempo da DAW
     float detected = 60;          // altura média cantada (MIDI)
     float target = 60;            // altura desejada (MIDI)
-    float flatten = 0.0f;         // 0 = só move a nota, 1 = afina reto no alvo
+    float flatten = 0.0f;         // deriva: 0 = mantém os deslizes lentos, 1 = centra tudo no alvo
     bool enabled = true;
     bool forced = false;          // criada à mão (onde o detector não gerou nota)
+    float vibrato = 1.0f;         // vibrato (oscilação rápida): 0 = reto, 1 = como cantou, 2 = o dobro
+    float gainDb = 0.0f;          // volume da nota
+    float formant = 0.0f;         // formante da nota (semitons, soma com o Formante geral)
+
+    static constexpr float kMaxGainDb = 12.f, kMaxFormant = 6.f, kMaxVibrato = 2.f;
+
+    // Altura corrigida: a curva cantada se divide em deriva (lenta, < ~2,5 Hz) e vibrato (o resto).
+    // sung = altura cantada agora, slow = a mesma altura passada pelo DriftFilter.
+    float corrected (float sung, float slow) const
+    {
+        return target + (slow - detected) * (1.0f - flatten) + (sung - slow) * vibrato;
+    }
+};
+
+// Separa a deriva (variação lenta da altura) do vibrato: dois passa-baixas de 1 polo em 2,5 Hz.
+// Em 5,5 Hz (vibrato típico) sobra ~1/8 da oscilação; a deriva passa inteira. É reiniciado no
+// começo de cada nota, para a escorregada de entrada não contaminar a nota toda.
+struct DriftFilter
+{
+    static constexpr float kHz = 2.5f;
+    float a = 0, b = 0;
+    bool started = false;
+    void reset() { started = false; }
+    float process (float m, float dt)
+    {
+        if (! started) { a = b = m; started = true; return m; }
+        const float k = 1.0f - std::exp (-2.0f * (float) kPi * kHz * dt);
+        a += (m - a) * k;
+        b += (a - b) * k;
+        return b;
+    }
 };
 
 class NoteStore
@@ -235,6 +266,13 @@ public:
         return true;
     }
     bool hasAudio() const { return audioStarted.load() && audioLen.load() > 0; }
+    // Cópia do áudio gravado (para a análise pYIN depois de parar de gravar).
+    std::vector<float> copyAudio() const
+    {
+        if (! hasAudio()) return {};
+        return std::vector<float> (audio.begin(), audio.begin() + audioLen.load());
+    }
+    double audioSampleRate() const { return audioSr; }
     double audioStartTime() const { return audioStart; }
     double audioEndTime() const { return audioStart + (double) audioLen.load() / std::max (1.0, audioSr); }
     void push (double t, float midi, float rms)
@@ -367,7 +405,7 @@ public:
         float speedMs = 40, humanize = 0.4f, toleranceCents = 10, amount = 1, vibrato = 0.6f, transpose = 0;
     };
 
-    void reset() { currentNote = -1; held = 0; corr = 0; centre = 0; unvoicedTime = 1; wasVoiced = false; }
+    void reset() { currentNote = -1; held = 0; corr = 0; centre = 0; unvoicedTime = 1; wasVoiced = false; drift.reset(); driftNoteStart = -1; noteGainDb = noteFormant = 0; }
 
     // dt: segundos desde a última chamada. hostTime: tempo da DAW (se tocando).
     float update (const YinDetector::Result& r, float dt, const Settings& s, std::optional<double> hostTime, NoteStore& store)
@@ -392,9 +430,13 @@ public:
                 else if (! hostTime) lastFound = false;
                 if (lastFound)
                 {
-                    desired = (lastNote.target - m) * lastNote.flatten + (lastNote.target - lastNote.detected) * (1 - lastNote.flatten);
+                    if (lastNote.start != driftNoteStart) { drift.reset(); driftNoteStart = lastNote.start; }
+                    const float slow = drift.process (m, dt);
+                    desired = lastNote.corrected (m, slow) - m;
                     lastTarget = m + desired;
+                    noteGainDb = lastNote.gainDb; noteFormant = lastNote.formant;
                 }
+                else { noteGainDb = 0; noteFormant = 0; driftNoteStart = -1; }
             }
             else
             {
@@ -423,11 +465,21 @@ public:
             if (unvoicedTime > 0.1f) { currentNote = -1; wasVoiced = false; }
             corr += (0.0f - corr) * (1.0f - std::exp (-dt / 0.05f));
             lastDetected = -1;
+            drift.reset(); driftNoteStart = -1;
+            // Volume/formante da nota continuam nas consoantes dentro dela (só a altura não existe).
+            if (s.manual && hostTime)
+            {
+                PitchNote n; bool found = false;
+                if (store.find (*hostTime, n, found)) { noteGainDb = found ? n.gainDb : 0; noteFormant = found ? n.formant : 0; }
+            }
+            else { noteGainDb = 0; noteFormant = 0; }
         }
+        if (! s.manual) { noteGainDb = 0; noteFormant = 0; }
         return corr * s.amount + s.transpose;
     }
 
     float lastDetected = -1, lastTarget = -1;
+    float noteGainDb = 0, noteFormant = 0; // da nota manual tocando agora
 
     static int nearestAllowed (float m, int key, int mask)
     {
@@ -451,6 +503,8 @@ private:
     float held = 0, corr = 0, centre = 0, unvoicedTime = 1;
     bool wasVoiced = false, lastFound = false;
     PitchNote lastNote;
+    DriftFilter drift;
+    double driftNoteStart = -1;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -639,7 +693,7 @@ public:
         aaf.reset(); smooth.reset();
         std::fill (decRing.begin(), decRing.end(), 0.f); decPos = 0;
         tIn = 0; hopCount = 0; lastMark = 0; marks.clear();
-        corrector.reset(); guard.reset(); planner.reset(); ratio = 1; currentPeriod = (float) (0.005 * sr);
+        corrector.reset(); guard.reset(); planner.reset(); ratio = 1; noteGain = 1; noteFormant = 0; currentPeriod = (float) (0.005 * sr);
         hRatio.fill (1); hGain.fill (0);
     }
 
@@ -719,6 +773,7 @@ private:
     {
         int64_t t; float period; float ratio;
         std::array<float, kHarmony> hRatio, hGain; // razão e volume de cada voz extra neste ponto
+        float gain = 1, ff = 1;                     // volume e formante da nota manual (voz principal)
     };
     struct Voice { std::vector<float> out, w; double next = 0; size_t head = 0; bool synced = false; };
 
@@ -750,6 +805,12 @@ private:
         const float semis = corrector.update (r, dt, settings, ht, *notes);
         ratio = std::clamp (std::pow (2.0f, semis / 12.0f), 0.5f, 2.0f);
         shiftSemis.store (semis);
+        {
+            // Volume e formante por nota (edição manual), suavizados para não estalar na troca de nota.
+            const float k = 1.0f - std::exp (-dt / 0.015f);
+            noteGain += (dbToGain (corrector.noteGainDb) - noteGain) * k;
+            noteFormant += (corrector.noteFormant - noteFormant) * k;
+        }
         detectedMidi.store (corrector.lastDetected);
         targetMidi.store (corrector.lastTarget);
 
@@ -802,7 +863,7 @@ private:
                 }
                 if (bt - lastMark >= (int64_t) (period * 0.7f)) cand = bt;
             }
-            marks.push_back ({ cand, period, ratio, hRatio, hGain });
+            marks.push_back ({ cand, period, ratio, hRatio, hGain, noteGain, std::pow (2.0f, noteFormant / 12.0f) });
             lastMark = cand;
         }
         // Descarta marcas muito antigas (as que nenhuma voz usa mais).
@@ -838,16 +899,17 @@ private:
                 ++v.head;
             if (v.head + 1 >= marks.size()) break; // espera a próxima marca para saber o passo exato
             const Mark& m = marks[v.head];
+            const float ffv = voice == 0 ? ff * m.ff : ff;
             const int P = std::max (16, (int) std::lround (m.period));
-            if (m.t + (int64_t) (P * std::max (1.0f, ff)) + 2 > limit || (int64_t) v.next + P > limit) break;
+            if (m.t + (int64_t) (P * std::max (1.0f, ffv)) + 2 > limit || (int64_t) v.next + P > limit) break;
 
             const float r = voice == 0 ? m.ratio : m.hRatio[(size_t) voice - 1];
-            const float g = voice == 0 ? 1.0f : m.hGain[(size_t) voice - 1];
+            const float g = voice == 0 ? m.gain : m.hGain[(size_t) voice - 1];
             const int64_t ts = (int64_t) std::lround (v.next);
             for (int k = -P; k <= P; ++k)
             {
                 const float w = 0.5f + 0.5f * std::cos ((float) kPi * (float) k / (float) P);
-                const double src = (double) m.t + (double) k * ff;
+                const double src = (double) m.t + (double) k * ffv;
                 const int64_t i0 = (int64_t) std::floor (src);
                 const float frac = (float) (src - (double) i0);
                 const float val = inRing[(size_t) (i0 & ringMask)] * (1 - frac) + inRing[(size_t) ((i0 + 1) & ringMask)] * frac;
@@ -874,7 +936,7 @@ private:
     std::vector<Mark> marks;
     int hop = 256, maxPeriod = 630, latency = 2400, hopCount = 0, samplesInBlock = 0;
     int64_t tIn = 0, lastMark = 0;
-    float ratio = 1, currentPeriod = 220;
+    float ratio = 1, currentPeriod = 220, noteGain = 1, noteFormant = 0;
     std::array<float, kHarmony> hRatio { 1, 1, 1 }, hGain { 0, 0, 0 };
     bool harmonyRunning = false;
     std::optional<double> blockHostTime;

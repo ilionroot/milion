@@ -26,8 +26,13 @@ public:
     void clearAll();
     void snapToScale();
     void resetTargets();
-    void setFlattenForSelection (float v);
-    float selectionFlatten() const;
+    // Ajustes por nota (selecionadas ou todas): deriva 0..1, vibrato 0..2, volume dB, formante semitons.
+    enum class NoteField { Drift = 0, Vibrato, Gain, Formant };
+    void setFieldForSelection (NoteField f, float v);
+    float selectionField (NoteField f) const;
+    static float& field (dsp::PitchNote& n, NoteField f);
+    void setFlattenForSelection (float v) { setFieldForSelection (NoteField::Drift, v); }
+    float selectionFlatten() const { return selectionField (NoteField::Drift); }
     int numSelected() const { return (int) selected.size(); }
 
     // Desfazer/Refazer das edições de notas (Cmd+Z / Cmd+Shift+Z ou botões).
@@ -80,7 +85,7 @@ private:
     void pushUndo (int tag = 0);  // guarda o estado atual das notas antes de uma edição
     void historyChanged();
 
-    enum UndoTag { tagNone = 0, tagFlatten, tagCenter };
+    enum UndoTag { tagNone = 0, tagFlatten, tagCenter, tagVibrato, tagGain, tagFormant };
 
     MilionProcessor& proc;
     std::vector<dsp::CaptureFrame> trace;      // melodia captada, ordenada no tempo
