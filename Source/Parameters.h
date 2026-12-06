@@ -167,6 +167,7 @@ namespace id
 
     MILION_ID (rvbOn) MILION_ID (rvbType) MILION_ID (rvbPredelay) MILION_ID (rvbDecay) MILION_ID (rvbSize)
     MILION_ID (rvbDamp) MILION_ID (rvbLowCut) MILION_ID (rvbMod) MILION_ID (rvbDuck) MILION_ID (rvbMix)
+    MILION_ID (rvbBassMult) MILION_ID (rvbHighMult)
 
     MILION_ID (width) MILION_ID (limOn) MILION_ID (limCeiling)
     MILION_ID (veqOn)

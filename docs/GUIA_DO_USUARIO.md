@@ -131,9 +131,9 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Amp** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
 | **Punch** | Compressão paralela: mais firmeza sem perder a naturalidade. |
-| **Dobra** | Doubler: voz dobrada e mais larga. Desafinar e Atraso ficam no gráfico do bloco. |
+| **Dobra** | Doubler: voz dobrada e mais larga, como um segundo take: a desafinação e o atraso de cada cópia andam devagar e sem repetir. Desafinar e Atraso ficam no gráfico do bloco. |
 | **Delay** | Eco sincronizado com a música. Tipos Digital, Fita, Analógico e Reverso; *Ducking* abaixa o eco enquanto você canta. |
-| **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. |
+| **Reverb** | Ambiente. 9 tipos, de Plate e Sala a Catedral, Mola, Shimmer e Gated. Cauda estéreo com reflexões iniciais nas salas; no gráfico do bloco, **Cauda grave** e **Cauda aguda** dizem quanto graves e agudos duram em relação ao Decaimento (graves mais longos encorpam, agudos mais curtos deixam a cauda natural). |
 | **Saída** | Volume final (vale para o som todo), Processado, largura estéreo e Proteção contra estouro (com o Teto). **Processado** abaixo de 100% mistura a voz já limpa, nivelada e afinada (sem compressor, EQ de tom, harmonias e efeitos): assim nunca volta a voz desafinada, o ruído ou a voz principal no "Ouvir só as harmonias". |
 
 ### Edição manual (gráficos)
@@ -149,7 +149,7 @@ Todos os blocos da página Mix têm um **ícone de gráfico** no cabeçalho, ao 
 - **Ruído e gate**: curva do gate com limiar e atenuação. A linha verde é o piso de ruído aprendido; no modo adaptativo o limiar nunca fica abaixo do piso + 8 dB.
 - **De-esser**: arraste o ponto principal para escolher a frequência (horizontal) e o limiar (vertical); o segundo ponto define a redução máxima. A curva verde mostra quanto ele está abaixando agora.
 - **Delay**: cada barra é uma repetição. Arraste a primeira para mudar o tempo (com "Sincronizar" ligado ela pula entre as divisões da música) e a mistura; a segunda define quanto cada repetição cai. Embaixo ficam os cortes de grave e de agudo das repetições (Fita e Analógico limitam o agudo).
-- **Reverb**: a cauda no tempo. O primeiro ponto muda o pré-atraso e a mistura; o do meio da queda muda o decaimento. Embaixo, os cortes de grave e de agudo da cauda.
+- **Reverb**: a cauda no tempo. O primeiro ponto muda o pré-atraso e a mistura; o do meio da queda muda o decaimento. As linhas tracejadas mostram quanto duram os graves e os agudos. Embaixo, os cortes de grave e de agudo da cauda.
 - **Modulação**: a onda do LFO. Arraste o pico para mudar a velocidade (horizontal) e a profundidade (vertical); a barra à direita é a mistura. A linha verde é o lado direito.
 - **Amp** (só no Violão/Guitarra): à esquerda a curva de saturação do tipo escolhido (arraste para cima = mais drive); à direita o timbre com agudos, médios e gabinete (arraste os pontos em 5 kHz e 750 Hz).
 - **Rouquidão**: a faixa onde ela age (arraste o pico para frequência e mistura, o ponto lateral para a largura) e a curva de saturação (rouquidão).

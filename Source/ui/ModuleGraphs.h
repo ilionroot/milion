@@ -859,11 +859,37 @@ protected:
         if (type == 8)
             caption (g, proc.apvts.getRawParameterValue (id::source)->load() > 0.5f ? "Gated (anos 80): a cauda é cortada logo que o som para"_u : "Gated (anos 80): a cauda é cortada logo que a voz para"_u, area.reduced (12, 8).removeFromTop (14), juce::Justification::centredRight);
 
+        // Caudas dos graves e dos agudos (Cauda grave / Cauda aguda): retas finas com o próprio tempo.
+        if (type != 8)
+        {
+            const float tLow = dS * raw (id::rvbBassMult), tHigh = dS * raw (id::rvbHighMult);
+            auto line = [&] (float t60, juce::Colour c, const juce::String& label)
+            {
+                const float tEnd = juce::jmin (p0 + 1000.f * t60 * 1.2f, 10200.f);
+                const float dbEnd = juce::jmax (-72.f, m - 60.f * (tEnd - p0) / (1000.f * t60));
+                g.setColour (c.withAlpha (on ? 0.85f : 0.4f));
+                juce::Path pth; // eixo do tempo não é linear: a reta em dB vira curva, como a cauda
+                pth.startNewSubPath (tx.toPx (p0), yDb.toPx (m));
+                for (int i = 1; i <= 60; ++i)
+                {
+                    const float t = p0 + (tEnd - p0) * (float) i / 60.f;
+                    pth.lineTo (tx.toPx (t), yDb.toPx (juce::jmax (-72.f, m - 60.f * (t - p0) / (1000.f * t60))));
+                }
+                const float dashes[] = { 4.f, 3.f };
+                juce::PathStrokeType (1.2f).createDashedStroke (pth, pth, dashes, 2);
+                g.fillPath (pth);
+                caption (g, label, { tx.toPx (tEnd) - 60, yDb.toPx (dbEnd) - 14, 60, 12 }, juce::Justification::centredRight, c);
+            };
+            line (tLow, colours::text, "graves");
+            line (tHigh, colours::dim.brighter (0.4f), "agudos");
+        }
+
         strip.draw (g, "FILTROS DA CAUDA", lowCut.get(), damp.get(), damp.get(), on);
     }
 
 private:
     float mixDb() const { return juce::jmax (-60.f, 20.f * std::log10 (juce::jmax (0.001f, mix.get() / 100.f))); }
+    float raw (const char* pid) const { return proc.apvts.getRawParameterValue (pid)->load(); }
 
     MilionProcessor& proc;
     ParamLink pre, decay, mix, lowCut, damp;

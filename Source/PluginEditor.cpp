@@ -51,7 +51,8 @@ static void buildReverbPanel (ModulePanel& m)
 {
     m.combo (id::rvbType)
      .knob (id::rvbMix, "Mistura").knob (id::rvbDecay, "Decaimento").knob (id::rvbPredelay, "Pré-atraso"_u).knob (id::rvbSize, "Tamanho")
-     .knob (id::rvbDamp, "Corta agudos").knob (id::rvbLowCut, "Corta graves").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
+     .knob (id::rvbDamp, "Corta agudos").knob (id::rvbLowCut, "Corta graves")
+     .knob (id::rvbBassMult, "Cauda grave").knob (id::rvbHighMult, "Cauda aguda").knob (id::rvbMod, "Modulação"_u).knob (id::rvbDuck, "Ducking");
 }
 
 static void buildTexturePanel (ModulePanel& m)
@@ -358,7 +359,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panels[Modulacao]->setSecondary ({ id::chDepth, id::chWidth });
     panels[Dobra]->setSecondary ({ id::dblDetune, id::dblDelay });
     panels[Delay]->setSecondary ({ id::dlyPingPong, id::dlyDuck, id::dlyHP, id::dlyLP });
-    panels[Reverb]->setSecondary ({ id::rvbPredelay, id::rvbSize, id::rvbDamp, id::rvbLowCut, id::rvbMod, id::rvbDuck });
+    panels[Reverb]->setSecondary ({ id::rvbPredelay, id::rvbSize, id::rvbDamp, id::rvbLowCut, id::rvbBassMult, id::rvbHighMult, id::rvbMod, id::rvbDuck });
     panels[Rider]->setSecondary ({ id::riderRange, id::riderSpeed, id::breathSens, id::breathListen });
     // A modulação é pouco usada na voz: fica recolhida até ser ligada ou aberta.
     panels[Modulacao]->setCollapsible (true);

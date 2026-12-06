@@ -262,6 +262,7 @@ void MilionProcessor::updateModules()
     dlyMix01 = macros.delayMix01 (p (id::dlyMix) / 100.f);
     rs.type = choice (id::rvbType); rs.predelayMs = p (id::rvbPredelay); rs.decayS = mr.decayS;
     rs.size01 = p (id::rvbSize) / 100.f; rs.dampHz = p (id::rvbDamp); rs.lowCutHz = p (id::rvbLowCut); rs.mod01 = p (id::rvbMod) / 100.f;
+    rs.bassMult = p (id::rvbBassMult); rs.highMult = p (id::rvbHighMult);
     reverb.set (rs);
 
     std::array<VeqBandSettings, kVeqBands> vb;
