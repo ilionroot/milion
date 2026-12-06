@@ -11,6 +11,10 @@ struct VeqBandSettings
     bool on = false;
     int type = 0;
     float freq = 1000.f, gainDb = 0.f, q = 1.f;
+    // Dinâmica: o ganho só aparece quando a faixa da banda passa do limiar (como o EQ dinâmico do
+    // Pro-Q). "gainDb" vira o máximo: 0 abaixo do limiar, o ganho todo kDynSpanDb acima dele.
+    bool dynamic = false;
+    float threshDb = -30.f;
 };
 
 // EQ paramétrico de bandas livres, com transições suaves para poder arrastar os pontos sem estalos.
@@ -33,6 +37,11 @@ public:
         }
     }
     static bool usesGain (int type) { return type == Bell || type == LowShelf || type == HighShelf; }
+    static constexpr float kDynSpanDb = 10.0f;
+    // Quanto do ganho a banda dinâmica aplica para um nível da faixa (0..1).
+    static float dynamicAmount (float levelDb, float threshDb) { return std::clamp ((levelDb - threshDb) / kDynSpanDb, 0.0f, 1.0f); }
+    // Ganho que está sendo aplicado agora em cada banda (dB): para o gráfico mostrar as dinâmicas.
+    float currentGainDb (int band) const { const auto& s = state[(size_t) band]; return s.cur.gainDb * (s.cur.dynamic ? s.dynAmt : 1.0f); }
 
     // Resposta (dB) de uma banda numa frequência: usada pelo gráfico.
     static double bandResponseDb (double sr, const VeqBandSettings& b, double hz)
@@ -46,6 +55,8 @@ public:
         sr = sampleRate;
         // Constante de tempo ~25 ms, atualizada a cada kStep amostras.
         smooth = 1.0f - std::exp (-(float) kStep / (0.025f * (float) sr));
+        dynAtt = std::exp (-(float) kStep / (0.005f * (float) sr));  // banda dinâmica entra em ~5 ms
+        dynRel = std::exp (-(float) kStep / (0.12f * (float) sr));   // e sai em ~120 ms
         for (auto& s : state) { s.cur = s.target; s.wet = s.target.on ? 1.f : 0.f; s.reset(); s.update (sr); }
         primed = true;
     }
@@ -82,6 +93,21 @@ public:
             const int len = std::min (kStep, n - start);
             for (auto& s : state)
             {
+                if (s.target.dynamic && usesGain (s.target.type) && s.target.on)
+                {
+                    // Detector: a faixa da banda (passa-banda na frequência e largura dela), em dB.
+                    float pk = 0;
+                    for (int i = 0; i < len; ++i)
+                    {
+                        float x = 0;
+                        for (int c = 0; c < numCh; ++c) x += data[c][start + i];
+                        const float b = s.det.process (x / (float) numCh);
+                        pk = std::max (pk, s.env.process (std::abs (b)));
+                    }
+                    const float want = dynamicAmount (gainToDb (pk), s.target.threshDb);
+                    s.dynAmt = want > s.dynAmt ? want + dynAtt * (s.dynAmt - want) : want + dynRel * (s.dynAmt - want);
+                }
+                else s.dynAmt = 1.0f;
                 s.advance (smooth, sr);
                 if (s.isIdentity()) continue;
                 const float w0 = s.wetPrev, w1 = s.wet;
@@ -109,14 +135,20 @@ private:
     struct BandState
     {
         VeqBandSettings target, cur;
-        float wet = 0.f, wetPrev = 0.f;
+        float wet = 0.f, wetPrev = 0.f, dynAmt = 1.f, appliedAmt = -1.f;
         std::array<Biquad, 2> filt;
+        Biquad det;
+        EnvelopeFollower env;
 
-        void reset() { for (auto& f : filt) f.reset(); }
+        void reset() { for (auto& f : filt) f.reset(); det.reset(); env.reset(); }
         void update (double sr)
         {
-            const auto k = VisualEq::coeffs (sr, cur.type, cur.freq, cur.gainDb, cur.q);
+            const float amt = cur.dynamic ? dynAmt : 1.0f;
+            appliedAmt = amt;
+            const auto k = VisualEq::coeffs (sr, cur.type, cur.freq, cur.gainDb * amt, cur.q);
             for (auto& f : filt) f.set (k);
+            det.set (BiquadCoeffs::bandPass (sr, cur.freq, std::max (0.5f, cur.q)));
+            env.setTimes (sr, 2.0, 60.0);
         }
         // Sino/prateleira com ganho zero não muda nada: nem processa (mantém o teste nulo exato).
         bool isIdentity() const
@@ -139,14 +171,16 @@ private:
             approach (cur.freq, target.freq, cur.freq * 1.0e-4f, true);
             approach (cur.q, target.q, cur.q * 1.0e-4f, true);
             approach (cur.gainDb, target.gainDb, 1.0e-3f, false);
-            cur.on = target.on; cur.type = target.type;
+            if (cur.dynamic != target.dynamic || cur.threshDb != target.threshDb) changed = true;
+            cur.on = target.on; cur.type = target.type; cur.dynamic = target.dynamic; cur.threshDb = target.threshDb;
+            if (cur.dynamic && std::abs (dynAmt - appliedAmt) > 2.0e-3f) changed = true;
             if (changed) update (sr);
         }
     };
 
     std::array<BandState, (size_t) NumBands> state;
     double sr = 44100;
-    float smooth = 0.1f;
+    float smooth = 0.1f, dynAtt = 0.5f, dynRel = 0.9f;
     bool primed = false;
 };
 } // namespace milion::dsp

@@ -1087,7 +1087,7 @@ protected:
         g.strokePath (c, juce::PathStrokeType (2.2f));
 
         drawFrame (g, toneArea);
-        caption (g, s.cab == dsp::AmpSim::NoCab ? "TIMBRE (tom e médios, sem gabinete)"_u : "TIMBRE (tom, médios e gabinete)"_u,
+        caption (g, s.cab == dsp::AmpSim::NoCab ? "TIMBRE (tom e médios, sem gabinete)"_u : s.cab == dsp::AmpSim::FileIr ? "TIMBRE (tom e médios; gabinete do arquivo IR)"_u : "TIMBRE (tom, médios e gabinete)"_u,
                  toneArea.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
         for (float hz : { 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f })
         {

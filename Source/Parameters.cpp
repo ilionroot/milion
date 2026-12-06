@@ -187,7 +187,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (ampMid, "Médios do amp"_u, -12.f, 12.f, 0.f, dB(), 0.1f);
     p.f (ampLevel, "Volume do amp", -24.f, 12.f, 0.f, dB(), 0.1f);
     p.f (ampMix, "Mistura do amp", 0.f, 100.f, 100.f, pct(), 1.f);
-    p.c (ampCab, "Gabinete", { "Combo 1x12", "Stack 4x12", "Sem gabinete" }, 0);
+    p.c (ampCab, "Gabinete", { "Combo 1x12", "Stack 4x12", "Sem gabinete", "Arquivo (IR)" }, 0);
 
     // Chorus
     p.b (chOn, "Modulação"_u, false);
@@ -251,6 +251,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         p.f (veqId (b, VeqField::Freq), n + "freq", freqRange (20.f, 20000.f), d.freq, hz());
         p.f (veqId (b, VeqField::Gain), n + "ganho", -18.f, 18.f, 0.f, dB(), 0.1f);
         p.f (veqId (b, VeqField::Q), n + "Q", skewed (0.1f, 18.f, 1.f), d.q, qf());
+        p.b (veqId (b, VeqField::Dyn), n + "dinâmica"_u, false);
+        p.f (veqId (b, VeqField::Thresh), n + "limiar", -60.f, 0.f, -30.f, dB(), 0.1f);
     }
 
     // Harmonias (vozes extras geradas a partir da voz principal)

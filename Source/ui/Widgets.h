@@ -561,6 +561,8 @@ public:
         g.fillRoundedRectangle (r, 6);
     }
 
+    // Largura mínima de cada botão giratório (padrão 56): blocos estreitos usam menos para caber 4 por linha.
+    void setKnobMinWidth (int w) { knobMinW = std::max (30, w); resized(); }
     // Esconde/mostra um controle; o painel se reorganiza.
     void setControlVisible (const juce::String& pid, bool visible)
     {
@@ -610,7 +612,7 @@ public:
         for (auto& k : knobs) if (k->isVisible()) ++n;
         if (n > 0)
         {
-            const int perRow = juce::jlimit (1, 4, std::min (n, (width - 20) / 56));
+            const int perRow = juce::jlimit (1, 4, std::min (n, (width - 20) / knobMinW));
             h += ((n + perRow - 1) / perRow) * 84;
         }
         return h;
@@ -678,7 +680,7 @@ public:
         for (auto& k : knobs) if (k->isVisible()) shown.push_back (k.get());
         const int n = (int) shown.size();
         if (n == 0) return;
-        const int perRow = juce::jlimit (1, 4, std::min (n, r.getWidth() / 56));
+        const int perRow = juce::jlimit (1, 4, std::min (n, r.getWidth() / knobMinW));
         const int rows = (n + perRow - 1) / perRow;
         const int kh = std::min (100, r.getHeight() / rows), kw = r.getWidth() / perRow;
         for (int i = 0; i < n; ++i)
@@ -715,7 +717,7 @@ private:
     std::map<juce::String, juce::Component*> byId;
     Meter* headerMeter = nullptr;
     juce::Component::SafePointer<juce::Component> extra;
-    int extraW = 0;
+    int extraW = 0, knobMinW = 56;
     juce::Colour accent { juce::Colours::transparentBlack };
 };
 } // namespace milion::ui

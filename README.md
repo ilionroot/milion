@@ -27,14 +27,14 @@
 | 🎚️ **Referência** | Carregue o áudio de uma voz ou violão com o som que você quer: o Milion compara com a sua faixa e cria um EQ de 27 faixas, além de ajustar compressão, ambiente, largura e "S" para chegar perto. |
 | 🎯 **Afinação automática e manual** | Tom e escala, velocidade, humanizar, tolerância, vibrato, formante. No modo manual você grava a melodia e arrasta as notas num piano-roll, com **Desfazer/Refazer**, o macro **Corrigir centro** e **prévia** que toca direto na saída do computador. |
 | 🎶 **Harmonias automáticas** | Até 3 vozes extras no tom (3ª, 5ª, oitava...), cada uma com volume, pan, formante e humanizar. Modo MIDI opcional: as notas do teclado definem as vozes. |
-| 📈 **EQ visual com analisador** | Aba **EQ**: arraste os pontos sobre o espectro ao vivo (antes e depois), com 6 bandas livres e os EQs da aba Mix no mesmo gráfico. |
+| 📈 **EQ visual com analisador** | Aba **EQ**: arraste os pontos sobre o espectro ao vivo (antes e depois), com 6 bandas livres (que podem ser dinâmicas) e os EQs da aba Mix no mesmo gráfico. |
 | ✋ **Edição manual com gráficos** | **Ícone de gráfico** em cada bloco da aba Mix: curva do compressor, gate, de-esser, repetições do delay, cauda do reverb, saturação do amp... tudo arrastável. |
 | ⏱️ **Baixa latência para gravar** | Um botão na barra de baixo reduz a latência de ~74 ms para ~32 ms (com afinação) ou 0 ms (sem), para gravar ouvindo o efeito. |
 | 🛡️ **Nunca estoura** | Botão **Proteção** sempre à vista: limitador true peak no fim de tudo, com luz que avisa quando está segurando ou quando estourou. |
 | 🔥 **Rouquidão** | Saturação só na faixa da aspereza vocal: realça a voz rouca sem distorcer o resto. |
-| 🧹 **Limpeza inteligente** | Filtro de graves, anti-pop, anti-zumbido, redução de ruído espectral que aprende sozinha e gate adaptativo. |
+| 🧹 **Limpeza inteligente** | Filtro de graves, anti-pop, anti-zumbido, redução de ruído espectral que aprende sozinha (ou com o botão Aprender) e gate adaptativo. |
 | 🎛️ **Dinâmica e cor** | Compressor com 6 estilos (Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador), de-esser relativo, nivelador (vocal rider) e de-breath, EQ corretivo e de timbre, punch paralelo. |
-| 🎸 **Som de guitarra** | Simulador de amp (Limpo, Crunch, Overdrive, Distorção, Fuzz) com gabinete 1x12 / 4x12. |
+| 🎸 **Som de guitarra** | Simulador de amp (Limpo, Crunch, Overdrive, Distorção, Fuzz) com gabinete 1x12 / 4x12 ou o seu arquivo IR de gabinete. |
 | 🌊 **Espaço e movimento** | Modulação (Chorus, Flanger, Phaser, Vibrato), Delay (Digital, Fita, Analógico, Reverso) e Reverb com decaimento separado para graves e agudos (Plate, Sala, Hall, Câmara, Ambiente, Catedral, Mola, Shimmer, Gated). |
 | 🎤 **Seu microfone** | Perfis de correção para BM-800, lapela Hollyland Lark A1 e Samsung S25 Ultra, ou **crie o seu** desenhando a curva no gráfico; violão de aço ou nylon, microfonado ou plugado. |
 | ⓘ **Explica tudo** | Cada bloco tem um botão ⓘ e cada controle uma dica, em português simples. |

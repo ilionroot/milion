@@ -242,6 +242,26 @@ private:
     milion::dsp::AntiPop antiPop;
     milion::dsp::HumRemover hum;
     milion::dsp::Denoiser denoiser;
+public:
+    // Aprender ruído: ouve 2 s só de ruído (sem cantar) e passa a usar esse perfil como base.
+    void learnNoise() { denoiser.startLearning(); }
+    bool isLearningNoise() const { return denoiser.isLearning(); }
+    bool hasNoiseProfile() const { return denoiser.hasProfile(); }
+    void forgetNoise() { denoiser.forgetProfile(); }
+    std::vector<std::pair<float, float>> noiseProfile() const { return denoiser.getProfile(); }
+
+    // Gabinete por arquivo (IR .wav/.aiff): o som do arquivo vai junto com o projeto.
+    bool loadCabIr (const juce::File& f);
+    void setCabIr (juce::AudioBuffer<float> ir, double irSampleRate, const juce::String& name);
+    void forgetCabIr() { setCabIr ({}, 0, {}); }
+    juce::String getCabIrName() const { const juce::SpinLock::ScopedLockType sl (cabIrLock); return cabIrName; }
+    bool hasCabIr() const { return amp.hasFileIr(); }
+    static juce::File cabIrFolder();
+private:
+    mutable juce::SpinLock cabIrLock;
+    juce::AudioBuffer<float> cabIr;
+    double cabIrSr = 0;
+    juce::String cabIrName;
     milion::dsp::AdaptiveGate gate;
     milion::dsp::ProfileEq micEq, gtrEq;
     milion::dsp::PitchEngine pitch, pitchLow; // normal e baixa latência (as duas prontas, troca sem alocar)

@@ -406,7 +406,7 @@ inline juce::String param (const juce::String& pid, bool guitar)
         { "ampMid", "Realça ou tira os médios do amp."_u },
         { "ampLevel", "Volume do amp (o nível já é automático)."_u },
         { "ampMix", "Mistura do amp com o som limpo."_u },
-        { "ampCab", "Caixa do alto-falante simulada."_u },
+        { "ampCab", "Caixa do alto-falante simulada. \"Arquivo (IR)\" usa um gabinete gravado (IR .wav/.aiff) escolhido no botão IR do bloco Amp."_u },
         { "chMode", "Chorus, Flanger, Phaser ou Vibrato."_u },
         { "dlyMode", "Digital, Fita, Analógico ou Reverso."_u },
         { "chRate", "Velocidade da ondulação."_u },
@@ -492,6 +492,13 @@ inline juce::String param (const juce::String& pid, bool guitar)
         { "macroControl", "Voz mais constante: comprime mais forte, ligando o compressor se precisar."_u },
     };
     auto it = m.find (pid);
-    return it != m.end() ? it->second : juce::String();
+    if (it != m.end()) return it->second;
+    // Bandas do EQ visual (veq1Dyn ... veq6Thr): mesma explicação em todas.
+    if (pid.startsWith ("veq") && pid.endsWith ("Dyn"))
+        return guitar ? "Banda dinâmica: o ganho só entra quando esta faixa passa do Limiar (ex.: cortar um ressoo que só aparece nas notas fortes)."_u
+                      : "Banda dinâmica: o ganho só entra quando esta faixa passa do Limiar (ex.: cortar um 'grito' em 3 kHz que só aparece nas notas fortes)."_u;
+    if (pid.startsWith ("veq") && pid.endsWith ("Thr"))
+        return "A partir de que nível desta faixa a banda dinâmica começa a agir. 10 dB acima dele ela aplica o ganho todo."_u;
+    return {};
 }
 } // namespace milion::help

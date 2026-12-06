@@ -51,6 +51,9 @@ private:
     std::function<void()> pendingPresetChange;
     void showKeyMenu();
     juce::TextButton keyButton;
+    juce::TextButton noiseLearnButton { "Aprender" };
+    juce::TextButton cabIrButton { "IR" };
+    void chooseCabIr();
 private:
     int shownMode = -1;
 
@@ -126,6 +129,7 @@ private:
     juce::Component eqPage;
     milion::ui::EqGraph eqGraph;
     std::unique_ptr<milion::ui::ModulePanel> eqMainPanel;
+    std::vector<std::unique_ptr<juce::Component>> eqDynToggles; // botões "Din" (antes dos painéis: eles apontam para estes)
     std::vector<std::unique_ptr<milion::ui::ModulePanel>> eqBandPanels;
     juce::ComboBox analyzerBox;
     juce::Label analyzerLabel;

@@ -41,23 +41,42 @@ struct BiquadCoeffs
         const double c = P.c, al = P.alpha;
         return norm (1, -2 * c, 1, 1 + al, -2 * c, 1 - al);
     }
+    // Sino e prateleiras "casados" com o filtro analógico (Vicanek, "Matched Second Order Digital
+    // Filters", 2016): os polos vêm do analógico por invariância ao impulso e os zeros são escolhidos
+    // para a magnitude bater com a do analógico em 0 Hz, na frequência central e em Nyquist. Assim a
+    // curva não "achata" perto de 20 kHz como na transformada bilinear (cookbook), e um sino em 12 kHz
+    // soa com a largura que o gráfico mostra.
     static BiquadCoeffs peak (double sr, double f, double q, double gainDb)
+    {
+        if (std::abs (gainDb) < 1.0e-9) return identity();
+        const double A = std::pow (10.0, gainDb / 40.0), Q = std::max (q, 0.05);
+        auto mag2 = [=] (double r) { const double u = 1 - r * r; return (u * u + (r * A / Q) * (r * A / Q)) / (u * u + (r / (A * Q)) * (r / (A * Q))); };
+        return matched (sr, f, 1.0, 1.0 / (2.0 * A * Q), mag2);
+    }
+    static BiquadCoeffs lowShelf (double sr, double f, double q, double gainDb)
+    {
+        if (std::abs (gainDb) < 1.0e-9) return identity();
+        const double A = std::pow (10.0, gainDb / 40.0), Q = std::max (q, 0.05), k = std::sqrt (A) / Q;
+        auto mag2 = [=] (double r) { const double n = A - r * r, d = 1 - A * r * r; return A * A * (n * n + (r * k) * (r * k)) / (d * d + (r * k) * (r * k)); };
+        return matched (sr, f, std::sqrt (1.0 / A), 1.0 / (2.0 * Q), mag2);
+    }
+    static BiquadCoeffs highShelf (double sr, double f, double q, double gainDb)
+    {
+        if (std::abs (gainDb) < 1.0e-9) return identity();
+        const double A = std::pow (10.0, gainDb / 40.0), Q = std::max (q, 0.05), k = std::sqrt (A) / Q;
+        auto mag2 = [=] (double r) { const double n = 1 - A * r * r, d = A - r * r; return A * A * (n * n + (r * k) * (r * k)) / (d * d + (r * k) * (r * k)); };
+        return matched (sr, f, std::sqrt (A), 1.0 / (2.0 * Q), mag2);
+    }
+
+    // Versões do cookbook (transformada bilinear), mantidas para comparação nos testes.
+    static BiquadCoeffs peakBilinear (double sr, double f, double q, double gainDb)
     {
         const auto P = prep (sr, f, q);
         const double c = P.c, al = P.alpha;
         const double A = std::pow (10.0, gainDb / 40.0);
         return norm (1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
     }
-    static BiquadCoeffs lowShelf (double sr, double f, double q, double gainDb)
-    {
-        const auto P = prep (sr, f, q);
-        const double c = P.c, al = P.alpha;
-        const double A = std::pow (10.0, gainDb / 40.0);
-        const double sq = 2 * std::sqrt (A) * al;
-        return norm (A * ((A + 1) - (A - 1) * c + sq), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sq),
-                     (A + 1) + (A - 1) * c + sq, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sq);
-    }
-    static BiquadCoeffs highShelf (double sr, double f, double q, double gainDb)
+    static BiquadCoeffs highShelfBilinear (double sr, double f, double q, double gainDb)
     {
         const auto P = prep (sr, f, q);
         const double c = P.c, al = P.alpha;
@@ -65,6 +84,13 @@ struct BiquadCoeffs
         const double sq = 2 * std::sqrt (A) * al;
         return norm (A * ((A + 1) + (A - 1) * c + sq), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sq),
                      (A + 1) - (A - 1) * c + sq, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sq);
+    }
+
+    // Magnitude (dB) do protótipo analógico de cada tipo numa frequência: o que o filtro deveria dar.
+    static double analogPeakDb (double f0, double q, double gainDb, double f)
+    {
+        const double A = std::pow (10.0, gainDb / 40.0), r = f / f0, u = 1 - r * r;
+        return 10 * std::log10 ((u * u + (r * A / q) * (r * A / q)) / (u * u + (r / (A * q)) * (r / (A * q))));
     }
 
     // Magnitude em dB numa frequência (usada pela interface e pelo assistente).
@@ -79,6 +105,34 @@ struct BiquadCoeffs
     }
 
 private:
+    // Polos do denominador analógico s^2 + 2*zeta*wn*s + wn^2 (wn relativo a f0) por invariância ao
+    // impulso; numerador que iguala |H|^2 ao analógico (mag2, função de f/f0) em 0, f0 e Nyquist.
+    template <typename Mag2>
+    static BiquadCoeffs matched (double sr, double f, double wn, double zeta, Mag2 mag2)
+    {
+        f = std::clamp (f, 10.0, sr * 0.49);
+        const double w0 = 2 * kPi * f / sr, wp = wn * w0;
+        BiquadCoeffs k;
+        const double e = std::exp (-zeta * wp);
+        if (zeta < 1.0) k.a1 = -2 * e * std::cos (wp * std::sqrt (1 - zeta * zeta));
+        else            k.a1 = -2 * e * std::cosh (wp * std::sqrt (zeta * zeta - 1));
+        k.a2 = e * e;
+
+        const double A0 = (1 + k.a1 + k.a2) * (1 + k.a1 + k.a2), A1 = (1 - k.a1 + k.a2) * (1 - k.a1 + k.a2), A2 = -4 * k.a2;
+        const double wm = std::min (w0, 0.9 * kPi); // ponto do meio: a própria frequência (longe de Nyquist)
+        const double p1 = std::sin (wm / 2) * std::sin (wm / 2), p0 = 1 - p1, p2 = 4 * p0 * p1;
+        const double B0 = mag2 (0.0) * A0;
+        const double B1 = mag2 (kPi / w0) * A1;
+        const double Dm = A0 * p0 + A1 * p1 + A2 * p2;
+        const double B2 = (mag2 (wm / w0) * Dm - B0 * p0 - B1 * p1) / p2;
+        const double s0 = std::sqrt (B0), s1 = std::sqrt (B1);
+        const double W = 0.5 * (s0 + s1);
+        k.b1 = 0.5 * (s0 - s1);
+        k.b0 = 0.5 * (W + std::sqrt (std::max (0.0, W * W + B2)));
+        k.b2 = W - k.b0;
+        return k;
+    }
+
     struct Prep { double w, c, s, alpha; };
     static Prep prep (double sr, double f, double q)
     {
