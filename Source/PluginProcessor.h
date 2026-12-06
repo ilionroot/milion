@@ -7,6 +7,7 @@
 #include "dsp/Pitch.h"
 #include "dsp/Effects.h"
 #include "dsp/Assistant.h"
+#include "dsp/CleanupLearn.h"
 #include "dsp/Amp.h"
 #include "dsp/Preview.h"
 #include "dsp/Match.h"
@@ -50,6 +51,11 @@ public:
     milion::dsp::NoteStore notes;
     milion::dsp::PitchCapture capture;
     milion::dsp::Assistant assistant;
+    // Aprender da Limpeza por problema (pop, zumbido, graves ou tudo de uma vez).
+    milion::dsp::CleanupLearner cleanupLearner;
+    void startCleanupLearn (milion::dsp::CleanupProblem problem) { cleanupLearner.start (problem, choice (milion::id::source) == 1); }
+    // Aplica o que foi aprendido (só nos controles do problema pedido; "Desfazer ajuste" volta).
+    juce::String applyCleanupLearn (const milion::dsp::CleanupLearnResult& r);
 
     // Medidores (lidos pela interface).
     // Compressor do Punch (compressão paralela) para uma "Pressão" de 0 a 1.

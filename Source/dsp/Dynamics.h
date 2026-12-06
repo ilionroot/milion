@@ -387,6 +387,12 @@ public:
         triggerDb = 12.0f - 9.0f * sensitivity01; // mais sensível = dispara com salto menor
     }
     float getGainReductionDb() const { return grDb; }
+    // Detector na última amostra (para o Aprender pop): quanto o grave saltou acima da própria
+    // média e quanto ele domina os médios, em dB. Pop = os dois altos ao mesmo tempo.
+    float getJumpDb() const { return lastJump; }
+    float getDominanceDb() const { return lastDominance; }
+    // Sensibilidade (0..1) que faz o detector disparar num salto de jumpDb.
+    static float sensitivityForJump (float jumpDb) { return (12.0f - jumpDb) / 9.0f; }
 
     void process (float* const* data, int numCh, int n)
     {
@@ -405,6 +411,7 @@ public:
             // Pop = grave que salta muito acima da própria média e domina os médios.
             const float jump = fDb - sDb - triggerDb;
             const float dominance = fDb - mDb;
+            lastJump = fDb - sDb; lastDominance = dominance;
             const float target = (jump > 0 && dominance > 0) ? std::min (18.0f, jump * 1.5f + dominance * 0.5f) : 0.0f;
             grDb = target > grDb ? target + att * (grDb - target) : target + rel * (grDb - target);
             const float g = dbToGain (-grDb);
@@ -417,7 +424,7 @@ private:
     double sr = 44100;
     StereoBiquad lp;
     EnvelopeFollower fast, slow, mid;
-    float triggerDb = 7, grDb = 0;
+    float triggerDb = 7, grDb = 0, lastJump = 0, lastDominance = -100;
 };
 
 // ---------------------------------------------------------------------------------------------

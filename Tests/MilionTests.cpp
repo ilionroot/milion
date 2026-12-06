@@ -4587,6 +4587,224 @@ public:
     }
 };
 
+// ---------------------------------------------------------------------------------------------
+// Aprender da Limpeza por problema: pop, zumbido e graves, cada um no seu trecho.
+namespace cl
+{
+// Voz sintética (harmônicos de hz) com estouros graves de "p" nos instantes pops (s),
+// zumbido da rede (mainsHz, 0 = sem) e ronco abaixo de 50 Hz (rumble = amplitude).
+std::vector<float> take (double seconds, float hz, std::vector<double> pops = {}, int mainsHz = 0, float voice = 1.f, float rumble = 0.f)
+{
+    const int n = (int) (seconds * kSr);
+    std::vector<float> x ((size_t) n);
+    juce::Random rnd (7);
+    double ph = 0, lp = 0;
+    const double tau = 2.0 * juce::MathConstants<double>::pi;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / kSr;
+        double s = voice > 0 ? voice * (0.55 + 0.45 * std::sin (tau * t / 1.7)) * harmonicSample (ph, hz) : 0.0;
+        for (double p0 : pops)
+            if (t >= p0 && t < p0 + 0.25)
+            {
+                const double u = t - p0;
+                s += 0.7 * (1.0 - std::exp (-u / 0.004)) * std::exp (-u / 0.04) * std::sin (tau * 70.0 * u);
+            }
+        if (mainsHz > 0)
+            s += 0.004 * (std::sin (tau * mainsHz * t) + 0.6 * std::sin (tau * 3 * mainsHz * t) + 0.3 * std::sin (tau * 2 * mainsHz * t));
+        if (rumble > 0)
+        {
+            lp += 0.004 * ((rnd.nextFloat() * 2 - 1) - lp); // ruído passado num passa-baixas bem grave
+            s += rumble * (30.0 * lp + 0.5 * std::sin (tau * 31.0 * t));
+        }
+        s += 0.0005 * (rnd.nextFloat() * 2 - 1);
+        x[(size_t) i] = (float) s;
+    }
+    return x;
+}
+
+juce::AudioBuffer<float> stereo (const std::vector<float>& x)
+{
+    juce::AudioBuffer<float> b (2, (int) x.size());
+    for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, x.data(), (int) x.size());
+    return b;
+}
+
+// Passa o áudio pelo plugin já preparado (sem prepareToPlay, que zeraria o que está ouvindo).
+void feed (MilionProcessor& p, const std::vector<float>& x)
+{
+    juce::AudioBuffer<float> blk (2, kBlock); juce::MidiBuffer m;
+    for (int pos = 0; pos < (int) x.size(); pos += kBlock)
+    {
+        const int k = std::min (kBlock, (int) x.size() - pos);
+        blk.setSize (2, k, false, false, true);
+        for (int c = 0; c < 2; ++c) blk.copyFrom (c, 0, x.data() + pos, k);
+        p.processBlock (blk, m);
+    }
+}
+
+// Espera o aprender terminar, rodando o timer do editor (que aplica o resultado).
+bool waitLearn (MilionProcessor& p, MilionEditor& ed)
+{
+    for (int i = 0; i < 400; ++i)
+    {
+        ed.timerCallbackForTests();
+        if (! p.cleanupLearner.isBusy()) { ed.timerCallbackForTests(); return true; }
+        juce::Thread::sleep (10);
+    }
+    return false;
+}
+} // namespace cl
+
+class CleanupLearnTests : public juce::UnitTest
+{
+public:
+    CleanupLearnTests() : juce::UnitTest ("Aprender da Limpeza por problema"_u, "Milion") {}
+
+    void runTest() override
+    {
+        using namespace cl;
+        using milion::dsp::CleanupLearner;
+        using P = milion::dsp::CleanupProblem;
+        auto val = [] (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); };
+
+        beginTest ("Pop: acha os estouros, a faixa e uma sensibilidade que pega os pops e não a voz"_u);
+        {
+            const auto x = take (6.0, 220.f, { 1.5, 3.0, 4.5 });
+            const auto r = CleanupLearner::analyse (x, kSr, P::Pop, false);
+            expect (r.popFound, r.summary);
+            expectEquals (r.pops, 3);
+            expect (r.popFreq >= 60.f && r.popFreq <= 300.f, juce::String (r.popFreq));
+            expect (! r.humTried && ! r.rumbleTried, "só o pop devia ser aprendido"_u);
+
+            // Com o que aprendeu, o Anti-pop abaixa os estouros e deixa a voz quase em paz.
+            milion::dsp::AntiPop ap; ap.prepare (kSr); ap.set (r.popFreq, r.popSensitivity / 100.f);
+            auto y = x;
+            float atPop = 0, elsewhere = 0;
+            for (int i = 0; i < (int) y.size(); ++i)
+            {
+                float* ch[1] = { y.data() + i };
+                ap.process (ch, 1, 1);
+                const double t = i / kSr;
+                const bool nearPop = (t > 1.49 && t < 1.8) || (t > 2.99 && t < 3.3) || (t > 4.49 && t < 4.8);
+                if (nearPop) atPop = std::max (atPop, ap.getGainReductionDb());
+                else if (t > 0.5) elsewhere = std::max (elsewhere, ap.getGainReductionDb());
+            }
+            expectGreaterThan (atPop, 6.f);
+            expectLessThan (elsewhere, 1.f);
+        }
+
+        beginTest ("Pop: trecho sem pop não muda nada"_u);
+        {
+            const auto r = CleanupLearner::analyse (take (5.0, 220.f), kSr, P::Pop, false);
+            expect (! r.popFound, r.summary);
+            expect (r.summary.contains ("nenhum"), r.summary);
+            MilionProcessor p; setParam (p, "popAmount", 37.f);
+            p.applyCleanupLearn (r);
+            expectWithinAbsoluteError (val (p, "popAmount"), 37.f, 0.5f);
+            expect (! p.canUndoAnalysis());
+        }
+
+        beginTest ("Zumbido: separa 50 Hz de 60 Hz e não inventa zumbido"_u);
+        {
+            const auto r60 = CleanupLearner::analyse (take (4.0, 220.f, {}, 60), kSr, P::Hum, false);
+            expect (r60.humFound, r60.summary);
+            expectEquals (r60.humMainsHz, 60);
+            const auto r50 = CleanupLearner::analyse (take (4.0, 220.f, {}, 50), kSr, P::Hum, false);
+            expect (r50.humFound, r50.summary);
+            expectEquals (r50.humMainsHz, 50);
+            const auto none = CleanupLearner::analyse (take (4.0, 220.f), kSr, P::Hum, false);
+            expect (! none.humFound, none.summary);
+            // Voz grave (Lá 110 Hz) não pode virar zumbido.
+            const auto low = CleanupLearner::analyse (take (4.0, 110.f), kSr, P::Hum, false);
+            expect (! low.humFound, low.summary);
+        }
+
+        beginTest ("Graves: corte abaixo da nota mais grave; sem voz, só o ronco"_u);
+        {
+            const auto r = CleanupLearner::analyse (take (4.0, 110.f), kSr, P::Rumble, false);
+            expect (r.rumbleFound && r.fromNotes, r.summary);
+            expectWithinAbsoluteError (r.hpfHz, 82.f, 6.f);
+            const auto g = CleanupLearner::analyse (take (4.0, 82.4f), kSr, P::Rumble, true);
+            expect (g.rumbleFound && g.hpfHz <= 60.f, g.summary);
+            const auto ronco = CleanupLearner::analyse (take (4.0, 220.f, {}, 0, 0.f, 0.05f), kSr, P::Rumble, false);
+            expect (ronco.rumbleFound && ! ronco.fromNotes, ronco.summary);
+            expect (ronco.hpfHz >= 40.f && ronco.hpfHz <= 120.f, juce::String (ronco.hpfHz));
+            expect (ronco.steep);
+            const auto quiet = CleanupLearner::analyse (take (4.0, 220.f, {}, 0, 0.f, 0.f), kSr, P::Rumble, false);
+            expect (! quiet.rumbleFound, quiet.summary);
+        }
+
+        beginTest ("Aprender só um problema mexe só nos controles dele; Desfazer volta"_u);
+        {
+            const auto x = take (6.0, 220.f, { 1.5, 3.0, 4.5 }, 50);
+            MilionProcessor p;
+            setParam (p, "humOn", 0); setParam (p, "humFreq", 0); setParam (p, "popFreq", 150); setParam (p, "popAmount", 50);
+            setParam (p, "hpfFreq", 80);
+            const auto hum = CleanupLearner::analyse (x, kSr, P::Hum, false);
+            p.applyCleanupLearn (hum);
+            expectGreaterThan (val (p, "humOn"), 0.5f);
+            expectEquals ((int) val (p, "humFreq"), 1); // 50 Hz
+            expectWithinAbsoluteError (val (p, "popFreq"), 150.f, 0.5f);
+            expectWithinAbsoluteError (val (p, "popAmount"), 50.f, 0.5f);
+            expectWithinAbsoluteError (val (p, "hpfFreq"), 80.f, 0.5f);
+            expect (p.canUndoAnalysis());
+            p.undoAnalysis();
+            expectLessThan (val (p, "humOn"), 0.5f);
+
+            // Tudo de uma vez: o mesmo trecho acerta pop, zumbido e graves.
+            const auto all = CleanupLearner::analyse (x, kSr, P::All, false);
+            expect (all.popFound && all.humFound && all.rumbleFound, all.summary);
+            p.applyCleanupLearn (all);
+            expectGreaterThan (val (p, "humOn"), 0.5f);
+            expectGreaterThan (val (p, "popOn"), 0.5f);
+            expectWithinAbsoluteError (val (p, "popFreq"), all.popFreq, 1.f);
+            expectWithinAbsoluteError (val (p, "hpfFreq"), all.hpfHz, 1.f);
+            // No violão o "tudo" não mexe no pop.
+            const auto gtr = CleanupLearner::analyse (x, kSr, P::All, true);
+            expect (! gtr.popTried);
+        }
+
+        beginTest ("Pelo botão: ouve o trecho tocando, para antes no Parar e aplica"_u);
+        {
+            MilionProcessor p;
+            p.setPlayConfigDetails (2, 2, kSr, kBlock);
+            p.prepareToPlay (kSr, kBlock);
+            setParam (p, "humOn", 0);
+            MilionEditor ed (p);
+            ed.learnCleanup (MilionEditor::LearnHum);
+            expect (p.cleanupLearner.isCapturing());
+            ed.timerCallbackForTests();
+            expect (ed.getCleanupLearnButton().getButtonText().startsWith ("Parar"), ed.getCleanupLearnButton().getButtonText());
+            feed (p, take (3.0, 220.f, {}, 60));
+            ed.getCleanupLearnButton().onClick(); // Parar: aprende com os 3 s
+            expect (waitLearn (p, ed), "o aprender não terminou");
+            expectGreaterThan (val (p, "humOn"), 0.5f);
+            expect (ed.getStatusMessage().contains ("Zumbido de 60 Hz"), ed.getStatusMessage());
+            expectEquals (ed.getCleanupLearnButton().getButtonText(), juce::String ("Aprender ▾"_u));
+
+            // Sem Parar: ouve 10 s e aprende sozinho.
+            ed.learnCleanup (MilionEditor::LearnPop);
+            feed (p, take (10.5, 220.f, { 1.5, 4.5 }));
+            expect (waitLearn (p, ed), "o aprender não terminou");
+            expectGreaterThan (val (p, "popOn"), 0.5f);
+            expect (ed.getStatusMessage().contains ("Pop: 2 estouros"), ed.getStatusMessage());
+
+            // Ruído de fundo: usa o Aprender do redutor (2 s sem voz).
+            ed.learnCleanup (MilionEditor::LearnNoise);
+            expect (p.isLearningNoise());
+            expectGreaterThan (val (p, "dnOn"), 0.5f);
+
+            // Os textos do botão cabem nele.
+            auto& b = ed.getCleanupLearnButton();
+            const auto font = b.getLookAndFeel().getTextButtonFont (b, b.getHeight());
+            for (auto t : { juce::String ("Aprender ▾"_u), juce::String ("Parar 100%"), juce::String ("Aprendendo") })
+                expectLessThan (juce::GlyphArrangement::getStringWidth (font, t), (float) b.getWidth() - 6.f, t);
+        }
+    }
+};
+
+static CleanupLearnTests cleanupLearnTests;
 static DynamicsTests dynamicsTests;
 static EqCleanTests eqCleanTests;
 static TuningEditTests tuningEditTests;
