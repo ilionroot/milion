@@ -46,12 +46,20 @@ public:
     void answerUnsavedPreset (int choice);
     void stepPresetForTests (int delta) { stepPreset (delta); }
     juce::TextButton& getPresetButton() { return presetButton; }
+    // Aprender da Limpeza: o item escolhido no menu do botão (ver CleanupLearnItem).
+    enum CleanupLearnItem { LearnAll = 1, LearnPop, LearnHum, LearnRumble, LearnNoise };
+    void learnCleanup (int item);
+    juce::TextButton& getCleanupLearnButton() { return cleanLearnButton; }
+    const juce::String& getStatusMessage() const { return analysisSummary; }
 private:
     std::unique_ptr<milion::ui::ConfirmPanel> presetConfirm;
     std::function<void()> pendingPresetChange;
     void showKeyMenu();
     juce::TextButton keyButton;
     juce::TextButton noiseLearnButton { "Aprender" };
+    juce::TextButton cleanLearnButton;
+    void showCleanupLearnMenu();
+    void startNoiseLearn();
     juce::TextButton cabIrButton { "IR" };
     void chooseCabIr();
 private:

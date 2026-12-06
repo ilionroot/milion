@@ -252,7 +252,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         analysisSummary = "Ouvindo... toque ou cante normalmente (com a DAW tocando).";
     };
     addAndMakeVisible (undoAnalysisButton);
-    undoAnalysisButton.setTooltip ("Desfaz o último ajuste automático (Analisar ou Referência): os controles voltam para como estavam antes."_u);
+    undoAnalysisButton.setTooltip ("Desfaz o último ajuste automático (Analisar, Aprender da Limpeza ou Referência): os controles voltam para como estavam antes."_u);
     undoAnalysisButton.onClick = [this]
     {
         if (! proc.canUndoAnalysis()) return;
@@ -302,18 +302,21 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panel ("Limpeza").editable ([this] { openManual (Manual::Cleanup); });
     buildCleanupPanel (*panels.back());
     panels.back()->meter (&popMeter);
+    // Aprender por problema: escolhe o que aprender e ouve o trecho que está tocando.
+    cleanLearnButton.setButtonText ("Aprender ▾"_u);
+    cleanLearnButton.onClick = [this]
+    {
+        if (proc.cleanupLearner.isCapturing()) { proc.cleanupLearner.stop(); return; }
+        if (! proc.cleanupLearner.isBusy()) showCleanupLearnMenu();
+    };
+    panels.back()->headerExtra (cleanLearnButton, 86);
     panel ("Ruído e gate"_u).editable ([this] { openManual (Manual::Gate); });
     buildNoisePanel (*panels.back());
     // Aprender ruído: 2 s de um trecho sem voz viram o perfil fixo do redutor (vai com o projeto).
     noiseLearnButton.onClick = [this]
     {
         if (proc.hasNoiseProfile()) proc.forgetNoise();
-        else
-        {
-            if (proc.apvts.getRawParameterValue (id::dnOn)->load() < 0.5f)
-                if (auto* prm = proc.apvts.getParameter (id::dnOn)) prm->setValueNotifyingHost (1.f);
-            proc.learnNoise();
-        }
+        else startNoiseLearn();
     };
     panels.back()->headerExtra (noiseLearnButton, 74);
     // EQ corretivo e Tom são editados arrastando na aba EQ.
@@ -992,6 +995,51 @@ void MilionEditor::layoutMix()
     }
 }
 
+void MilionEditor::startNoiseLearn()
+{
+    if (proc.apvts.getRawParameterValue (id::dnOn)->load() < 0.5f)
+        if (auto* prm = proc.apvts.getParameter (id::dnOn)) prm->setValueNotifyingHost (1.f);
+    proc.learnNoise();
+}
+
+void MilionEditor::showCleanupLearnMenu()
+{
+    const bool guitar = proc.getSource() == 1;
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Toque o trecho com o problema e escolha:"_u);
+    menu.addItem (LearnAll, guitar ? "Tudo de uma vez (zumbido e graves)"_u : "Tudo de uma vez (pop, zumbido e graves)"_u);
+    menu.addSeparator();
+    if (! guitar) menu.addItem (LearnPop, "Só o pop (trecho com \"p\" e \"b\" estourando)"_u);
+    menu.addItem (LearnHum, "Só o zumbido (trecho com o zumbido da rede)"_u);
+    menu.addItem (LearnRumble, "Só os graves (trecho com ronco ou a nota mais grave)"_u);
+    menu.addItem (LearnNoise, "Só o ruído de fundo (2 s de um trecho sem voz)"_u, ! proc.isLowLatency());
+    juce::Component::SafePointer<MilionEditor> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (cleanLearnButton), [safe] (int r)
+    {
+        if (safe != nullptr && r > 0) safe->learnCleanup (r);
+    });
+}
+
+void MilionEditor::learnCleanup (int item)
+{
+    using P = dsp::CleanupProblem;
+    if (proc.cleanupLearner.isBusy()) return;
+    if (item == LearnNoise)
+    {
+        if (proc.isLowLatency()) return;
+        startNoiseLearn();
+        analysisSummary = "Ouvindo o ruído de fundo: deixe tocar 2 s de um trecho SEM voz."_u;
+        return;
+    }
+    const P problem = item == LearnPop ? P::Pop : item == LearnHum ? P::Hum : item == LearnRumble ? P::Rumble : P::All;
+    proc.startCleanupLearn (problem);
+    const juce::String what = problem == P::Pop ? "o pop"
+                            : problem == P::Hum ? "o zumbido"
+                            : problem == P::Rumble ? "os graves"
+                            : "a limpeza";
+    analysisSummary = "Ouvindo "_u + what + ": deixe tocar o trecho com o problema (até 10 s; clique em Parar para aprender antes)."_u;
+}
+
 void MilionEditor::timerCallback()
 {
     auto& m = proc.meters;
@@ -1018,6 +1066,18 @@ void MilionEditor::timerCallback()
         const juce::String txt = learning ? "Ouvindo..."_u : has ? "Esquecer" : "Aprender";
         if (noiseLearnButton.getButtonText() != txt) noiseLearnButton.setButtonText (txt);
         noiseLearnButton.setEnabled (! learning && ! proc.isLowLatency());
+        // Aprender da Limpeza: ouvindo (clique para parar), aprendendo, ou pronto para escolher.
+        auto& cl = proc.cleanupLearner;
+        cl.poll();
+        const juce::String ctxt = cl.isCapturing() ? "Parar " + juce::String (juce::roundToInt (cl.progress() * 100)) + "%"
+                                : cl.isAnalysing() ? juce::String ("Aprendendo") : juce::String ("Aprender ▾"_u);
+        if (cleanLearnButton.getButtonText() != ctxt) cleanLearnButton.setButtonText (ctxt);
+        cleanLearnButton.setEnabled (! cl.isAnalysing());
+        cleanLearnButton.setTooltip (cl.isCapturing() ? "Ouvindo o trecho. Clique para parar e aprender com o que já ouviu."_u
+                                                      : "Aprende a limpeza com o trecho que está tocando: tudo de uma vez ou só um problema (pop, zumbido, graves, ruído de fundo). "
+                                                        "Vá até um trecho que tem o problema, dê play e escolha. \"Desfazer ajuste\" volta os controles."_u);
+        dsp::CleanupLearnResult learned;
+        if (cl.takeResult (learned)) analysisSummary = proc.applyCleanupLearn (learned);
         cabIrButton.setToggleState (proc.hasCabIr(), juce::dontSendNotification);
         cabIrButton.setTooltip (proc.hasCabIr() ? "Gabinete do arquivo: "_u + proc.getCabIrName() + ". Vale com o Gabinete em \"Arquivo (IR)\"."
                                                 : "Carregar um gabinete de arquivo (IR .wav/.aiff, como os de caixas de guitarra)."_u);
@@ -1122,7 +1182,7 @@ void MilionEditor::timerCallback()
     // Esquerda: a mensagem do momento (some depois de ~12 s). Direita: números fixos.
     const auto now = juce::Time::getMillisecondCounter();
     if (analysisSummary != lastSummary) { lastSummary = analysisSummary; summaryTime = now; }
-    const bool busy = proc.assistant.isCapturing() || proc.assistant.isAnalysing() || proc.isCapturingOwn();
+    const bool busy = proc.assistant.isCapturing() || proc.assistant.isAnalysing() || proc.isCapturingOwn() || proc.cleanupLearner.isBusy();
     const bool fresh = analysisSummary.isNotEmpty() && (busy || now - summaryTime < 12000);
     juce::String st = listenS ? juce::String (src == 1 ? "Ouvindo só o ruído das cordas: desligue \"Ouvir 's'\" para voltar ao som normal."_u
                                                        : "Ouvindo só o 's': desligue \"Ouvir 's'\" para voltar ao som normal."_u)

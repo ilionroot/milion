@@ -27,7 +27,9 @@ inline juce::String guitarModule (const juce::String& title)
             { "remove ronco, vento e batidas no pedestal, que ficam abaixo da voz e só embolam",
               "remove ronco, batidas no corpo e no pedestal e o 'boom' exagerado, que ficam abaixo das notas e só embolam" },
             { "• Anti-pop: o 'p' e o 'b' sopram o microfone e geram um estouro grave. Ele percebe e abaixa só esse estouro.\n", "" },
-            { "(60 Hz no Brasil).", "(60 Hz no Brasil), comum em violão plugado e em guitarra." } }) },
+            { "(60 Hz no Brasil).", "(60 Hz no Brasil), comum em violão plugado e em guitarra." },
+            { "ou só o pop, só o zumbido", "ou só o zumbido" },
+            { "aprender o pop num trecho com pop e o zumbido em outro", "aprender o zumbido num trecho e os graves em outro" } }) },
         { "Ruído e gate"_u, adapt (base ("Ruído e gate"), {
             { "chiado do microfone) nos momentos em que você não canta", "chiado do cabo ou do amp) nos momentos em que você não está tocando" },
             { "deixa a voz 'metálica'", "deixa o som 'metálico'" },
@@ -155,7 +157,10 @@ inline juce::String module (const juce::String& title, bool guitar)
           "Tira sons que não são a voz.\n\n"
           "• Corta graves: remove ronco, vento e batidas no pedestal, que ficam abaixo da voz e só embolam. 24 dB/oit corta mais firme que 12.\n"
           "• Anti-pop: o 'p' e o 'b' sopram o microfone e geram um estouro grave. Ele percebe e abaixa só esse estouro.\n"
-          "• Anti-zumbido: tira o 'hummm' da rede elétrica (60 Hz no Brasil)."_u },
+          "• Anti-zumbido: tira o 'hummm' da rede elétrica (60 Hz no Brasil).\n\n"
+          "• Aprender: vá até um trecho que tem o problema, dê play e escolha o que aprender: tudo de uma vez, ou só o pop, só o zumbido, "
+          "só os graves ou só o ruído de fundo. Ele ouve até 10 s (Parar aprende antes) e acerta só os controles daquele problema. "
+          "Assim dá para aprender o pop num trecho com pop e o zumbido em outro. \"Desfazer ajuste\" volta."_u },
         { "Ruído e gate"_u,
           "• Redutor de ruído: aprende o chiado de fundo (ventilador, ar-condicionado, chiado do microfone) nos momentos em que você não canta, e tira só isso.\n"
           "   Ruído = quanto tirar (exagerar deixa a voz 'metálica'). Sensibilidade = quão agressivo. Chiado = foca nos agudos, no 'ssshhh' de fundo.\n\n"

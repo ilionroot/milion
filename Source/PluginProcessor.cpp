@@ -135,6 +135,7 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     rider.prepare (sampleRate);
     duckEnv.setTimes (sampleRate, 5.0, 250.0);
     assistant.prepare (sampleRate);
+    cleanupLearner.prepare (sampleRate);
 
     // As linhas de atraso cobrem a maior latência (modo normal); no modo de baixa latência só leem mais perto.
     for (auto& d : pitchBypassDelay) d.prepare (pitch.getLatency() + 8);
@@ -419,6 +420,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         // Assistente ouve o sinal cru (após o ganho de entrada).
         for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
         assistant.push (mono.data(), n);
+        cleanupLearner.push (mono.data(), n);
 
         gate.analyse (w, 2, n);
         leveler.process (w, 2, n, p (id::autoLevelTarget), gate.getNoiseFloorDb() + 12.0f, on (id::autoLevel));
@@ -723,6 +725,33 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
         set (id::pitchKey, (float) r.key);
         set (id::pitchScale, (float) r.scaleIndex);
     }
+}
+
+juce::String MilionProcessor::applyCleanupLearn (const milion::dsp::CleanupLearnResult& r)
+{
+    if (r.tooShort) return r.summary;
+    const bool any = r.popFound || r.humFound || r.rumbleFound;
+    if (! any) return r.summary;
+    analysisUndo.clear();
+    matchUndoPending = false;
+    if (r.popFound)
+    {
+        setWithUndo (id::popOn, 1);
+        setWithUndo (id::popFreq, r.popFreq);
+        setWithUndo (id::popAmount, r.popSensitivity);
+    }
+    if (r.humFound)
+    {
+        setWithUndo (id::humOn, 1);
+        setWithUndo (id::humFreq, r.humMainsHz == 50 ? 1.f : 0.f);
+    }
+    if (r.rumbleFound)
+    {
+        setWithUndo (id::hpfOn, 1);
+        setWithUndo (id::hpfFreq, r.hpfHz);
+        if (r.steep) setWithUndo (id::hpfSlope, 1);
+    }
+    return r.summary;
 }
 
 void MilionProcessor::chooseKey (int key, int scaleIndex)
