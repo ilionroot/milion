@@ -456,31 +456,50 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     pitchPage.addAndMakeVisible (centerSlider);
     centerButton.setTooltip ("Aproxima o centro de cada nota (selecionadas ou todas) da nota da escala mais próxima, na porcentagem ao lado."_u);
     centerButton.onClick = [this] { pitchEditor.correctCenter ((float) centerSlider.getValue() / 100.f); };
-    flattenSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    flattenSlider.setRange (0, 100, 1);
-    flattenSlider.setTextValueSuffix (" %");
-    flattenSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 18);
-    flattenSlider.setValue (30, juce::dontSendNotification);
-    flattenSlider.onValueChange = [this] { pitchEditor.setFlattenForSelection ((float) flattenSlider.getValue() / 100.f); };
-    flattenSlider.setTooltip ("0% só move a nota inteira (mantém deslizes e vibrato). 100% afina reto no alvo."_u);
-    pitchEditor.onSelectionChanged = [this] { flattenSlider.setValue (pitchEditor.selectionFlatten() * 100.0, juce::dontSendNotification); };
-    flattenLabel.setText ("Firmeza das notas (selecionadas ou todas)"_u, juce::dontSendNotification);
-    flattenHintL.setText ("natural: mantém deslizes"_u, juce::dontSendNotification);
-    flattenHintR.setText ("reta: cravada na nota", juce::dontSendNotification);
-    flattenHintR.setJustificationType (juce::Justification::centredRight);
-    for (auto* l : { &flattenHintL, &flattenHintR })
     {
-        l->setFont (juce::FontOptions (10.5f));
-        l->setColour (juce::Label::textColourId, colours::dim);
-        pitchPage.addAndMakeVisible (*l);
+        using F = milion::ui::PitchEditor::NoteField;
+        struct Def { const char* name; double lo, hi, step, def; const char* suffix; juce::String tip; };
+        const Def defs[] = {
+            { "Deriva", 0, 100, 1, 30, " %", "Deriva: os deslizes lentos da altura dentro da nota. 0% mantém como cantou, 100% centra tudo na nota (o vibrato tem o controle dele)."_u },
+            { "Vibrato", 0, 200, 1, 100, " %", "Vibrato: a oscilação rápida da altura. 100% = como cantou, 0% = reto, 200% = o dobro."_u },
+            { "Volume", -12, 12, 0.1, 0, " dB", "Volume da nota (selecionadas ou todas)."_u },
+            { "Formante", -6, 6, 0.1, 0, " st", "Formante da nota: timbre mais escuro (negativo) ou mais claro (positivo), sem mudar a altura. Soma com o Formante geral."_u } };
+        for (int k = 0; k < 4; ++k)
+        {
+            auto& sl = noteSliders[(size_t) k];
+            const auto& d = defs[k];
+            sl.setSliderStyle (juce::Slider::LinearHorizontal);
+            sl.setRange (d.lo, d.hi, d.step);
+            sl.setTextValueSuffix (d.suffix);
+            sl.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 18);
+            sl.setValue (d.def, juce::dontSendNotification);
+            sl.setDoubleClickReturnValue (true, d.def);
+            sl.setTooltip (d.tip);
+            const auto f = (F) k;
+            const double scale = (k <= 1) ? 0.01 : 1.0;
+            sl.onValueChange = [this, f, scale, k]
+            {
+                const double v = noteSliders[(size_t) k].getValue() * scale;
+                pitchEditor.setFieldForSelection (f, (float) v);
+            };
+            auto& lb = noteSliderLabels[(size_t) k];
+            lb.setText (juce::String::fromUTF8 (d.name), juce::dontSendNotification);
+            lb.setFont (juce::FontOptions (11.5f));
+            lb.setColour (juce::Label::textColourId, colours::dim);
+            lb.setTooltip (d.tip);
+            pitchPage.addAndMakeVisible (sl);
+            pitchPage.addAndMakeVisible (lb);
+        }
+        pitchEditor.onSelectionChanged = [this] { refreshNoteSliders(); };
     }
+    flattenLabel.setText ("Notas (selecionadas ou todas)"_u, juce::dontSendNotification);
     flattenLabel.setFont (juce::FontOptions (12.f));
     liveLabel.setFont (juce::FontOptions (16.f, juce::Font::bold));
     liveLabel.setColour (juce::Label::textColourId, colours::amber);
     liveLabel.setColour (juce::Label::backgroundColourId, juce::Colour (0xff1a1512));
     liveLabel.setColour (juce::Label::outlineColourId, colours::panelEdge);
     liveLabel.setJustificationType (juce::Justification::centred);
-    for (auto* c : std::initializer_list<juce::Component*> { &flattenSlider, &flattenLabel, &liveLabel }) pitchPage.addAndMakeVisible (*c);
+    for (auto* c : std::initializer_list<juce::Component*> { &flattenLabel, &liveLabel }) pitchPage.addAndMakeVisible (*c);
     addChildComponent (pitchPage);
 
     // ---------------- Página Harmonias
@@ -896,11 +915,23 @@ void MilionEditor::resized()
     }
     m.removeFromTop (14);
     flattenLabel.setBounds (m.removeFromTop (18));
-    flattenSlider.setBounds (m.removeFromTop (26));
-    auto hints = m.removeFromTop (16).withTrimmedRight (60);
-    flattenHintL.setBounds (hints.removeFromLeft (hints.getWidth() / 2));
-    flattenHintR.setBounds (hints);
+    for (size_t k = 0; k < noteSliders.size(); ++k)
+    {
+        auto r = m.removeFromTop (24);
+        noteSliderLabels[k].setBounds (r.removeFromLeft (64));
+        noteSliders[k].setBounds (r);
+    }
     pitchEditor.setBounds (pb.reduced (4));
+}
+
+void MilionEditor::refreshNoteSliders()
+{
+    using F = milion::ui::PitchEditor::NoteField;
+    for (int k = 0; k < 4; ++k)
+    {
+        const double scale = k <= 1 ? 100.0 : 1.0;
+        noteSliders[(size_t) k].setValue (pitchEditor.selectionField ((F) k) * scale, juce::dontSendNotification);
+    }
 }
 
 void MilionEditor::updateEditHistoryButtons()
@@ -1077,7 +1108,7 @@ void MilionEditor::timerCallback()
         const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
         hasNotes = ! proc.notes.notes.empty();
     }
-    for (auto* c : std::initializer_list<juce::Component*> { &snapButton, &resetButton, &clearButton, &flattenSlider, &flattenLabel, &flattenHintL, &flattenHintR })
+    for (auto* c : std::initializer_list<juce::Component*> { &snapButton, &resetButton, &clearButton, &flattenLabel, &noteSliders[0], &noteSliders[1], &noteSliders[2], &noteSliders[3], &noteSliderLabels[0], &noteSliderLabels[1], &noteSliderLabels[2], &noteSliderLabels[3] })
         c->setEnabled (hasNotes);
     recordButton.setToggleState (pitchEditor.isRecording(), juce::dontSendNotification);
 

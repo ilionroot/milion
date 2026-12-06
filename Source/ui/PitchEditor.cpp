@@ -1,4 +1,5 @@
 #include "PitchEditor.h"
+#include "../dsp/PYin.h"
 
 namespace milion::ui
 {
@@ -239,6 +240,14 @@ void PitchEditor::setRecording (bool shouldRecord)
     }
     proc.capture.armed.store (false);
     rebuildTrace();
+    // Com o áudio gravado, refaz a curva com o pYIN (mais estável que a detecção ao vivo).
+    if (proc.capture.hasAudio())
+    {
+        const auto audio = proc.capture.copyAudio();
+        auto better = dsp::PYin::analyse (audio.data(), (int) audio.size(), proc.capture.audioSampleRate(), proc.capture.audioStartTime());
+        const bool anyVoiced = std::any_of (better.begin(), better.end(), [] (const dsp::CaptureFrame& f) { return f.midi >= 0; });
+        if (anyVoiced) trace = dsp::cleanPitchTrace (std::move (better));
+    }
     auto fresh = segment (trace);
     if (! fresh.empty())
     {
@@ -287,21 +296,35 @@ void PitchEditor::resetTargets()
     repaint();
 }
 
-void PitchEditor::setFlattenForSelection (float v)
+float& PitchEditor::field (dsp::PitchNote& n, NoteField f)
 {
-    pushUndo (tagFlatten);
+    switch (f)
+    {
+        case NoteField::Vibrato: return n.vibrato;
+        case NoteField::Gain:    return n.gainDb;
+        case NoteField::Formant: return n.formant;
+        default:                 return n.flatten;
+    }
+}
+
+void PitchEditor::setFieldForSelection (NoteField f, float v)
+{
+    static const int tags[] = { tagFlatten, tagVibrato, tagGain, tagFormant };
+    pushUndo (tags[(int) f]);
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     auto& ns = proc.notes.notes;
-    if (selected.empty()) for (auto& n : ns) n.flatten = v;
-    else for (int i : selected) if (i < (int) ns.size()) ns[(size_t) i].flatten = v;
+    if (selected.empty()) for (auto& n : ns) field (n, f) = v;
+    else for (int i : selected) if (i < (int) ns.size()) field (ns[(size_t) i], f) = v;
     repaint();
 }
 
-float PitchEditor::selectionFlatten() const
+float PitchEditor::selectionField (NoteField f) const
 {
-    const auto ns = notesCopy();
-    if (! selected.empty() && selected[0] < (int) ns.size()) return ns[(size_t) selected[0]].flatten;
-    return ns.empty() ? 0.3f : ns[0].flatten;
+    auto ns = notesCopy();
+    if (! selected.empty() && selected[0] < (int) ns.size()) return field (ns[(size_t) selected[0]], f);
+    if (! ns.empty()) return field (ns[0], f);
+    dsp::PitchNote d; d.flatten = 0.3f;
+    return field (d, f);
 }
 
 // ---- Desfazer/Refazer ---------------------------------------------------------------------------
@@ -481,14 +504,22 @@ void PitchEditor::paint (juce::Graphics& g)
         // Prévia corrigida (laranja) usando as notas.
         const auto ns = notesCopy();
         std::vector<std::pair<double, float>> corr;
-        size_t ni = 0;
+        // Mesma conta do áudio: deriva e vibrato separados pelo DriftFilter, reiniciado a cada nota.
+        size_t ni = 0, driftNote = (size_t) -1;
+        dsp::DriftFilter drift;
+        double lastT = -1;
         for (auto& [t, m] : pts)
         {
-            if (m < 0) { corr.push_back ({ t, -1 }); continue; }
+            if (m < 0) { corr.push_back ({ t, -1 }); drift.reset(); continue; }
             while (ni < ns.size() && ns[ni].end < t) ++ni;
             float y = m;
             if (ni < ns.size() && t >= ns[ni].start && ns[ni].enabled)
-                y = m + (ns[ni].target - m) * ns[ni].flatten + (ns[ni].target - ns[ni].detected) * (1 - ns[ni].flatten);
+            {
+                if (driftNote != ni) { drift.reset(); driftNote = ni; }
+                const float slow = drift.process (m, (float) std::clamp (t - lastT, 0.0, 0.05));
+                y = ns[ni].corrected (m, slow);
+            }
+            lastT = t;
             corr.push_back ({ t, y });
         }
         drawCurve (corr, colours::amber, 1.6f);
@@ -514,6 +545,8 @@ void PitchEditor::paint (juce::Graphics& g)
                 const float cents = (ns[i].target - (float) tn) * 100.f;
                 juce::String lab = names[(tn % 12 + 12) % 12] + juce::String (tn / 12 - 1);
                 if (std::abs (cents) >= 1) lab << (cents > 0 ? " +" : " ") << juce::String ((int) cents) << "c";
+                if (std::abs (ns[i].gainDb) >= 0.1f) lab << "  " << (ns[i].gainDb > 0 ? "+" : "") << juce::String (ns[i].gainDb, 1) << " dB";
+                if (std::abs (ns[i].formant) >= 0.1f) lab << "  F" << (ns[i].formant > 0 ? "+" : "") << juce::String (ns[i].formant, 1);
                 g.setColour (juce::Colours::white);
                 g.setFont (juce::FontOptions (10.f));
                 g.drawText (lab, r.reduced (3, 0), juce::Justification::centredLeft);

@@ -6,6 +6,7 @@
 #include "../Source/Presets.h"
 #include "../Source/PluginEditor.h"
 #include "../Source/ui/PitchEditor.h"
+#include "../Source/dsp/PYin.h"
 #include "../Source/ui/EqGraph.h"
 #include "../Source/ui/Help.h"
 #include "../Source/ui/MicMenu.h"
@@ -520,7 +521,7 @@ public:
             setParam (a, "presGain", 5.5f); setParam (a, "rvbType", 7);
             {
                 const juce::SpinLock::ScopedLockType sl (a.notes.lock);
-                a.notes.notes.push_back ({ 1.0, 1.5, 57.3f, 59.f, 0.4f, true });
+                a.notes.notes.push_back ({ 1.0, 1.5, 57.3f, 59.f, 0.4f, true, false });
             }
             juce::MemoryBlock mb; a.getStateInformation (mb);
             MilionProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
@@ -4029,6 +4030,275 @@ public:
     }
 };
 
+namespace afin
+{
+using milion::dsp::PitchNote;
+
+// Voz sintética com altura variando no tempo (midiAt(t)), 8 harmônicos, mais ruído opcional.
+std::vector<float> sungLine (double seconds, std::function<float (double)> midiAt, float noise = 0.f, unsigned seed = 2)
+{
+    std::vector<float> x ((size_t) (seconds * kSr));
+    juce::Random rnd ((juce::int64) seed);
+    double ph = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / kSr;
+        const float m = midiAt (t);
+        double v = 0;
+        if (m > 0)
+        {
+            for (int h = 1; h <= 8; ++h) v += std::sin (ph * h) / h;
+            ph += 2.0 * juce::MathConstants<double>::pi * 440.0 * std::pow (2.0, (m - 69.0) / 12.0) / kSr;
+        }
+        x[i] = (float) (0.15 * v) + noise * (rnd.nextFloat() * 2 - 1);
+    }
+    return x;
+}
+
+// Roda o motor de afinação no modo manual com as notas dadas (tempo da DAW = tempo do sinal).
+juce::AudioBuffer<float> runManual (const juce::AudioBuffer<float>& in, const std::vector<PitchNote>& notes, float globalFormant = 0)
+{
+    milion::dsp::PitchEngine e; milion::dsp::NoteStore store;
+    store.notes = notes;
+    e.notes = &store;
+    e.prepare (kSr);
+    e.settings.manual = true; e.settings.speedMs = 20; e.formantSemis = globalFormant;
+    juce::AudioBuffer<float> out (1, in.getNumSamples());
+    out.copyFrom (0, 0, in, 0, 0, in.getNumSamples());
+    const int lat = e.getLatency();
+    for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+    {
+        const int n = std::min (512, out.getNumSamples() - pos);
+        e.setHostTime ((double) (pos - lat) / kSr, true);
+        e.process (out.getWritePointer (0) + pos, n);
+    }
+    // Alinha (tira a latência) para comparar com a entrada.
+    juce::AudioBuffer<float> al (1, in.getNumSamples() - lat);
+    al.copyFrom (0, 0, out, 0, lat, al.getNumSamples());
+    return al;
+}
+
+// Centróide espectral (Hz) de um trecho.
+double centroid (const juce::AudioBuffer<float>& b, int from, int len)
+{
+    constexpr int order = 13, N = 1 << order;
+    juce::dsp::FFT fft (order);
+    double num = 0, den = 0;
+    for (int s = from; s + N <= from + len; s += N / 2)
+    {
+        std::vector<float> buf (2 * N, 0.f);
+        for (int i = 0; i < N; ++i)
+            buf[(size_t) i] = b.getSample (0, s + i) * (float) (0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * i / N));
+        fft.performFrequencyOnlyForwardTransform (buf.data());
+        for (int k = 1; k < N / 2; ++k) { const double hz = k * kSr / N; if (hz < 100 || hz > 5000) continue; const double pw = (double) buf[(size_t) k] * buf[(size_t) k]; num += hz * pw; den += pw; }
+    }
+    return num / std::max (den, 1e-12);
+}
+} // namespace afin
+
+class TuningEditTests : public juce::UnitTest
+{
+public:
+    TuningEditTests() : juce::UnitTest ("Afinação: deriva x vibrato, volume e formante por nota, pYIN"_u, "Milion") {}
+
+    void runTest() override
+    {
+        using namespace afin;
+        using milion::dsp::DriftFilter;
+        using milion::ui::PitchEditor;
+
+        beginTest ("Deriva e vibrato se controlam separados"_u);
+        {
+            // Nota em 60 cantada com deriva lenta (+-0,4 st a 0,25 Hz) e vibrato (+-0,5 st a 5,5 Hz).
+            auto amp = [&] (float flatten, float vib, double hz)
+            {
+                PitchNote n; n.start = 0; n.end = 4; n.detected = 60; n.target = 62; n.flatten = flatten; n.vibrato = vib;
+                DriftFilter f; const float dt = 0.005f;
+                double re = 0, im = 0; int k = 0;
+                for (int i = 0; i < 2600; ++i)
+                {
+                    const double t = i * dt;
+                    const float sung = 60.f + 0.4f * (float) std::sin (2 * juce::MathConstants<double>::pi * 0.25 * t)
+                                     + 0.5f * (float) std::sin (2 * juce::MathConstants<double>::pi * 5.5 * t);
+                    const float y = n.corrected (sung, f.process (sung, dt)) - 62.f;
+                    if (t < 1.0) continue; // passa a entrada da nota
+                    re += y * std::cos (2 * juce::MathConstants<double>::pi * hz * t); im += y * std::sin (2 * juce::MathConstants<double>::pi * hz * t); ++k;
+                }
+                return 2.0 * std::sqrt (re * re + im * im) / k;
+            };
+            const double vibKeep = amp (1.f, 1.f, 5.5), vibOff = amp (0.f, 0.f, 5.5), vibDouble = amp (1.f, 2.f, 5.5);
+            const double driftKeep = amp (0.f, 0.f, 0.25), driftOff = amp (1.f, 1.f, 0.25);
+            logMessage ("vibrato: mantido " + juce::String (vibKeep, 2) + ", tirado " + juce::String (vibOff, 2) + ", dobrado " + juce::String (vibDouble, 2)
+                        + " | deriva: mantida " + juce::String (driftKeep, 2) + ", tirada " + juce::String (driftOff, 2));
+            expect (vibKeep > 0.4 && vibKeep < 0.6, "vibrato 100% devia passar como cantou");
+            expect (vibOff < 0.1, "vibrato 0% devia sair quase reto");
+            expect (vibDouble > 0.85, "vibrato 200% devia dobrar");
+            expect (driftKeep > 0.3, "deriva 0% devia manter o deslize lento");
+            expect (driftOff < 0.12, "deriva 100% devia tirar a maior parte do deslize lento");
+        }
+
+        beginTest ("Volume por nota muda só a nota escolhida"_u);
+        {
+            const auto in = voiceLike (3.0, 220.f);
+            PitchNote a; a.start = 0.2; a.end = 1.4; a.detected = 57; a.target = 57;
+            PitchNote b = a; b.start = 1.6; b.end = 2.9; b.gainDb = -6.f;
+            const auto plain = runManual (in, { a, [&] { auto c = b; c.gainDb = 0; return c; }() });
+            const auto quiet = runManual (in, { a, b });
+            const int s1 = (int) (0.5 * kSr), s2 = (int) (1.9 * kSr), len = (int) (0.6 * kSr);
+            const float d1 = rmsDb (quiet, s1, len) - rmsDb (plain, s1, len), d2 = rmsDb (quiet, s2, len) - rmsDb (plain, s2, len);
+            logMessage ("nota sem ajuste " + juce::String (d1, 2) + " dB, nota com -6 dB " + juce::String (d2, 2) + " dB");
+            expectWithinAbsoluteError (d1, 0.f, 0.2f);
+            expectWithinAbsoluteError (d2, -6.f, 0.6f);
+        }
+
+        beginTest ("Formante por nota clareia o timbre sem mudar a altura"_u);
+        {
+            // Vogal sintética: 220 Hz rica em harmônicos passando por uma ressonância em 800 Hz.
+            const auto raw = voiceLike (2.5, 220.f);
+            juce::AudioBuffer<float> in (2, raw.getNumSamples());
+            {
+                milion::dsp::Biquad bp; bp.set (milion::dsp::BiquadCoeffs::peak (kSr, 800.0, 3.0, 18.0));
+                milion::dsp::Biquad lp; lp.set (milion::dsp::BiquadCoeffs::lowPass (kSr, 1500.0, 0.707));
+                juce::Random rnd (4);
+                double ph = 0;
+                for (int i = 0; i < in.getNumSamples(); ++i)
+                {
+                    double v = 0;
+                    for (int h = 1; h <= 30; ++h) v += std::sin (ph * h);
+                    ph += 2.0 * juce::MathConstants<double>::pi * 220.0 / kSr;
+                    const float y = lp.process (bp.process ((float) (0.01 * v)));
+                    in.setSample (0, i, y); in.setSample (1, i, y);
+                }
+            }
+            PitchNote n; n.start = 0.1; n.end = 2.4; n.detected = 57; n.target = 57;
+            const auto plain = runManual (in, { n });
+            n.formant = 4.f;
+            const auto bright = runManual (in, { n });
+            const int s = (int) (0.5 * kSr), len = (int) (1.5 * kSr);
+            const double c0 = centroid (plain, s, len), c1 = centroid (bright, s, len);
+            logMessage ("centróide "_u + juce::String (c0, 0) + " Hz -> " + juce::String (c1, 0) + " Hz");
+            expect (c1 > c0 * 1.1, "formante +4 devia subir o centróide");
+            juce::AudioBuffer<float> st (2, bright.getNumSamples());
+            st.copyFrom (0, 0, bright, 0, 0, bright.getNumSamples()); st.copyFrom (1, 0, bright, 0, 0, bright.getNumSamples());
+            expectWithinAbsoluteError (measuredMidi (st), 57.f, 0.15f);
+        }
+
+        beginTest ("Notas salvas: vibrato, volume e formante; projetos antigos mantêm o som"_u);
+        {
+            MilionProcessor a;
+            {
+                const juce::SpinLock::ScopedLockType sl (a.notes.lock);
+                PitchNote n; n.start = 1; n.end = 2; n.detected = 57; n.target = 59; n.flatten = 0.7f; n.vibrato = 1.5f; n.gainDb = -3.f; n.formant = 2.f;
+                a.notes.notes.push_back (n);
+            }
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            MilionProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+            expectEquals ((int) b.notes.notes.size(), 1);
+            if (! b.notes.notes.empty())
+            {
+                const auto& n = b.notes.notes[0];
+                expectWithinAbsoluteError (n.vibrato, 1.5f, 1e-4f);
+                expectWithinAbsoluteError (n.gainDb, -3.f, 1e-4f);
+                expectWithinAbsoluteError (n.formant, 2.f, 1e-4f);
+            }
+            // Projeto antigo (sem "v"): firmeza 70% tirava 70% do vibrato também.
+            std::unique_ptr<juce::XmlElement> state (MilionProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()));
+            if (auto* nx = state->getChildByName ("Notes"))
+                for (auto* e : nx->getChildIterator()) { e->removeAttribute ("v"); e->removeAttribute ("g"); e->removeAttribute ("fm"); }
+            juce::MemoryBlock old; MilionProcessor::copyXmlToBinary (*state, old);
+            MilionProcessor c; c.setStateInformation (old.getData(), (int) old.getSize());
+            if (! c.notes.notes.empty())
+            {
+                expectWithinAbsoluteError (c.notes.notes[0].vibrato, 0.3f, 1e-4f);
+                expectWithinAbsoluteError (c.notes.notes[0].gainDb, 0.f, 1e-6f);
+            }
+        }
+
+        beginTest ("pYIN: curva certa com vibrato e sem voz nas pausas"_u);
+        {
+            auto line = [] (double t)
+            {
+                if (t < 0.3 || t > 1.7) return -1.f;
+                return 57.f + 0.5f * (float) std::sin (2 * juce::MathConstants<double>::pi * 5.5 * t) + (t > 1.0 ? 3.f : 0.f);
+            };
+            const auto x = sungLine (2.0, line, 0.0005f);
+            const auto tr = milion::dsp::PYin::analyse (x.data(), (int) x.size(), kSr, 0.0);
+            int voicedIn = 0, inside = 0, voicedOut = 0, outside = 0;
+            double err = 0;
+            for (auto& f : tr)
+            {
+                const double t = f.time;
+                const bool edge = std::abs (t - 0.3) < 0.06 || std::abs (t - 1.7) < 0.06 || std::abs (t - 1.0) < 0.04;
+                if (edge) continue;
+                const float truth = line (t);
+                if (truth > 0) { ++inside; if (f.midi >= 0) { ++voicedIn; err += std::abs (f.midi - truth); } }
+                else { ++outside; if (f.midi >= 0) ++voicedOut; }
+            }
+            const double meanErr = err / std::max (1, voicedIn);
+            logMessage ("pYIN: com voz " + juce::String (voicedIn) + "/" + juce::String (inside) + ", erro médio "_u + juce::String (meanErr * 100, 1)
+                        + " cents, falsos " + juce::String (voicedOut) + "/" + juce::String (outside));
+            expect (voicedIn >= inside * 0.97, "devia achar a voz em quase todos os quadros");
+            expect (meanErr < 0.15, "altura devia bater com a cantada");
+            expect (voicedOut <= outside / 50, "pausas deviam ficar sem voz");
+        }
+
+        beginTest ("pYIN segura a nota em voz soprada (com muito ar)"_u);
+        {
+            auto line = [] (double t) { return t < 0.2 || t > 2.8 ? -1.f : 60.f; };
+            const auto x = sungLine (3.0, line, 0.06f, 9);
+            if (juce::SystemStats::getEnvironmentVariable ("MILION_BENCH", {}).isNotEmpty())
+            {
+                const auto big = sungLine (180.0, [] (double t) { return 57.f + (float) std::fmod (t, 5.0); }, 0.01f);
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                milion::dsp::PYin::analyse (big.data(), (int) big.size(), kSr, 0.0);
+                logMessage ("pYIN 3 min: " + juce::String (juce::Time::getMillisecondCounterHiRes() - t0, 0) + " ms");
+            }
+            const auto tr = milion::dsp::PYin::analyse (x.data(), (int) x.size(), kSr, 0.0);
+            int inside = 0, ok = 0, octave = 0;
+            for (auto& f : tr)
+            {
+                if (f.time < 0.3 || f.time > 2.7) continue;
+                ++inside;
+                if (f.midi >= 0 && std::abs (f.midi - 60.f) < 0.5f) ++ok;
+                if (f.midi >= 0 && std::abs (f.midi - 60.f) > 6.f) ++octave;
+            }
+            // Para comparar: o YIN comum (limiar fixo) nos mesmos quadros.
+            milion::dsp::YinDetector yin; yin.prepare (kSr);
+            const int dec = yin.decimation(), w = yin.decimatedWindow();
+            std::vector<float> d ((size_t) w);
+            int yinOk = 0, yinN = 0;
+            for (int s = (int) (0.3 * kSr); s + w * dec < (int) (2.7 * kSr); s += (int) (0.01 * kSr))
+            {
+                for (int j = 0; j < w; ++j) d[(size_t) j] = x[(size_t) (s + j * dec)];
+                const auto r = yin.analyse (d.data());
+                ++yinN;
+                if (r.voiced && std::abs (milion::dsp::hzToMidi (r.hz) - 60.f) < 0.5f) ++yinOk;
+            }
+            logMessage ("voz soprada: pYIN " + juce::String (ok) + "/" + juce::String (inside) + " (oitava errada " + juce::String (octave)
+                        + "), YIN " + juce::String (yinOk) + "/" + juce::String (yinN));
+            expect (ok >= inside * 0.9, "pYIN devia manter a nota");
+            expect (octave == 0, "sem erro de oitava");
+            expect ((double) ok / inside >= (double) yinOk / yinN, "pYIN devia ir no mínimo tão bem quanto o YIN");
+        }
+
+        beginTest ("Gravar melodia usa o pYIN e divide as notas"_u);
+        {
+            auto line = [] (double t) { return t < 0.2 ? -1.f : t < 1.0 ? 57.f : t < 1.1 ? -1.f : t < 2.0 ? 60.f : -1.f; };
+            const auto x = sungLine (2.3, line, 0.001f);
+            auto tr = milion::dsp::cleanPitchTrace (milion::dsp::PYin::analyse (x.data(), (int) x.size(), kSr, 5.0));
+            const auto notes = PitchEditor::segment (tr);
+            expectEquals ((int) notes.size(), 2);
+            if (notes.size() == 2)
+            {
+                expectWithinAbsoluteError (notes[0].detected, 57.f, 0.1f);
+                expectWithinAbsoluteError (notes[1].detected, 60.f, 0.1f);
+                expectWithinAbsoluteError (notes[0].start, 5.2, 0.05);
+                expectWithinAbsoluteError (notes[1].end, 7.0, 0.05);
+            }
+        }
+    }
+};
+
 class DynamicsTests : public juce::UnitTest
 {
 public:
@@ -4232,6 +4502,7 @@ public:
 
 static DynamicsTests dynamicsTests;
 static EqCleanTests eqCleanTests;
+static TuningEditTests tuningEditTests;
 static SpaceTests spaceTests;
 static InterfaceTests interfaceTests;
 static WindowAndHelpTests windowAndHelpTests;
