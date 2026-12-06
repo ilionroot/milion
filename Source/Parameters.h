@@ -142,9 +142,9 @@ namespace id
 
     MILION_ID (compOn) MILION_ID (compStyle) MILION_ID (compThresh) MILION_ID (compRatio)
     MILION_ID (compAttack) MILION_ID (compRelease) MILION_ID (compAutoRelease) MILION_ID (compKnee)
-    MILION_ID (compMakeup) MILION_ID (compAutoMakeup)
+    MILION_ID (compMakeup) MILION_ID (compAutoMakeup) MILION_ID (compScHpf)
 
-    MILION_ID (dsOn) MILION_ID (dsFreq) MILION_ID (dsThresh) MILION_ID (dsRange) MILION_ID (dsListen)
+    MILION_ID (dsOn) MILION_ID (dsFreq) MILION_ID (dsThresh) MILION_ID (dsRange) MILION_ID (dsListen) MILION_ID (dsMode)
 
     MILION_ID (toneOn) MILION_ID (warmthFreq) MILION_ID (warmthGain) MILION_ID (presFreq) MILION_ID (presGain)
     MILION_ID (presQ) MILION_ID (airFreq) MILION_ID (airGain)
@@ -179,7 +179,7 @@ namespace id
     MILION_ID (hv3On) MILION_ID (hv3Interval) MILION_ID (hv3Level) MILION_ID (hv3Pan) MILION_ID (hv3Formant) MILION_ID (hv3Humanize)
     // Modo "um botão" (macros por cima da cadeia; 0 = sem efeito)
     MILION_ID (macroPresence) MILION_ID (macroRasp) MILION_ID (macroSpace) MILION_ID (macroBright) MILION_ID (macroControl)
-    MILION_ID (riderOn) MILION_ID (riderAmount) MILION_ID (riderRange) MILION_ID (riderSpeed)
+    MILION_ID (riderOn) MILION_ID (riderAmount) MILION_ID (riderRange) MILION_ID (riderSpeed) MILION_ID (riderMusic)
     MILION_ID (breathOn) MILION_ID (breathSens) MILION_ID (breathGain) MILION_ID (breathListen)
 #undef MILION_ID
 

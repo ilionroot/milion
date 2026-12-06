@@ -21,7 +21,7 @@ static void buildCompressorPanel (ModulePanel& m)
     m.combo (id::compStyle).toggle (id::compAutoRelease, "Relaxamento auto")
      .toggle (id::compAutoMakeup, "Ganho auto")
      .knob (id::compThresh, "Limiar").knob (id::compRatio, "Razão"_u).knob (id::compAttack, "Ataque").knob (id::compRelease, "Relaxamento")
-     .knob (id::compKnee, "Joelho").knob (id::compMakeup, "Ganho");
+     .knob (id::compKnee, "Joelho").knob (id::compMakeup, "Ganho").knob (id::compScHpf, "Filtro detector");
 }
 
 static void buildNoisePanel (ModulePanel& m)
@@ -35,7 +35,7 @@ static void buildNoisePanel (ModulePanel& m)
 
 static void buildDeEsserPanel (ModulePanel& m)
 {
-    m.toggle (id::dsListen, "Ouvir 's'")
+    m.toggle (id::dsListen, "Ouvir 's'").combo (id::dsMode)
      .knob (id::dsFreq, "Frequência"_u).knob (id::dsThresh, "Limiar").knob (id::dsRange, "Redução máx."_u);
 }
 
@@ -107,7 +107,7 @@ static void buildRiderPanel (ModulePanel& m)
 {
     m.toggle (id::riderOn, "Nivelador").toggle (id::breathOn, "Abaixar respiração"_u)
      .toggle (id::breathListen, "Ouvir respiração"_u, true)
-     .knob (id::riderAmount, "Intensidade").knob (id::riderRange, "Alcance").knob (id::riderSpeed, "Velocidade")
+     .knob (id::riderAmount, "Intensidade").knob (id::riderRange, "Alcance").knob (id::riderSpeed, "Velocidade").knob (id::riderMusic, "Seguir música"_u)
      .knob (id::breathSens, "Sensibilidade").knob (id::breathGain, "Respiração dB"_u);
 }
 
@@ -351,8 +351,8 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panels[Limpeza]->setSecondary ({ id::hpfSlope, id::popAmount, id::popFreq, id::humFreq });
     panels[Ruido]->setSecondary ({ id::dnSensitivity, id::gateAuto, id::gateThresh, id::gateRange });
     panels[EqCorretivo]->setSecondary ({ id::mudFreq, id::mudQ, id::nasalFreq, id::nasalQ });
-    panels[Compressor]->setSecondary ({ id::compAttack, id::compRelease, id::compKnee, id::compAutoRelease, id::compAutoMakeup });
-    panels[DeEsser]->setSecondary ({ id::dsListen });
+    panels[Compressor]->setSecondary ({ id::compAttack, id::compRelease, id::compKnee, id::compAutoRelease, id::compAutoMakeup, id::compScHpf });
+    panels[DeEsser]->setSecondary ({ id::dsListen, id::dsMode });
     panels[Tom]->setSecondary ({ id::presQ, id::warmthFreq, id::presFreq, id::airFreq });
     panels[Textura]->setSecondary ({ id::gritFreq, id::gritWidth, id::gritCharacter, id::gritDynamic });
     panels[Amp]->setSecondary ({ id::ampMid, id::ampLevel, id::ampCab });
@@ -360,7 +360,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panels[Dobra]->setSecondary ({ id::dblDetune, id::dblDelay });
     panels[Delay]->setSecondary ({ id::dlyPingPong, id::dlyDuck, id::dlyHP, id::dlyLP });
     panels[Reverb]->setSecondary ({ id::rvbPredelay, id::rvbSize, id::rvbDamp, id::rvbLowCut, id::rvbBassMult, id::rvbHighMult, id::rvbMod, id::rvbDuck });
-    panels[Rider]->setSecondary ({ id::riderRange, id::riderSpeed, id::breathSens, id::breathListen });
+    panels[Rider]->setSecondary ({ id::riderRange, id::riderSpeed, id::riderMusic, id::breathSens, id::breathListen });
     // A modulação é pouco usada na voz: fica recolhida até ser ligada ou aberta.
     panels[Modulacao]->setCollapsible (true);
     panels[Modulacao]->onCollapseChanged = [this] { resized(); };
@@ -665,7 +665,7 @@ void MilionEditor::updateDependentControls()
     en (*panels[Delay], { id::dlyTime }, ! on (id::dlySync)); // sincronizado, vale a divisão
     en (*panels[Delay], { id::dlyDiv }, on (id::dlySync));
     en (*panels[Saida], { id::limCeiling }, on (id::limOn));
-    en (*panels[Rider], { id::riderAmount, id::riderRange, id::riderSpeed }, on (id::riderOn));
+    en (*panels[Rider], { id::riderAmount, id::riderRange, id::riderSpeed, id::riderMusic }, on (id::riderOn));
     en (*panels[Rider], { id::breathSens, id::breathGain, id::breathListen }, on (id::breathOn));
 }
 

@@ -9,7 +9,9 @@ using namespace milion::dsp;
 MilionProcessor::MilionProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Entrada", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Saída"_u, juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Saída"_u, juce::AudioChannelSet::stereo(), true)
+                          // Entrada lateral opcional: a música, para o Nivelador acompanhar a base.
+                          .withInput ("Música"_u, juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "MILION", createParameterLayout())
 {
     for (auto* prm : getParameters())
@@ -76,7 +78,7 @@ void MilionProcessor::syncCustomMic()
 
 int MilionProcessor::latencyFor (bool lowLatencyMode, bool engineInPath) const
 {
-    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency() + limiter.lookaheadLatency();
+    if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency() + deEsser.lookaheadLatency() + limiter.lookaheadLatency();
     return engineInPath ? pitchLow.getLatency() : 0;
 }
 
@@ -85,6 +87,11 @@ bool MilionProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
     if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo()) return false;
     if (in != juce::AudioChannelSet::mono() && in != juce::AudioChannelSet::stereo()) return false;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet (true, 1);
+        if (! sc.isDisabled() && sc != juce::AudioChannelSet::mono() && sc != juce::AudioChannelSet::stereo()) return false;
+    }
     return ! (in == juce::AudioChannelSet::stereo() && out == juce::AudioChannelSet::mono());
 }
 
@@ -130,6 +137,9 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     lastLowLatency = lowLatency.load();
     limiter.setLookahead (! lastLowLatency);
     limiter.reset();
+    deEsser.setLookahead (! lastLowLatency);
+    for (auto& r : dryAlign) r.assign ((size_t) 1024, 0.f);
+    dryAlignPos = 0;
     totalLatency = latencyFor (lastLowLatency, engineFeedsOutput());
     activeLatency.store (totalLatency);
     cancelPendingUpdate();
@@ -228,13 +238,15 @@ void MilionProcessor::updateModules()
     cs.threshDb = mc.threshDb; cs.ratio = mc.ratio; cs.attackMs = p (id::compAttack);
     cs.releaseMs = p (id::compRelease); cs.kneeDb = p (id::compKnee); cs.makeupDb = p (id::compMakeup);
     cs.autoRelease = on (id::compAutoRelease); cs.autoMakeup = on (id::compAutoMakeup); cs.style = choice (id::compStyle);
+    cs.detectorHpHz = p (id::compScHpf) > 20.5f ? p (id::compScHpf) : 0.f; // no mínimo = desligado
     comp.set (cs);
 
     punchComp.set (punchSettings (p (id::punchDrive) / 100.f));
 
     deBreath.set (p (id::breathSens) / 100.f, p (id::breathGain), on (id::breathListen));
     rider.set (macros.riderAmount01 (p (id::riderAmount) / 100.f), p (id::riderRange), p (id::riderSpeed));
-    deEsser.set (p (id::dsFreq), macros.dsThreshDb (p (id::dsThresh)), p (id::dsRange), on (id::dsListen));
+    rider.setMusicFollow (p (id::riderMusic) / 100.f);
+    deEsser.set (p (id::dsFreq), macros.dsThreshDb (p (id::dsThresh)), p (id::dsRange), on (id::dsListen), choice (id::dsMode));
     const auto mg = macros.grit (on (id::gritOn), p (id::gritDrive) / 100.f, p (id::gritBlend) / 100.f);
     gritActive = mg.on;
     grit.set (p (id::gritFreq), p (id::gritWidth), mg.drive01, p (id::gritCharacter) / 100.f,
@@ -292,6 +304,11 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 {
     juce::ScopedNoDenormals noDenormals;
     const int totalIn = getTotalNumInputChannels(), totalOut = getTotalNumOutputChannels();
+    // Entrada principal (a voz) e, se a DAW mandar, a lateral com a música (canais depois da principal).
+    const int mainIn = std::min (totalIn, getMainBusNumInputChannels());
+    const int scCh = getBusCount (true) > 1 && getBus (true, 1)->isEnabled () ? std::min (2, getBus (true, 1)->getNumberOfChannels()) : 0;
+    const int scFirst = mainIn;
+    juce::ignoreUnused (totalIn);
     const int numSamples = buffer.getNumSamples();
 
     // Informações da DAW.
@@ -339,6 +356,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             if (! low) denoiser.reset();
             for (auto& d : pitchBypassDelay) d.reset();
             limiter.setLookahead (! low);
+            deEsser.setLookahead (! low);
             lastLowLatency = low;
         }
         if (want != totalLatency)
@@ -357,8 +375,8 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         // Entrada -> buffer de trabalho estéreo.
         for (int c = 0; c < 2; ++c)
         {
-            const int src = std::min (c, std::max (0, totalIn - 1));
-            if (totalIn > 0) work.copyFrom (c, 0, buffer, src, start, n);
+            const int src = std::min (c, std::max (0, mainIn - 1));
+            if (mainIn > 0) work.copyFrom (c, 0, buffer, src, start, n);
             else work.clear (c, 0, n);
         }
         // Gravação da melodia: guarda o áudio cru para a prévia.
@@ -456,6 +474,23 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         // volta a voz desafinada (que soaria como um chorus), o ruído ou um volume diferente, e no
         // modo "só harmonias" a voz principal continua calada. Daqui até o mix nada tem latência.
         for (int c = 0; c < 2; ++c) dry.copyFrom (c, 0, w[c], n);
+        // A antecipação do de-esser atrasa o caminho processado: o seco atrasa igual, para o
+        // Processado abaixo de 100% não virar um eco curto.
+        if (const int da = deEsser.latencySamples(); da > 0)
+        {
+            const int m = (int) dryAlign[0].size() - 1;
+            for (int i = 0; i < n; ++i)
+            {
+                for (int c = 0; c < 2; ++c)
+                {
+                    auto& r = dryAlign[(size_t) c];
+                    float* d = dry.getWritePointer (c);
+                    r[(size_t) dryAlignPos] = d[i];
+                    d[i] = r[(size_t) ((dryAlignPos - da) & m)];
+                }
+                dryAlignPos = (dryAlignPos + 1) & m;
+            }
+        }
         if (harmOn)
         {
             // Trechos com/sem harmonia: a voz que sai do motor agora entrou há "latência do motor"
@@ -489,7 +524,17 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const bool breathOn = on (id::breathOn) && ! guitar;
         if (breathOn) deBreath.process (w, 2, n, floorHere, breathMask.get());
         meters.breathDb.store (breathOn ? deBreath.getGainDb() : 0.f);
-        if (on (id::riderOn)) rider.process (w, 2, n, floorHere, breathOn ? breathMask.get() : nullptr);
+        if (on (id::riderOn))
+        {
+            // Música na entrada lateral (sidechain): o alvo do Nivelador acompanha a base.
+            if (scCh > 0 && p (id::riderMusic) > 0.5f && scFirst + scCh <= buffer.getNumChannels())
+            {
+                const float* sc[2] = { buffer.getReadPointer (scFirst, start), buffer.getReadPointer (scFirst + scCh - 1, start) };
+                rider.music (sc, scCh, n);
+                musicSeen.store (true);
+            }
+            rider.process (w, 2, n, floorHere, breathOn ? breathMask.get() : nullptr);
+        }
         meters.riderDb.store (on (id::riderOn) ? rider.getGainDb() : 0.f);
 
         if (compActive) comp.process (w, 2, n);
@@ -508,7 +553,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
         // De-esser depois de tudo que realça agudo (Brilho, macro Brilho, EQ visual, Textura):
         // assim esses realces não devolvem o "s" que ele tirou.
-        if (on (id::dsOn)) deEsser.process (w, 2, n);
+        deEsser.process (w, 2, n, on (id::dsOn)); // desligado mantém o atraso da antecipação
         meters.dsGr.store (on (id::dsOn) ? deEsser.getGainReductionDb() : 0.f);
 
         if (on (id::punchOn))

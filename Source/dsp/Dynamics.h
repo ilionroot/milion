@@ -16,13 +16,43 @@ public:
     struct Settings
     {
         float threshDb = -20, ratio = 4, attackMs = 10, releaseMs = 80, kneeDb = 6, makeupDb = 0;
+        float detectorHpHz = 0; // filtro de graves no detector (0 = desligado): graves e "p" não comandam a compressão
         bool autoRelease = true, autoMakeup = true;
         int style = Opto;
     };
 
-    void prepare (double sampleRate) { sr = sampleRate; reset(); }
-    void reset() { grDb = 0; sustain = 0; avgGr = 0; rms = 0; lastOut = 0; }
-    void set (const Settings& s) { st = s; }
+    void prepare (double sampleRate) { sr = sampleRate; scHz = -1; reset(); }
+    void reset()
+    {
+        grDb = 0; sustain = 0; avgGr = 0; rms = 0; lastOut = 0;
+        for (auto& f : scHp) f.reset();
+        prevY.fill (0); prevF.fill (0);
+    }
+    void set (const Settings& s)
+    {
+        st = s;
+        if (s.detectorHpHz != scHz)
+        {
+            scHz = s.detectorHpHz;
+            for (auto& f : scHp) f.set (scHz > 0 ? BiquadCoeffs::highPass (sr, scHz, 0.707) : BiquadCoeffs::identity());
+        }
+    }
+
+    // Saturação suave tanh(k*y)/k com antialiasing por antiderivada (ADAA de 1ª ordem): a média
+    // da curva entre duas amostras, que tira o aliasing que a tanh direta cria em vozes fortes.
+    static float saturateAdaa (float y, float& py, float& pF, float k)
+    {
+        const float F = logCosh (k * y) / (k * k);
+        const float dy = y - py;
+        const float out = std::abs (dy) > 1.0e-5f ? (F - pF) / dy : std::tanh (k * 0.5f * (y + py)) / k;
+        py = y; pF = F;
+        return out;
+    }
+    static float logCosh (float x)
+    {
+        const float a = std::abs (x);
+        return a + std::log1p (std::exp (-2.0f * a)) - 0.69314718f;
+    }
     float getGainReductionDb() const { return grDb; }
     float getMakeupDb() const { return currentMakeup; }
 
@@ -71,7 +101,8 @@ public:
         for (int i = 0; i < n; ++i)
         {
             float in = 0;
-            for (int c = 0; c < numCh; ++c) in = std::max (in, std::abs (data[c][i]));
+            for (int c = 0; c < std::min (numCh, 2); ++c)
+                in = std::max (in, std::abs (scHz > 0 ? scHp[(size_t) c].process (data[c][i]) : data[c][i]));
             if (st.style == Vintage) in = std::max (in * 0.5f, lastOut); // detector parcialmente realimentado
 
             rms = in * in + rmsCoef * (rms - in * in);
@@ -97,8 +128,9 @@ public:
             for (int c = 0; c < numCh; ++c)
             {
                 float y = data[c][i] * g;
-                if (st.style == Vintage) y = std::tanh (y * 1.2f) / 1.2f;        // leve cor de válvula
-                else if (st.style == Fet) y = std::tanh (y * 1.6f) / 1.6f;       // cor ímpar, mais agressiva
+                const size_t cc = (size_t) std::min (c, 1);
+                if (st.style == Vintage) y = saturateAdaa (y, prevY[cc], prevF[cc], 1.2f);  // leve cor de válvula
+                else if (st.style == Fet) y = saturateAdaa (y, prevY[cc], prevF[cc], 1.6f); // cor ímpar, mais agressiva
                 data[c][i] = y;
                 outPeak = std::max (outPeak, std::abs (y));
             }
@@ -111,20 +143,47 @@ public:
 private:
     double sr = 44100;
     Settings st;
-    float detectorDb = -100, grDb = 0, sustain = 0, avgGr = 0, rms = 0, lastOut = 0, currentMakeup = 0;
+    float detectorDb = -100, grDb = 0, sustain = 0, avgGr = 0, rms = 0, lastOut = 0, currentMakeup = 0, scHz = -1;
+    std::array<Biquad, 2> scHp;
+    std::array<float, 2> prevY {}, prevF {};
 };
 
 // ---------------------------------------------------------------------------------------------
-// De-esser em banda dividida, com limiar relativo ao nível geral da voz (adapta-se ao volume).
+// De-esser com limiar relativo ao nível geral da voz (adapta-se ao volume), em dois modos: só os
+// agudos (banda dividida) ou a voz inteira (banda inteira, mais natural em voz solo). No modo normal
+// ele antecipa 5 ms: o detector ouve o som 5 ms antes de a redução ser aplicada, então o começo do
+// "s" já sai reduzido. A antecipação vira latência fixa (o processador alinha o resto).
 class DeEsser
 {
 public:
-    void prepare (double sampleRate) { sr = sampleRate; reset(); }
-    void reset() { split.reset(); for (auto& d : detect) d.reset(); sib.reset(); full.reset(); grDb = 0; }
+    static constexpr double kLookaheadMs = 5.0;
+    enum Mode { HighsOnly = 0, Wideband = 1 };
 
-    void set (float freq, float threshDb, float rangeDb, bool listenOnly)
+    void prepare (double sampleRate)
     {
-        thresh = threshDb; range = rangeDb; listen = listenOnly;
+        sr = sampleRate;
+        ahead = std::max (1, (int) std::lround (kLookaheadMs * 0.001 * sr));
+        int size = 1;
+        while (size < ahead + 2) size <<= 1;
+        mask = size - 1;
+        for (auto& r : ring) r.assign ((size_t) size, 0.f);
+        reset();
+    }
+    void reset()
+    {
+        split.reset(); for (auto& d : detect) d.reset(); sib.reset(); full.reset(); grDb = 0;
+        for (auto& r : ring) std::fill (r.begin(), r.end(), 0.f);
+        pos = 0;
+    }
+
+    // Liga/desliga a antecipação (desligada na baixa latência). Não aloca.
+    void setLookahead (bool on) { if (on != lookahead) { lookahead = on; reset(); } }
+    int lookaheadLatency() const { return ahead; }
+    int latencySamples() const { return lookahead ? ahead : 0; }
+
+    void set (float freq, float threshDb, float rangeDb, bool listenOnly, int mode = HighsOnly)
+    {
+        thresh = threshDb; range = rangeDb; listen = listenOnly; wide = mode == Wideband;
         split.set (BiquadCoeffs::highPass (sr, freq * 0.7, 0.707));
         for (auto& d : detect) d.set (BiquadCoeffs::bandPass (sr, freq, 1.4));
         sib.setTimes (sr, 0.5, 60.0);
@@ -133,9 +192,12 @@ public:
 
     float getGainReductionDb() const { return grDb; }
 
-    void process (float* const* data, int numCh, int n)
+    // enabled = false: passa o som sem mudança, só com o mesmo atraso (latência fixa).
+    void process (float* const* data, int numCh, int n, bool enabled = true)
     {
-        const float grRel = onePoleCoef (sr, 50.0), grAtt = onePoleCoef (sr, 0.5);
+        numCh = std::min (numCh, 2);
+        // Com antecipação o ataque pode ser mais suave: a redução chega inteira no começo do "s".
+        const float grRel = onePoleCoef (sr, 50.0), grAtt = onePoleCoef (sr, lookahead ? 1.5 : 0.5);
         for (int i = 0; i < n; ++i)
         {
             float s = 0, f = 0;
@@ -146,16 +208,25 @@ public:
             }
             const float sDb = gainToDb (sib.process (s)), fDb = gainToDb (full.process (f));
             const float over = fDb > -60.0f ? (sDb - fDb) - thresh : -1.0f; // só age quando há voz
-            const float target = over > 0 ? std::min (range, over * 0.75f) : 0.0f;
+            const float target = enabled && over > 0 ? std::min (range, over * 0.75f) : 0.0f;
             grDb = target > grDb ? target + grAtt * (grDb - target) : target + grRel * (grDb - target);
             const float g = dbToGain (-grDb);
 
             for (int c = 0; c < numCh; ++c)
             {
-                const float x = data[c][i];
+                float x = data[c][i];
+                if (lookahead)
+                {
+                    auto& r = ring[(size_t) c];
+                    r[(size_t) pos] = x;
+                    x = r[(size_t) ((pos - ahead) & mask)];
+                }
                 const float band = split.ch[(size_t) c].process (x);
-                data[c][i] = listen ? band * g : (x - band) + band * g;
+                if (! enabled) { data[c][i] = x; continue; }
+                if (listen) data[c][i] = band * g; // "Ouvir": a faixa do "s" que ele está pegando
+                else data[c][i] = wide ? x * g : (x - band) + band * g;
             }
+            if (lookahead) pos = (pos + 1) & mask;
         }
     }
 
@@ -164,8 +235,10 @@ private:
     StereoBiquad split;
     std::array<Biquad, 2> detect;
     EnvelopeFollower sib, full;
+    std::array<std::vector<float>, 2> ring;
     float thresh = -12, range = 6, grDb = 0;
-    bool listen = false;
+    int ahead = 220, mask = 255, pos = 0;
+    bool listen = false, wide = false, lookahead = true;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -352,6 +425,9 @@ private:
 // sobreamostragem 8x), com antecipação curta para segurar o pico sem distorcer e um teto rígido
 // de segurança no fim. Sem antecipação (baixa latência) vira o limitador de ataque instantâneo,
 // que mede só as amostras e não acrescenta latência.
+// Relaxamento em dois estágios, conforme o material: um pico isolado solta rápido (40 ms, sem
+// "buraco" depois dele); quando a Proteção trabalha o tempo todo (trecho denso e alto), solta
+// devagar (até 300 ms), para o volume não bombear.
 class Limiter
 {
 public:
@@ -390,7 +466,7 @@ public:
         std::fill (reqRing.begin(), reqRing.end(), 1.f);
         std::fill (holdRing.begin(), holdRing.end(), 1.f);
         holdSum = (double) window; pos = 0; reqPos = 0; prevTp = 0; held = 1; gain = 1;
-        inPeak = outPeak = 0;
+        inPeak = outPeak = 0; busy = 0;
     }
 
     // Liga/desliga a antecipação (desligada na baixa latência). Não aloca.
@@ -410,7 +486,13 @@ public:
     {
         numCh = std::min (numCh, 2);
         const float ceil = dbToGain (ceilingDb);
-        const float rel = onePoleCoef (sr, 80.0);
+        const float relFast = onePoleCoef (sr, kReleaseFastMs), relSlow = onePoleCoef (sr, kReleaseSlowMs);
+        const float busyC = onePoleCoef (sr, 400.0);
+        auto release = [&] (bool working)
+        {
+            busy = (working ? 1.0f : 0.0f) + busyC * (busy - (working ? 1.0f : 0.0f));
+            return relFast + (relSlow - relFast) * std::min (1.0f, busy * 1.5f);
+        };
         if (! lookahead)
         {
             for (int i = 0; i < n; ++i)
@@ -420,6 +502,7 @@ public:
                 inPeak = std::max (inPeak, pk);
                 if (! enabled) { gain = 1; outPeak = std::max (outPeak, pk); continue; }
                 const float want = pk > ceil ? ceil / pk : 1.0f;
+                const float rel = release (want < 1.0f);
                 gain = want < gain ? want : want + rel * (gain - want);
                 for (int c = 0; c < numCh; ++c)
                 {
@@ -463,6 +546,7 @@ public:
             reqRing[(size_t) reqPos] = req;
             float m = 1.0f;
             for (float v : reqRing) m = std::min (m, v);
+            const float rel = release (req < 1.0f);
             held = m < held ? m : m + rel * (held - m);
             holdSum += (double) held - (double) holdRing[(size_t) reqPos];
             holdRing[(size_t) reqPos] = held;
@@ -512,6 +596,9 @@ public:
 private:
     static constexpr double kPi = 3.14159265358979323846;
     static constexpr float kMargin = 0.98288f; // -0,15 dB
+public:
+    static constexpr double kReleaseFastMs = 40.0, kReleaseSlowMs = 300.0;
+private:
     double sr = 44100;
     int window = 66, mask = 127, pos = 0, reqPos = 0;
     bool lookahead = true;
@@ -519,6 +606,6 @@ private:
     std::vector<float> reqRing, holdRing;
     std::array<std::array<float, kTaps>, kPhases - 1> coef {};
     double holdSum = 0;
-    float prevTp = 0, held = 1, gain = 1, inPeak = 0, outPeak = 0;
+    float prevTp = 0, held = 1, gain = 1, inPeak = 0, outPeak = 0, busy = 0;
 };
 } // namespace milion::dsp
