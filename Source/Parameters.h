@@ -197,7 +197,7 @@ inline const std::array<HarmonyVoiceIds, 3>& harmonyVoices()
 
 // EQ visual: bandas livres, editadas arrastando os pontos no gráfico da aba EQ.
 constexpr int kVeqBands = 6;
-enum class VeqField { On, Type, Freq, Gain, Q };
+enum class VeqField { On, Type, Freq, Gain, Q, Dyn, Thresh };
 enum VeqType { VeqBell = 0, VeqLowShelf, VeqHighShelf, VeqLowCut, VeqHighCut, VeqNotch };
 
 inline juce::StringArray veqTypeNames()
@@ -205,15 +205,15 @@ inline juce::StringArray veqTypeNames()
     return { "Sino", "Prateleira grave", "Prateleira aguda", "Corta graves", "Corta agudos", "Notch" };
 }
 
-// IDs das bandas: veq1On, veq1Type, veq1Freq, veq1Gain, veq1Q ... (banda de 0 a kVeqBands-1).
+// IDs das bandas: veq1On, veq1Type, veq1Freq, veq1Gain, veq1Q, veq1Dyn, veq1Thr ... (banda de 0 a kVeqBands-1).
 inline const char* veqId (int band, VeqField field)
 {
     static const auto table = []
     {
-        std::array<std::array<std::string, 5>, kVeqBands> t;
-        const char* names[] = { "On", "Type", "Freq", "Gain", "Q" };
+        std::array<std::array<std::string, 7>, kVeqBands> t;
+        const char* names[] = { "On", "Type", "Freq", "Gain", "Q", "Dyn", "Thr" };
         for (int b = 0; b < kVeqBands; ++b)
-            for (int f = 0; f < 5; ++f) t[(size_t) b][(size_t) f] = "veq" + std::to_string (b + 1) + names[f];
+            for (int f = 0; f < 7; ++f) t[(size_t) b][(size_t) f] = "veq" + std::to_string (b + 1) + names[f];
         return t;
     }();
     return table[(size_t) juce::jlimit (0, kVeqBands - 1, band)][(size_t) field].c_str();

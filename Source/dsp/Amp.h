@@ -10,7 +10,9 @@ class AmpSim
 {
 public:
     enum Type { Clean = 0, Crunch, Overdrive, Distortion, Fuzz };
-    enum Cab { Combo1x12 = 0, Stack4x12, NoCab };
+    enum Cab { Combo1x12 = 0, Stack4x12, NoCab, FileIr };
+    // Resposta ao impulso (IR) de gabinete: no máximo 1 s, mais que isso é sala e não caixa.
+    static constexpr double kMaxIrSeconds = 1.0;
 
     struct Settings { int type = Crunch; float drive01 = 0.5f, tone01 = 0.5f, midDb = 0, levelDb = 0, mix01 = 1; int cab = Combo1x12; };
 
@@ -20,6 +22,7 @@ public:
         os = std::make_unique<juce::dsp::Oversampling<float>> (2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
         os->initProcessing ((size_t) maxBlock);
         dry.setSize (2, maxBlock);
+        conv.prepare ({ sampleRate, (juce::uint32) maxBlock, 2 });
         reset();
     }
 
@@ -29,6 +32,7 @@ public:
         for (auto* f : { &preHp, &preMid, &dc, &bass, &treble, &mid })
             f->reset();
         for (auto& f : cab) f.reset();
+        conv.reset();
         inMs = outMs = 1e-6f; autoGain = 1;
     }
 
@@ -94,6 +98,18 @@ public:
         gain = dbToGain (driveGainDb (st.type, st.drive01));
     }
 
+    // Carrega o gabinete do arquivo (IR). Pode ser chamado de qualquer thread: a troca acontece sem travar o áudio.
+    // Buffer vazio esquece o IR (o gabinete "Arquivo" passa a soar como sem gabinete).
+    void loadIr (juce::AudioBuffer<float> ir, double irSampleRate)
+    {
+        if (ir.getNumSamples() < 2 || irSampleRate <= 0) { hasIr.store (false); conv.reset(); return; }
+        const bool stereo = ir.getNumChannels() >= 2;
+        conv.loadImpulseResponse (std::move (ir), irSampleRate, stereo ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
+                                  juce::dsp::Convolution::Trim::yes, juce::dsp::Convolution::Normalise::yes);
+        hasIr.store (true);
+    }
+    bool hasFileIr() const { return hasIr.load(); }
+
     void process (float* const* data, int n)
     {
         for (int c = 0; c < 2; ++c) dry.copyFrom (c, 0, data[c], n);
@@ -113,6 +129,11 @@ public:
         dc.process (data, 2, n);
         bass.process (data, 2, n); treble.process (data, 2, n); mid.process (data, 2, n);
         if (cabActive) for (auto& f : cab) f.process (data, 2, n);
+        if (st.cab == FileIr && hasIr.load())
+        {
+            juce::dsp::AudioBlock<float> b (data, 2, (size_t) n);
+            conv.process (juce::dsp::ProcessContextReplacing<float> (b));
+        }
 
         // Nível automático: a saída acompanha o volume da entrada, o Volume ajusta por cima.
         const float msC = onePoleCoef (sr, 300.0), gC = onePoleCoef (sr, 200.0);
@@ -156,6 +177,8 @@ private:
     StereoBiquad preHp, preMid, dc, bass, treble, mid;
     std::array<StereoBiquad, 6> cab;
     bool cabActive = true;
+    juce::dsp::Convolution conv;
+    std::atomic<bool> hasIr { false };
     float gain = 4, inMs = 1e-6f, outMs = 1e-6f, autoGain = 1;
 };
 } // namespace milion::dsp

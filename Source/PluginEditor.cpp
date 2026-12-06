@@ -304,6 +304,18 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     panels.back()->meter (&popMeter);
     panel ("Ruído e gate"_u).editable ([this] { openManual (Manual::Gate); });
     buildNoisePanel (*panels.back());
+    // Aprender ruído: 2 s de um trecho sem voz viram o perfil fixo do redutor (vai com o projeto).
+    noiseLearnButton.onClick = [this]
+    {
+        if (proc.hasNoiseProfile()) proc.forgetNoise();
+        else
+        {
+            if (proc.apvts.getRawParameterValue (id::dnOn)->load() < 0.5f)
+                if (auto* prm = proc.apvts.getParameter (id::dnOn)) prm->setValueNotifyingHost (1.f);
+            proc.learnNoise();
+        }
+    };
+    panels.back()->headerExtra (noiseLearnButton, 74);
     // EQ corretivo e Tom são editados arrastando na aba EQ.
     panel ("EQ corretivo", id::eqcOn).editable ([this] { showPage (5); })
         .knob (id::mudFreq, "Abafado Hz").knob (id::mudGain, "Abafado dB").knob (id::mudQ, "Abafado Q")
@@ -323,6 +335,23 @@ MilionEditor::MilionEditor (MilionProcessor& p)
 
     panel ("Amp", id::ampOn).editable ([this] { openManual (Manual::Amp); });
     buildAmpPanel (*panels.back());
+    // Gabinete por arquivo (IR): escolher um .wav/.aiff liga o gabinete "Arquivo (IR)".
+    cabIrButton.onClick = [this]
+    {
+        if (! proc.hasCabIr()) { chooseCabIr(); return; }
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("Gabinete: "_u + proc.getCabIrName());
+        menu.addItem (1, "Trocar arquivo IR..."_u);
+        menu.addItem (2, "Esquecer IR"_u);
+        juce::Component::SafePointer<MilionEditor> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (cabIrButton), [safe] (int r)
+        {
+            if (safe == nullptr) return;
+            if (r == 1) safe->chooseCabIr();
+            if (r == 2) safe->proc.forgetCabIr();
+        });
+    };
+    panels.back()->headerExtra (cabIrButton, 40);
     panel ("Modulação"_u, id::chOn).editable ([this] { openManual (Manual::Modulation); });
     buildModulationPanel (*panels.back());
     // Punch e dobra ficam em blocos separados na Mix (a dobra é espaço; o punch, corpo).
@@ -554,7 +583,13 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     {
         auto pnl = std::make_unique<ModulePanel> (s, "Banda " + juce::String (b + 1), veqId (b, VeqField::On));
         pnl->combo (veqId (b, VeqField::Type), true)
-            .knob (veqId (b, VeqField::Freq), "Freq").knob (veqId (b, VeqField::Gain), "Ganho").knob (veqId (b, VeqField::Q), "Q");
+            .knob (veqId (b, VeqField::Freq), "Freq").knob (veqId (b, VeqField::Gain), "Ganho").knob (veqId (b, VeqField::Q), "Q")
+            .knob (veqId (b, VeqField::Thresh), "Limiar");
+        // Banda dinâmica: o botão "Din" no cabeçalho; o Limiar só aparece com ela ligada.
+        auto dyn = std::make_unique<ParamToggle> (s, veqId (b, VeqField::Dyn), "Din");
+        pnl->headerExtra (*dyn, 46);
+        pnl->setKnobMinWidth (42);
+        eqDynToggles.push_back (std::move (dyn));
         eqPage.addAndMakeVisible (*pnl);
         eqBandPanels.push_back (std::move (pnl));
     }
@@ -709,6 +744,11 @@ void MilionEditor::updateEqBandTitles()
         auto& pnl = *eqBandPanels[(size_t) b];
         pnl.setTitle (juce::String (b + 1) + " · "_u + types[juce::jlimit (0, types.size() - 1, t)] + " " + f);
         pnl.setAccent (eqBandColour (b));
+        // Dinâmica só vale para sino e prateleiras; o Limiar aparece com ela ligada.
+        const bool gainType = milion::dsp::VisualEq<kVeqBands>::usesGain (t);
+        const bool dyn = proc.apvts.getRawParameterValue (veqId (b, VeqField::Dyn))->load() > 0.5f;
+        pnl.setControlVisible (veqId (b, VeqField::Thresh), dyn && gainType);
+        if (b < (int) eqDynToggles.size()) eqDynToggles[(size_t) b]->setEnabled (gainType);
     }
 }
 
@@ -941,6 +981,18 @@ void MilionEditor::timerCallback()
     updateDependentControls();
     if (page == 0) updateMacroGhosts();
     if (page == 5) updateEqBandTitles();
+    {
+        // Botão Aprender ruído: mostra o estado (ouvindo / com perfil / sem perfil).
+        const bool learning = proc.isLearningNoise(), has = proc.hasNoiseProfile();
+        const juce::String txt = learning ? "Ouvindo..."_u : has ? "Esquecer" : "Aprender";
+        if (noiseLearnButton.getButtonText() != txt) noiseLearnButton.setButtonText (txt);
+        noiseLearnButton.setEnabled (! learning && ! proc.isLowLatency());
+        cabIrButton.setToggleState (proc.hasCabIr(), juce::dontSendNotification);
+        cabIrButton.setTooltip (proc.hasCabIr() ? "Gabinete do arquivo: "_u + proc.getCabIrName() + ". Vale com o Gabinete em \"Arquivo (IR)\"."
+                                                : "Carregar um gabinete de arquivo (IR .wav/.aiff, como os de caixas de guitarra)."_u);
+        noiseLearnButton.setTooltip (has ? "O redutor usa o ruído aprendido como base. Clique para esquecer e voltar a medir sozinho."_u
+                                         : "Toque 2 s de um trecho SEM voz (só o ruído de fundo) e clique: o redutor aprende esse ruído e o usa como base. Bom quando a gravação quase não tem pausas."_u);
+    }
     voiceButton.setToggleState (src == 0, juce::dontSendNotification);
     guitarButton.setToggleState (src == 1, juce::dontSendNotification);
     presetButton.setButtonText (proc.currentPresetName + (proc.isPresetModified() ? " *" : "") + "  ▾"_u);
@@ -1286,6 +1338,23 @@ void MilionEditor::resetVisualEq()
             }
     }
     analysisSummary = "Bandas do EQ visual zeradas."_u;
+}
+
+void MilionEditor::chooseCabIr()
+{
+    auto dir = MilionProcessor::cabIrFolder();
+    dir.createDirectory();
+    chooser = std::make_unique<juce::FileChooser> ("Escolha o gabinete (arquivo IR)"_u, dir, "*.wav;*.aif;*.aiff");
+    juce::Component::SafePointer<MilionEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [safe] (const juce::FileChooser& fc)
+                          {
+                              if (safe == nullptr) return;
+                              const auto f = fc.getResult();
+                              if (! f.existsAsFile()) return;
+                              if (! safe->proc.loadCabIr (f))
+                                  safe->analysisSummary = "Não deu para ler o IR "_u + f.getFileName() + " (use .wav ou .aiff).";
+                          });
 }
 
 void MilionEditor::chooseReference()

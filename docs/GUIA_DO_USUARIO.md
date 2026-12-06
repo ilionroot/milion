@@ -121,14 +121,14 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 |---|---|
 | **Entrada e microfone** | Ganho, nível automático (iguala o volume de gravações diferentes) e correção do seu microfone ou violão. |
 | **Limpeza** | Corta graves (ronco, vento), anti-pop ("p" e "b" estourados) e anti-zumbido de 60 Hz. |
-| **Ruído e gate** | Redutor de ruído que aprende o chiado de fundo sozinha, e gate para as pausas. |
+| **Ruído e gate** | Redutor de ruído que mede o chiado de fundo sozinho (ou aprende com o botão **Aprender**), e gate para as pausas. Ele estima o ruído faixa por faixa e só tira o que está abaixo da voz, então a voz fica sem o som "aquático" dos redutores simples. **Aprender**: toque 2 s de um trecho só com o ruído (sem cantar) e clique; o redutor passa a usar esse ruído como base, o que ajuda quando a gravação quase não tem pausas. O ruído aprendido vai junto com o projeto; clique em **Esquecer** para voltar a medir sozinho. Não funciona na Baixa latência. |
 | **EQ corretivo** | Tira o som abafado (~250 Hz) e o nasal (~1 kHz). |
 | **Nivelador e respiração** | *Nivelador* (vocal rider): sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *Seguir música*: mande a música (a base) para a entrada lateral (sidechain) do Milion na DAW e a voz sobe quando a base cresce e desce quando ela esvazia, como o Vocal Rider faz. O GarageBand não tem entrada lateral para plugins. *Abaixar respiração* (de-breath): acha as respirações entre as frases e abaixa (ou realça, com Respiração dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão/Guitarra sobra só o *Nivelador*. |
 | **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador de voz (segura a voz num teto antes dos efeitos; não é a Proteção, que protege a saída). A compensação automática devolve 3/4 do volume que a compressão tirou (até 9 dB), para não empurrar os picos para a Proteção. O **Filtro detector** (no gráfico do bloco, padrão 100 Hz) tira os graves do que o compressor ouve, para notas graves e "p" não afundarem a voz. Vintage e FET saturam sem aliasing. O medidor GR mostra quanto está reduzindo. |
 | **De-esser** | Abaixa só os "S" estridentes (sibilância). Ouve 5 ms à frente, então o começo do "S" já sai reduzido (na Baixa latência ele não antecipa). Modo *Só agudos* abaixa só a faixa do "S"; *Banda inteira* abaixa a voz toda por um instante, o que costuma soar mais natural em voz solo. "Ouvir 's'" ajuda a achar a frequência certa. |
 | **Timbre** | Calor (corpo), Presença (voz à frente) e Brilho (ar nos agudos). |
 | **Rouquidão** (Saturação no violão) | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
-| **Amp** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
+| **Amp** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. O botão **IR** carrega um gabinete gravado (arquivo IR .wav/.aiff, como os que vêm com caixas de guitarra; a pasta sugerida é Música/Milion/Gabinetes) e já muda o Gabinete para **Arquivo (IR)**. O som do IR vai salvo dentro do projeto, então abre igual em outro computador. |
 | **Modulação** | Chorus, Flanger, Phaser ou Vibrato. |
 | **Punch** | Compressão paralela: mais firmeza sem perder a naturalidade. |
 | **Dobra** | Doubler: voz dobrada e mais larga, como um segundo take: a desafinação e o atraso de cada cópia andam devagar e sem repetir. Desafinar e Atraso ficam no gráfico do bloco. |
@@ -175,6 +175,10 @@ Como mexer:
 - **Duplo clique** num ponto zera o ganho. Duplo clique num lugar vazio liga uma banda livre que esteja desligada, ali mesmo.
 - **Botão direito** no ponto: tipo da banda, ligar/desligar, zerar.
 - Os botões embaixo do gráfico mostram os mesmos valores. **Zerar bandas** volta as 6 bandas livres ao começo, sem mexer nos blocos da aba Mix.
+
+**Banda dinâmica (Din):** liga no botão **Din** do painel da banda (só Sino e Prateleiras). Aí o ganho da banda só aparece quando aquela faixa passa do **Limiar**: abaixo dele a banda não faz nada; 10 dB acima, ela aplica o ganho todo. Serve para tirar uma ressonância ou um "ardido" só nas notas fortes, sem deixar a voz opaca nas partes calmas. No gráfico, o ponto mostra o ganho que está sendo aplicado agora.
+
+Os sinos e prateleiras do Milion seguem a curva de um EQ analógico até perto de 20 kHz (filtros "casados"), em vez de ficar mais estreitos nos agudos como os EQs digitais simples. Um "ar" em 12 kHz soa do jeito que o gráfico mostra.
 
 O EQ visual fica depois do Timbre e antes da Rouquidão na cadeia. As mudanças são suavizadas, então dá para arrastar com o som tocando sem estalos.
 

@@ -3802,6 +3802,233 @@ double energy (const std::vector<float>& x, size_t from, size_t to)
 }
 } // namespace dyn
 
+namespace eqc
+{
+double goertzel (const std::vector<float>& x, double hz, size_t from, size_t to)
+{
+    const double w = 2.0 * juce::MathConstants<double>::pi * hz / kSr, c = 2.0 * std::cos (w);
+    double s1 = 0, s2 = 0;
+    for (size_t i = from; i < to; ++i) { const double s0 = x[i] + c * s1 - s2; s2 = s1; s1 = s0; }
+    const double re = s1 - s2 * std::cos (w), im = s2 * std::sin (w);
+    return 2.0 * std::sqrt (re * re + im * im) / (double) (to - from);
+}
+
+std::vector<float> sine (double hz, float amp, double seconds)
+{
+    std::vector<float> x ((size_t) (seconds * kSr));
+    for (size_t i = 0; i < x.size(); ++i) x[i] = amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * (double) i / kSr);
+    return x;
+}
+
+// Passa um sinal mono (copiado nos 2 canais) por um processador estéreo em blocos.
+template <typename Fn>
+std::vector<float> runStereo (std::vector<float> x, Fn&& fn)
+{
+    std::vector<float> r = x;
+    for (size_t pos = 0; pos < x.size(); pos += (size_t) kBlock)
+    {
+        const int m = (int) std::min ((size_t) kBlock, x.size() - pos);
+        float* io[2] = { x.data() + pos, r.data() + pos };
+        fn (io, m);
+    }
+    return x;
+}
+
+// IR de "caixa" bem escura: passa-baixa de um polo em 800 Hz, 50 ms.
+juce::AudioBuffer<float> darkIr (double sr = 48000.0)
+{
+    juce::AudioBuffer<float> ir (1, (int) (0.05 * sr));
+    const float a = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 800.0 / sr);
+    float y = 0;
+    for (int i = 0; i < ir.getNumSamples(); ++i) { y = (i == 0 ? 1.0f - a : 0.0f) + a * y; ir.setSample (0, i, y); }
+    return ir;
+}
+
+// Toca a mistura 300 Hz + 8 kHz pelo amp limpo e devolve a razão (dB) 8 kHz / 300 Hz na saída.
+double ampHighRatioDb (milion::dsp::AmpSim& amp, int cab)
+{
+    milion::dsp::AmpSim::Settings st; st.type = milion::dsp::AmpSim::Clean; st.drive01 = 0; st.cab = cab;
+    amp.set (st);
+    auto lo = sine (300.0, 0.05f, 1.5), hi = sine (8000.0, 0.05f, 1.5);
+    for (size_t i = 0; i < lo.size(); ++i) lo[i] += hi[i];
+    const auto y = runStereo (lo, [&] (float** io, int m) { amp.process (io, m); });
+    const size_t a = (size_t) (0.7 * kSr), b = y.size();
+    return 20.0 * std::log10 (goertzel (y, 8000.0, a, b) / std::max (1e-12, goertzel (y, 300.0, a, b)));
+}
+
+// Espera a convolução trocar de IR (o carregamento roda em segundo plano).
+void settleConvolution (milion::dsp::AmpSim& amp)
+{
+    std::vector<float> z ((size_t) kBlock, 0.f), z2 = z;
+    for (int k = 0; k < 40; ++k)
+    {
+        float* io[2] = { z.data(), z2.data() };
+        amp.process (io, kBlock);
+        juce::Thread::sleep (10);
+    }
+}
+} // namespace eqc
+
+class EqCleanTests : public juce::UnitTest
+{
+public:
+    EqCleanTests() : juce::UnitTest ("EQ e limpeza: EQ dinâmico, filtros fiéis, redutor e gabinete IR"_u, "Milion") {}
+
+    void runTest() override
+    {
+        using namespace eqc;
+        using milion::dsp::BiquadCoeffs;
+
+        beginTest ("Filtros matched: sino em 12 kHz fica igual ao analógico (o bilinear esmaga)"_u);
+        {
+            for (double f0 : { 10000.0, 14000.0 })
+            {
+                const auto m = BiquadCoeffs::peak (kSr, f0, 1.0, 6.0), b = BiquadCoeffs::peakBilinear (kSr, f0, 1.0, 6.0);
+                double errM = 0, errB = 0;
+                for (double f : { f0 * 0.7, f0, std::min (f0 * 1.3, 19000.0) })
+                {
+                    const double an = BiquadCoeffs::analogPeakDb (f0, 1.0, 6.0, f);
+                    errM = std::max (errM, std::abs (m.magnitudeDb (kSr, f) - an));
+                    errB = std::max (errB, std::abs (b.magnitudeDb (kSr, f) - an));
+                }
+                logMessage ("sino " + juce::String (f0, 0) + " Hz: erro matched " + juce::String (errM, 2) + " dB, bilinear " + juce::String (errB, 2) + " dB");
+                expect (errM < 1.0, "matched longe do analógico");
+                expect (errM < errB, "matched devia ser mais fiel que o bilinear");
+            }
+            // Nos médios os dois são praticamente iguais (presets antigos soam igual).
+            const auto m = BiquadCoeffs::peak (kSr, 1000.0, 1.0, 6.0), b = BiquadCoeffs::peakBilinear (kSr, 1000.0, 1.0, 6.0);
+            for (double f : { 500.0, 1000.0, 2000.0 })
+                expectWithinAbsoluteError (m.magnitudeDb (kSr, f), b.magnitudeDb (kSr, f), 0.1);
+            // Ganho zero é transparente e shelves acertam os extremos.
+            expectWithinAbsoluteError (BiquadCoeffs::peak (kSr, 3000.0, 2.0, 0.0).magnitudeDb (kSr, 3000.0), 0.0, 1e-6);
+            expectWithinAbsoluteError (BiquadCoeffs::highShelf (kSr, 8000.0, 0.7, 6.0).magnitudeDb (kSr, 20000.0), 6.0, 0.8);
+            expectWithinAbsoluteError (BiquadCoeffs::lowShelf (kSr, 150.0, 0.7, -4.0).magnitudeDb (kSr, 20.0), -4.0, 0.5);
+        }
+
+        beginTest ("EQ dinâmico: a banda só corta quando a faixa passa do limiar"_u);
+        {
+            using Veq = milion::dsp::VisualEq<4>;
+            auto gainAt = [&] (bool dynamic, float amp)
+            {
+                Veq eq; eq.prepare (kSr);
+                std::array<milion::dsp::VeqBandSettings, 4> bands {};
+                bands[0].on = true; bands[0].type = Veq::Bell; bands[0].freq = 3000.f; bands[0].gainDb = -9.f; bands[0].q = 1.5f;
+                bands[0].dynamic = dynamic; bands[0].threshDb = -30.f;
+                eq.set (bands, true);
+                const auto x = sine (3000.0, amp, 1.0);
+                const auto y = runStereo (x, [&] (float** io, int m) { eq.process (io, 2, m); });
+                const size_t a = (size_t) (0.5 * kSr);
+                return 20.0 * std::log10 (goertzel (y, 3000.0, a, y.size()) / goertzel (x, 3000.0, a, x.size()));
+            };
+            const double quiet = gainAt (true, 0.003f), loud = gainAt (true, 0.3f), fixedQuiet = gainAt (false, 0.003f);
+            logMessage ("dinâmica baixa "_u + juce::String (quiet, 2) + " dB, alta " + juce::String (loud, 2) + " dB, fixa " + juce::String (fixedQuiet, 2) + " dB");
+            expect (std::abs (quiet) < 0.5, "abaixo do limiar a banda dinâmica não devia mexer");
+            expect (loud < -7.0, "acima do limiar a banda dinâmica devia cortar quase tudo");
+            expect (fixedQuiet < -8.0, "banda comum corta sempre");
+            expectEquals (Veq::dynamicAmount (-40.f, -30.f), 0.f);
+            expectEquals (Veq::dynamicAmount (-15.f, -30.f), 1.f);
+        }
+
+        beginTest ("Redutor de ruído: tira o chiado e mantém a nota"_u);
+        {
+            milion::dsp::Denoiser d; d.prepare (kSr); d.set (true, 18.f, 0.5f, 0.5f);
+            auto x = sine (440.0, 0.2f, 4.0);
+            juce::Random rnd (11);
+            std::vector<float> noiseOnly (x.size());
+            for (size_t i = 0; i < x.size(); ++i) { noiseOnly[i] = 0.01f * (rnd.nextFloat() * 2 - 1); x[i] += noiseOnly[i]; }
+            const auto y = runStereo (x, [&] (float** io, int m) { d.process (io, 2, m); });
+            const size_t lat = (size_t) milion::dsp::Denoiser::latencySamples(), a = (size_t) (2.0 * kSr);
+            // Ruído = tudo acima de 3 kHz (a nota é 440 Hz, sem harmônicos).
+            auto hiRms = [&] (const std::vector<float>& v, size_t from)
+            {
+                milion::dsp::Biquad h1, h2; h1.set (BiquadCoeffs::highPass (kSr, 3000.0, 0.707)); h2.set (BiquadCoeffs::highPass (kSr, 3000.0, 0.707));
+                double e = 0; size_t k = 0;
+                for (size_t i = 0; i < v.size(); ++i) { const float z = h2.process (h1.process (v[i])); if (i >= from) { e += z * z; ++k; } }
+                return 10.0 * std::log10 (e / (double) k + 1e-20);
+            };
+            const double cut = hiRms (x, a) - hiRms (y, a + lat);
+            const double tone = 20.0 * std::log10 (goertzel (y, 440.0, a + lat, y.size()) / goertzel (x, 440.0, a, x.size() - lat));
+            logMessage ("chiado -" + juce::String (cut, 1) + " dB, nota " + juce::String (tone, 2) + " dB");
+            expect (cut > 10.0, "o chiado devia cair pelo menos 10 dB");
+            expect (std::abs (tone) < 1.5, "a nota devia passar inteira");
+        }
+
+        beginTest ("Aprender ruído: 2 s de ruído viram o perfil, que vai junto com o projeto"_u);
+        {
+            MilionProcessor a; allOff (a);
+            setParam (a, milion::id::dnOn, 1);
+            a.prepareToPlay (kSr, kBlock);
+            a.learnNoise();
+            expect (a.isLearningNoise());
+            juce::AudioBuffer<float> noise (2, (int) (2.6 * kSr));
+            juce::Random rnd (3);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < noise.getNumSamples(); ++i) noise.setSample (c, i, 0.02f * (rnd.nextFloat() * 2 - 1));
+            render (a, noise);
+            expect (! a.isLearningNoise(), "devia terminar de aprender em 2 s");
+            expect (a.hasNoiseProfile(), "perfil aprendido");
+            const auto prof = a.noiseProfile();
+            expect (prof.size() > 100);
+
+            // Gabinete IR junto: as amostras vão no projeto.
+            a.setCabIr (darkIr(), 48000.0, "Caixa teste");
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            MilionProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+            b.prepareToPlay (kSr, kBlock);
+            juce::AudioBuffer<float> blk (2, kBlock); blk.clear(); juce::MidiBuffer midi;
+            b.processBlock (blk, midi);
+            expect (b.hasNoiseProfile(), "o perfil devia voltar com o projeto");
+            const auto prof2 = b.noiseProfile();
+            expectEquals ((int) prof2.size(), (int) prof.size());
+            if (prof2.size() == prof.size()) expectWithinAbsoluteError (prof2[50].second, prof[50].second, prof[50].second * 1e-4f + 1e-12f);
+            expectEquals (b.getCabIrName(), juce::String ("Caixa teste"));
+            expect (b.hasCabIr(), "o IR devia voltar com o projeto");
+
+            // Esquecer volta a medir sozinho e some do projeto.
+            b.forgetNoise(); b.forgetCabIr();
+            b.processBlock (blk, midi);
+            expect (! b.hasNoiseProfile(), "esquecer devia tirar o perfil");
+            juce::MemoryBlock mb2; b.getStateInformation (mb2);
+            MilionProcessor c; c.setStateInformation (mb2.getData(), (int) mb2.getSize());
+            c.prepareToPlay (kSr, kBlock); c.processBlock (blk, midi);
+            expect (! c.hasNoiseProfile(), "perfil esquecido voltou do projeto"); expect (! c.hasCabIr(), "IR esquecido voltou do projeto");
+        }
+
+        beginTest ("Gabinete por arquivo (IR): o som do arquivo substitui a caixa simulada"_u);
+        {
+            using milion::dsp::AmpSim;
+            AmpSim none; none.prepare (kSr, kBlock);
+            const double ratioNone = ampHighRatioDb (none, AmpSim::NoCab);
+            // Sem arquivo carregado, "Arquivo (IR)" soa como sem gabinete.
+            AmpSim empty; empty.prepare (kSr, kBlock);
+            expectWithinAbsoluteError (ampHighRatioDb (empty, AmpSim::FileIr), ratioNone, 0.01);
+
+            AmpSim withIr; withIr.prepare (kSr, kBlock);
+            withIr.loadIr (darkIr(), 48000.0);
+            expect (withIr.hasFileIr());
+            settleConvolution (withIr);
+            const double ratioIr = ampHighRatioDb (withIr, AmpSim::FileIr);
+            logMessage ("8 kHz/300 Hz: sem gabinete " + juce::String (ratioNone, 1) + " dB, com IR escuro " + juce::String (ratioIr, 1) + " dB");
+            expect (ratioIr < ratioNone - 15.0, "o IR escuro devia tirar os agudos");
+
+            // Arquivo de verdade: grava um .wav e carrega pelo processador (liga o gabinete Arquivo).
+            auto f = juce::File::createTempFile (".wav");
+            {
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (f), 48000.0, 1, 24, {}, 0));
+                expect (w != nullptr);
+                const auto ir = darkIr();
+                if (w != nullptr) w->writeFromAudioSampleBuffer (ir, 0, ir.getNumSamples());
+            }
+            MilionProcessor p;
+            expect (p.loadCabIr (f), "devia ler o .wav");
+            expectEquals ((int) p.apvts.getRawParameterValue (milion::id::ampCab)->load(), (int) AmpSim::FileIr);
+            expect (p.getCabIrName().isNotEmpty());
+            f.deleteFile();
+            expect (! p.loadCabIr (juce::File::createTempFile (".wav")), "arquivo vazio não é IR");
+        }
+    }
+};
+
 class DynamicsTests : public juce::UnitTest
 {
 public:
@@ -4004,6 +4231,7 @@ public:
 };
 
 static DynamicsTests dynamicsTests;
+static EqCleanTests eqCleanTests;
 static SpaceTests spaceTests;
 static InterfaceTests interfaceTests;
 static WindowAndHelpTests windowAndHelpTests;

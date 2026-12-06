@@ -121,6 +121,10 @@ void MilionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     grit.prepare (sampleRate);
     doubler.prepare (sampleRate);
     amp.prepare (sampleRate, maxBlock);
+    {
+        const juce::SpinLock::ScopedLockType sl (cabIrLock);
+        if (cabIr.getNumSamples() > 1) amp.loadIr (juce::AudioBuffer<float> (cabIr), cabIrSr);
+    }
     matchEq.prepare (sampleRate);
     matchCap.setSize (2, (int) (20.0 * sampleRate));
     chorus.prepare (sampleRate);
@@ -290,6 +294,8 @@ VeqBandSettings MilionProcessor::veqBand (int b) const
     s.freq = p (veqId (b, VeqField::Freq));
     s.gainDb = p (veqId (b, VeqField::Gain));
     s.q = p (veqId (b, VeqField::Q));
+    s.dynamic = on (veqId (b, VeqField::Dyn));
+    s.threshDb = p (veqId (b, VeqField::Thresh));
     return s;
 }
 
@@ -1087,6 +1093,28 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
         xml->setAttribute ("janelaAltura", editorHeight.load());
     }
     xml->createNewChildElement ("PresetBase")->setAttribute ("v", baseToString (presetBase));
+    // Ruído aprendido (Aprender ruído): vai com o projeto, não com os presets.
+    if (const auto prof = denoiser.getProfile(); prof.size() >= 2)
+    {
+        juce::String v;
+        for (auto& [hz, pw] : prof) v << juce::String (hz, 1) << ":" << juce::String (pw, 9) << ";";
+        xml->createNewChildElement ("PerfilRuido")->setAttribute ("v", v);
+    }
+    // Gabinete por arquivo: as amostras vão no projeto (o arquivo pode não existir em outro computador).
+    {
+        const juce::SpinLock::ScopedLockType sl (cabIrLock);
+        if (cabIr.getNumSamples() > 1)
+        {
+            auto* e = xml->createNewChildElement ("GabineteIR");
+            e->setAttribute ("nome", cabIrName);
+            e->setAttribute ("sr", cabIrSr);
+            e->setAttribute ("canais", cabIr.getNumChannels());
+            juce::MemoryBlock mb;
+            for (int c = 0; c < cabIr.getNumChannels(); ++c)
+                mb.append (cabIr.getReadPointer (c), sizeof (float) * (size_t) cabIr.getNumSamples());
+            e->setAttribute ("v", mb.toBase64Encoding());
+        }
+    }
     auto* notesXml = xml->createNewChildElement ("Notes");
     {
         const juce::SpinLock::ScopedLockType sl (notes.lock);
@@ -1147,6 +1175,36 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
     xml->removeAttribute ("janelaLargura");
     xml->removeAttribute ("janelaAltura");
     presetBase.clear();
+    {
+        std::vector<std::pair<float, float>> prof;
+        if (auto* rx = xml->getChildByName ("PerfilRuido"))
+            for (auto& item : juce::StringArray::fromTokens (rx->getStringAttribute ("v"), ";", ""))
+                if (item.contains (":")) prof.push_back ({ item.upToFirstOccurrenceOf (":", false, false).getFloatValue(),
+                                                         item.fromFirstOccurrenceOf (":", false, false).getFloatValue() });
+        if (auto* rx = xml->getChildByName ("PerfilRuido")) xml->removeChildElement (rx, true); // não vai para o apvts.state
+        denoiser.setProfile (prof);
+    }
+    {
+        juce::AudioBuffer<float> ir;
+        double irSr = 0;
+        juce::String irName;
+        if (auto* e = xml->getChildByName ("GabineteIR"))
+        {
+            juce::MemoryBlock mb;
+            const int ch = juce::jlimit (1, 2, e->getIntAttribute ("canais", 1));
+            if (mb.fromBase64Encoding (e->getStringAttribute ("v")) && mb.getSize() >= sizeof (float) * 2 * (size_t) ch)
+            {
+                const int len = (int) (mb.getSize() / (sizeof (float) * (size_t) ch));
+                ir.setSize (ch, len);
+                for (int c = 0; c < ch; ++c)
+                    std::memcpy (ir.getWritePointer (c), static_cast<const char*> (mb.getData()) + sizeof (float) * (size_t) (c * len), sizeof (float) * (size_t) len);
+                irSr = e->getDoubleAttribute ("sr", 48000.0);
+                irName = e->getStringAttribute ("nome");
+            }
+            xml->removeChildElement (e, true);
+        }
+        setCabIr (std::move (ir), irSr, irName);
+    }
     if (auto* bx = xml->getChildByName ("PresetBase"))
     {
         presetBase = baseFromString (bx->getStringAttribute ("v"));
@@ -1224,3 +1282,37 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MilionProcessor(); }
 
 juce::AudioProcessorEditor* MilionProcessor::createEditor() { return new MilionEditor (*this); }
+
+juce::File MilionProcessor::cabIrFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Milion").getChildFile ("Gabinetes");
+}
+
+void MilionProcessor::setCabIr (juce::AudioBuffer<float> ir, double irSampleRate, const juce::String& name)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (cabIrLock);
+        cabIr.makeCopyOf (ir);
+        cabIrSr = irSampleRate;
+        cabIrName = ir.getNumSamples() > 1 ? name : juce::String();
+    }
+    amp.loadIr (std::move (ir), irSampleRate);
+}
+
+bool MilionProcessor::loadCabIr (const juce::File& f)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+    if (r == nullptr || r->lengthInSamples < 2 || r->sampleRate <= 0) return false;
+    const int ch = juce::jlimit (1, 2, (int) r->numChannels);
+    const int len = (int) std::min<juce::int64> (r->lengthInSamples, (juce::int64) (milion::dsp::AmpSim::kMaxIrSeconds * r->sampleRate));
+    juce::AudioBuffer<float> ir (ch, len);
+    if (! r->read (&ir, 0, len, 0, true, ch > 1)) return false;
+    if (ir.getMagnitude (0, len) < 1e-6f) return false;
+    setCabIr (std::move (ir), r->sampleRate, f.getFileNameWithoutExtension());
+    // Escolher um IR já liga o gabinete "Arquivo (IR)".
+    if (auto* prm = apvts.getParameter (id::ampCab))
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) milion::dsp::AmpSim::FileIr));
+    return true;
+}
