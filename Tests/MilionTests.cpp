@@ -2626,6 +2626,93 @@ public:
                 expectEquals ((int) band (milion::VeqField::Type), milion::veqDefaults()[5].type);
             }
         }
+
+        // ---- Revisão de mercado: presets usando os recursos novos.
+        // O último valor de cada parâmetro é o que vale (a base vem antes dos ajustes do preset).
+        auto last = [] (const milion::Preset& pr, const juce::String& pid, float fallback)
+        {
+            float v = fallback;
+            for (auto& [k, x] : pr.values) if (pid == k) v = x;
+            return v;
+        };
+        auto category = [] (const milion::Preset& pr) { return pr.category; };
+
+        beginTest ("Reverb: cauda grave e aguda pensadas para cada tipo"_u);
+        {
+            double plateHigh = 0, hallHigh = 0, hallBass = 0, plateBass = 0; int plates = 0, halls = 0;
+            for (auto& pr : list)
+            {
+                if (last (pr, "rvbOn", 0) < 0.5f) continue;
+                expect (has (pr, "rvbBassMult") && has (pr, "rvbHighMult"), pr.name + ": reverb sem cauda grave/aguda definida");
+                const int type = (int) last (pr, "rvbType", 0);
+                if (type == 0) { ++plates; plateHigh += last (pr, "rvbHighMult", 0); plateBass += last (pr, "rvbBassMult", 0); }
+                if (type == 2) { ++halls; hallHigh += last (pr, "rvbHighMult", 0); hallBass += last (pr, "rvbBassMult", 0); }
+            }
+            expect (plates > 0 && halls > 0);
+            if (plates > 0 && halls > 0)
+            {
+                expect (plateHigh / plates > hallHigh / halls, "plate tem agudo mais vivo que o hall");
+                expect (hallBass / halls > plateBass / plates, "hall tem grave mais longo que o plate");
+            }
+            if (auto* lofi = find ("Lo-fi Quarto")) expectLessThan (last (*lofi, "rvbHighMult", 1), 0.4f, "lo-fi tem a cauda escura");
+        }
+
+        beginTest ("De-esser em banda inteira só nas vozes suaves"_u);
+        {
+            int wide = 0;
+            for (auto& pr : list)
+            {
+                if (last (pr, "dsMode", 0) < 0.5f) continue;
+                ++wide;
+                const auto cat = category (pr);
+                expect (cat != "Pop" && cat != "R&B" && cat != "Rap e Trap" && cat != "Sertanejo" && cat != "Violão"_u,
+                        pr.name + ": estilo brilhante devia ficar em Só agudos");
+            }
+            expect (wide >= 5, "devia ter vozes suaves usando a banda inteira");
+            if (auto* b = find ("Bossa Sussurrada")) expect (last (*b, "dsMode", 0) > 0.5f);
+        }
+
+        beginTest ("Seguir música só onde o nivelador está ligado e o estilo pede"_u);
+        {
+            int follow = 0;
+            for (auto& pr : list)
+            {
+                const float m = last (pr, "riderMusic", 0);
+                if (m <= 0) continue;
+                ++follow;
+                expect (last (pr, "riderOn", 0) > 0.5f, pr.name + ": seguir música sem nivelador");
+                expectLessOrEqual (m, 50.f, pr.name + ": seguir música forte demais");
+                const auto cat = category (pr);
+                expect (cat != "Bossa Nova" && cat != "Rock" && cat != "Violão"_u && cat != "Fala", pr.name + ": estilo onde a dinâmica é da voz");
+            }
+            expect (follow >= 5);
+        }
+
+        beginTest ("Bandas dinâmicas cortam só nos picos"_u);
+        {
+            int dyn = 0;
+            for (auto& pr : list)
+                for (int b = 0; b < milion::kVeqBands; ++b)
+                    if (last (pr, milion::veqId (b, milion::VeqField::Dyn), 0) > 0.5f)
+                    {
+                        ++dyn;
+                        expectLessThan (last (pr, milion::veqId (b, milion::VeqField::Gain), 0), 0.f, pr.name + ": banda dinâmica devia cortar");
+                        const float thr = last (pr, milion::veqId (b, milion::VeqField::Thresh), -30);
+                        expect (thr >= -30 && thr <= -15, pr.name + ": limiar fora da faixa da voz");
+                    }
+            expect (dyn >= 5);
+        }
+
+        beginTest ("Filtro do detector e gabinete IR nos presets"_u);
+        {
+            for (auto& pr : list)
+            {
+                const float hz = last (pr, "compScHpf", 100);
+                expect (hz >= 60 && hz <= 160, pr.name + ": filtro do detector fora do razoável");
+                expect ((int) last (pr, "ampCab", 0) != (int) milion::dsp::AmpSim::FileIr, pr.name + ": preset não pode depender de arquivo IR");
+            }
+            if (auto* r = find ("Rouco Íntimo (perto do mic)"_u)) expectGreaterThan (last (*r, "compScHpf", 100), 120.f, "perto do mic o grave não deve afundar a voz");
+        }
     }
 };
 

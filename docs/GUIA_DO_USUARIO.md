@@ -262,6 +262,8 @@ Dicas: escolha uma referência no mesmo tipo de fonte (voz com voz, violão com 
 
 Os presets de voz já ligam o **Nivelador** e o **Abaixar respiração** na medida do estilo: quase nada na bossa e no samba de roda, mais forte no pop, sertanejo, R&B e fala. Alguns também usam bandas do **EQ visual** (Lo-fi, Soul Carioca, Rap Seco, Vocal de Fundo, Aço Dedilhado, Violão Lo-fi). As **harmonias** só vêm ligadas nos presets da categoria Harmonias.
 
+Os presets também usam os recursos da revisão de qualidade: cada reverb tem **Cauda grave** e **Cauda aguda** do seu tipo (plate e sala com agudo vivo, hall e câmara com grave mais longo, lo-fi escuro); as vozes suaves (bossa, MPB, intimistas, podcast) usam o de-esser em **Banda inteira**, e os estilos brilhantes ficam em *Só agudos* para não apagar o ar; pop, R&B, sertanejo, pagode, gospel e trap já vêm com **Seguir música** (só age se a base estiver na entrada lateral); os brilhantes têm uma **banda dinâmica** em ~3,5 kHz que só tira a aspereza nas notas fortes; e o **Filtro detector** do compressor sobe onde o grave afundaria a voz (perto do mic, rap, rock, violão em batida). Nenhum preset usa gabinete por arquivo IR, porque o arquivo é seu.
+
 Escolha o preset **antes** de clicar em Analisar: a análise corrige em cima do caráter do preset. Rodar o Analisar de novo não soma a correção de tom outra vez (parte do mesmo ponto, a não ser que você tenha mexido no botão), e ela já conta com a **correção do microfone** escolhido. O mesmo vale para o reverb e o estéreo do **Igualar minha faixa** (Referência). Quando o Analisar liga o Redutor de ruído, ele só liga o Gate junto se o ruído for muito alto.
 
 ## Dicas por microfone
