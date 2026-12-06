@@ -97,6 +97,9 @@ private:
 // ---------------------------------------------------------------------------------------------
 // Vocal rider: sobe as sílabas fracas e desce as fortes em volta do nível médio do canto,
 // como um engenheiro no fader, antes do compressor. Não mexe nas pausas nem nas respirações.
+// Com a música ligada na entrada lateral (sidechain), ele também acompanha a base: quando a música
+// cresce em relação à média dela (um refrão mais cheio), o nível alvo da voz sobe junto, e desce
+// quando a base fica mais vazia.
 class VocalRider
 {
 public:
@@ -105,6 +108,7 @@ public:
     {
         hp.reset(); lp.reset(); lo.reset(); hi.reset(); loEnv.reset(); hiEnv.reset();
         ms = 0; fastMs = 0; refDb = -30; gainDb = 0; learned = 0;
+        musicMs = 0; musicAvgDb = -100; musicSeen = 0;
     }
 
     // amount01: quanto da diferença corrigir. rangeDb: máximo que sobe ou desce. speedMs: rapidez.
@@ -124,6 +128,35 @@ public:
     float getGainDb() const { return gainDb; }
     float getReferenceDb() const { return refDb; }
 
+    // follow01: quanto o alvo acompanha a música (0 = não acompanha, 1 = dB por dB).
+    void setMusicFollow (float follow01) { follow = std::clamp (follow01, 0.0f, 1.0f); }
+    // Quanto o alvo está deslocado agora por causa da música (dB).
+    float getMusicOffsetDb() const { return musicOffset; }
+
+    // Entrada lateral com a música (chamar antes de process, com o mesmo bloco). Sem chamada no bloco
+    // (sem sidechain), o deslocamento volta devagar para zero.
+    void music (const float* const* sc, int numCh, int n)
+    {
+        const float msC = onePoleCoef (sr, 400.0), avgC = onePoleCoef (sr, 8000.0), fastAvgC = onePoleCoef (sr, 1000.0);
+        for (int i = 0; i < n; ++i)
+        {
+            float x = 0;
+            for (int c = 0; c < numCh; ++c) x += sc[c][i] * sc[c][i];
+            x /= (float) std::max (1, numCh);
+            musicMs = x + msC * (musicMs - x);
+            const float db = 10.0f * std::log10 (musicMs + 1e-12f);
+            if (db > -60.0f) // só aprende a média com música tocando
+            {
+                const float c = musicSeen < (int) (2.0 * sr) ? fastAvgC : avgC;
+                musicAvgDb = musicAvgDb < -90.0f ? db : db + c * (musicAvgDb - db);
+                ++musicSeen;
+            }
+        }
+        const float level = 10.0f * std::log10 (musicMs + 1e-12f);
+        musicNow = level > -60.0f && musicSeen > (int) (0.5 * sr) ? level - musicAvgDb : 0.0f;
+        musicFresh = true;
+    }
+
     // floorDb: piso de ruído; breathMask (opcional): true enquanto o de-breath vê uma respiração (não sobe).
     void process (float* const* data, int numCh, int n, float floorDb, const bool* breathMask = nullptr)
     {
@@ -131,9 +164,14 @@ public:
         const float refC = onePoleCoef (sr, 3000.0), fastRefC = onePoleCoef (sr, 250.0);
         const float up = onePoleCoef (sr, speed), down = onePoleCoef (sr, speed * 0.5f), idle = onePoleCoef (sr, 300.0);
         const int learnLen = (int) (0.6 * sr);
+        if (! musicFresh) musicNow = 0.0f;
+        musicFresh = false;
+        const float wantOffset = std::clamp (follow * musicNow, -range, range);
+        const float offC = onePoleCoef (sr, 300.0);
 
         for (int i = 0; i < n; ++i)
         {
+            musicOffset = wantOffset + offC * (musicOffset - wantOffset);
             float x = 0;
             for (int c = 0; c < numCh; ++c) x += data[c][i];
             x /= (float) std::max (1, numCh);
@@ -159,7 +197,7 @@ public:
             float target = 0.0f;
             if (singing && learned >= learnLen)
             {
-                target = std::clamp (amount * (refDb - lvl), -range, range);
+                target = std::clamp (amount * (refDb - lvl) + musicOffset, -range, range);
                 if (falling) target = std::min (target, gainDb);
             }
             else if (breath)
@@ -178,6 +216,8 @@ private:
     Biquad hp, lp, lo, hi;
     EnvelopeFollower loEnv, hiEnv;
     float amount = 0.7f, range = 6.0f, speed = 60.0f, ms = 0, fastMs = 0, refDb = -30, gainDb = 0;
-    int learned = 0;
+    float follow = 0, musicMs = 0, musicAvgDb = -100, musicNow = 0, musicOffset = 0;
+    int learned = 0, musicSeen = 0;
+    bool musicFresh = false;
 };
 } // namespace milion::dsp

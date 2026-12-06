@@ -97,6 +97,7 @@ public:
     void useManualTuning();
     bool loadUserPresetFile (const juce::File& f);
     std::atomic<bool> hostPlaying { false };
+    std::atomic<bool> musicSeen { false }; // chegou música pela entrada lateral (sidechain)
     // Posição da DAW em tempos (semínimas) e fórmula de compasso, para a linha do tempo das harmonias.
     std::atomic<double> hostPpq { 0 };
     std::atomic<bool> hostHasPpq { false };
@@ -250,6 +251,8 @@ private:
     std::array<milion::dsp::DelayLine, 2> pitchBypassDelay;
     milion::dsp::Compressor comp, punchComp;
     milion::dsp::DeEsser deEsser;
+    std::array<std::vector<float>, 2> dryAlign; // alinha o seco do Processado com a antecipação do de-esser
+    int dryAlignPos = 0;
     milion::dsp::Grit grit;
     milion::dsp::Doubler doubler;
     milion::dsp::AmpSim amp;

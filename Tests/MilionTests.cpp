@@ -3748,6 +3748,262 @@ public:
 };
 
 
+// ---------------------------------------------------------------------------------------------
+// Dinâmica: de-esser com antecipação e banda inteira, filtro e saturação do compressor,
+// relaxamento da Proteção e Nivelador acompanhando a música.
+namespace dyn
+{
+// Amplitude de uma frequência (Goertzel) no trecho [from, to).
+double toneAmp (const std::vector<float>& x, double hz, size_t from, size_t to)
+{
+    const double w = 2.0 * juce::MathConstants<double>::pi * hz / kSr, c = 2.0 * std::cos (w);
+    double s1 = 0, s2 = 0;
+    for (size_t i = from; i < to; ++i) { const double s0 = x[i] + c * s1 - s2; s2 = s1; s1 = s0; }
+    const double re = s1 - s2 * std::cos (w), im = s2 * std::sin (w);
+    return 2.0 * std::sqrt (re * re + im * im) / (double) (to - from);
+}
+
+// Voz grave contínua + um "s" (ruído agudo) que começa de repente em 0,5 s e dura 80 ms.
+std::array<std::vector<float>, 2> sibilantTake (double seconds = 1.0)
+{
+    const int n = (int) (kSr * seconds);
+    std::array<std::vector<float>, 2> x { std::vector<float> ((size_t) n), std::vector<float> ((size_t) n) };
+    juce::Random rnd (5);
+    milion::dsp::Biquad hp1, hp2;
+    hp1.set (milion::dsp::BiquadCoeffs::highPass (kSr, 5000.0, 0.707));
+    hp2.set (milion::dsp::BiquadCoeffs::highPass (kSr, 5000.0, 0.707));
+    const int s0 = (int) (0.5 * kSr), s1 = s0 + (int) (0.08 * kSr);
+    for (int i = 0; i < n; ++i)
+    {
+        const float tone = 0.2f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 200.0 * i / kSr);
+        const float hiss = hp2.process (hp1.process (rnd.nextFloat() * 2 - 1));
+        const float v = tone + (i >= s0 && i < s1 ? 0.5f * hiss : 0.0f);
+        x[0][(size_t) i] = v; x[1][(size_t) i] = v;
+    }
+    return x;
+}
+
+std::array<std::vector<float>, 2> runDeEsser (milion::dsp::DeEsser& d, std::array<std::vector<float>, 2> x, bool enabled = true)
+{
+    for (size_t pos = 0; pos < x[0].size(); pos += (size_t) kBlock)
+    {
+        const int m = (int) std::min ((size_t) kBlock, x[0].size() - pos);
+        float* io[2] = { x[0].data() + pos, x[1].data() + pos };
+        d.process (io, 2, m, enabled);
+    }
+    return x;
+}
+
+double energy (const std::vector<float>& x, size_t from, size_t to)
+{
+    double e = 0;
+    for (size_t i = from; i < to; ++i) e += (double) x[i] * x[i];
+    return e;
+}
+} // namespace dyn
+
+class DynamicsTests : public juce::UnitTest
+{
+public:
+    DynamicsTests() : juce::UnitTest ("Dinâmica: de-esser, compressor, Proteção e Nivelador"_u, "Milion") {}
+
+    void runTest() override
+    {
+        using namespace dyn;
+        using milion::dsp::DeEsser;
+
+        beginTest ("De-esser desligado: o som passa igual, só atrasado pela antecipação"_u);
+        {
+            DeEsser d; d.prepare (kSr); d.set (6000.f, -12.f, 10.f, false);
+            const auto in = sibilantTake();
+            const auto out = runDeEsser (d, in, false);
+            const int la = d.latencySamples();
+            expectEquals (la, (int) std::lround (DeEsser::kLookaheadMs * 0.001 * kSr));
+            double err = 0;
+            for (size_t i = (size_t) la; i < in[0].size(); ++i) err = std::max (err, (double) std::abs (out[0][i] - in[0][i - (size_t) la]));
+            expectLessThan (err, 1.0e-6, "atraso exato"_u);
+        }
+
+        beginTest ("Antecipação: o começo do 's' já sai reduzido"_u);
+        {
+            const auto in = sibilantTake();
+            auto onsetDb = [&] (bool lookahead)
+            {
+                DeEsser d; d.prepare (kSr); d.setLookahead (lookahead); d.set (6000.f, -12.f, 12.f, false);
+                const auto out = runDeEsser (d, in);
+                const size_t la = (size_t) d.latencySamples(), s0 = (size_t) (0.5 * kSr), w = (size_t) (0.003 * kSr);
+                auto highs = [] (const std::vector<float>& x)
+                {
+                    milion::dsp::Biquad f1, f2; std::vector<float> y (x.size());
+                    f1.set (milion::dsp::BiquadCoeffs::highPass (kSr, 3000.0, 0.707)); f2.set (milion::dsp::BiquadCoeffs::highPass (kSr, 3000.0, 0.707));
+                    for (size_t i = 0; i < x.size(); ++i) y[i] = f2.process (f1.process (x[i]));
+                    return y;
+                };
+                return 10.0 * std::log10 (energy (highs (out[0]), s0 + la, s0 + la + w) / energy (highs (in[0]), s0, s0 + w));
+            };
+            const double with = onsetDb (true), without = onsetDb (false);
+            expectLessThan (with, without - 2.0, "primeiros 3 ms: com antecipação "_u + juce::String (with, 1) + " dB, sem "_u + juce::String (without, 1) + " dB");
+        }
+
+        beginTest ("Banda inteira abaixa a voz toda no 's'; Só agudos deixa o grave intacto"_u);
+        {
+            const auto in = sibilantTake();
+            auto lowDuringS = [&] (int mode)
+            {
+                DeEsser d; d.prepare (kSr); d.set (6000.f, -12.f, 10.f, false, mode);
+                const auto out = runDeEsser (d, in);
+                const size_t la = (size_t) d.latencySamples(), s0 = (size_t) (0.52 * kSr) + la, s1 = (size_t) (0.57 * kSr) + la;
+                return 20.0 * std::log10 (toneAmp (out[0], 200.0, s0, s1) / 0.2);
+            };
+            const double split = lowDuringS (DeEsser::HighsOnly), wide = lowDuringS (DeEsser::Wideband);
+            expectWithinAbsoluteError (split, 0.0, 0.5, "só agudos: grave "_u + juce::String (split, 2) + " dB");
+            expectLessThan (wide, -2.0, "banda inteira: grave "_u + juce::String (wide, 2) + " dB");
+        }
+
+        beginTest ("Filtro do detector: grave forte não afunda a compressão"_u);
+        {
+            auto grWith = [] (float hpHz)
+            {
+                milion::dsp::Compressor c; c.prepare (kSr);
+                milion::dsp::Compressor::Settings st; st.threshDb = -24; st.ratio = 4; st.style = milion::dsp::Compressor::Clean; st.detectorHpHz = hpHz;
+                c.set (st);
+                std::vector<float> l ((size_t) kBlock), r ((size_t) kBlock);
+                double ph = 0, ph2 = 0; float gr = 0;
+                for (int b = 0; b < 80; ++b)
+                {
+                    for (int i = 0; i < kBlock; ++i)
+                    {
+                        l[(size_t) i] = r[(size_t) i] = (float) (0.5 * std::sin (ph) + 0.05 * std::sin (ph2));
+                        ph += 2.0 * juce::MathConstants<double>::pi * 50.0 / kSr; ph2 += 2.0 * juce::MathConstants<double>::pi * 1000.0 / kSr;
+                    }
+                    float* io[2] = { l.data(), r.data() };
+                    c.process (io, 2, kBlock);
+                    gr = c.getGainReductionDb();
+                }
+                return gr;
+            };
+            const float off = grWith (0.f), on = grWith (150.f);
+            expectGreaterThan (off, 6.f, "sem filtro o grave comprime: "_u + juce::String (off, 1) + " dB");
+            expectLessThan (on, off * 0.35f, "com filtro: "_u + juce::String (on, 1) + " dB"_u);
+        }
+
+        beginTest ("Saturação do FET e do Vintage sem aliasing (ADAA)"_u);
+        {
+            for (int style : { milion::dsp::Compressor::Fet, milion::dsp::Compressor::Vintage })
+            {
+                const float k = style == milion::dsp::Compressor::Fet ? 1.6f : 1.2f;
+                milion::dsp::Compressor c; c.prepare (kSr);
+                milion::dsp::Compressor::Settings st; st.threshDb = 0; st.ratio = 1; st.autoMakeup = false; st.style = style;
+                c.set (st);
+                const int n = (int) kSr;
+                std::vector<float> x ((size_t) n), naive ((size_t) n);
+                for (int i = 0; i < n; ++i)
+                {
+                    x[(size_t) i] = (float) (0.95 * std::sin (2.0 * juce::MathConstants<double>::pi * 6000.0 * i / kSr));
+                    naive[(size_t) i] = std::tanh (k * x[(size_t) i]) / k;
+                }
+                std::vector<float> y = x, y2 = x;
+                for (int pos = 0; pos < n; pos += kBlock)
+                {
+                    float* io[2] = { y.data() + pos, y2.data() + pos };
+                    c.process (io, 2, std::min (kBlock, n - pos));
+                }
+                // 5ª harmônica (30 kHz) dobra para 14,1 kHz; 7ª (42 kHz) para 2,1 kHz.
+                for (double alias : { 14100.0, 2100.0 })
+                {
+                    const double a = toneAmp (y, alias, 4096, (size_t) n), b = toneAmp (naive, alias, 4096, (size_t) n);
+                    expectLessThan (20.0 * std::log10 (a / b), -6.0, "estilo "_u + juce::String (style) + ", alias em "_u + juce::String (alias) + " Hz");
+                }
+            }
+        }
+
+        beginTest ("Proteção: pico isolado solta rápido, trecho denso solta devagar"_u);
+        {
+            milion::dsp::Limiter lim; lim.prepare (kSr);
+            const int n = (int) (kSr * 0.6), spike = (int) (0.2 * kSr);
+            std::vector<float> l ((size_t) n, 0.3f), r ((size_t) n, 0.3f);
+            for (int i = spike; i < spike + 20; ++i) l[(size_t) i] = r[(size_t) i] = 2.0f;
+            std::vector<float> gr;
+            for (int pos = 0; pos < n; pos += 32)
+            {
+                float* io[2] = { l.data() + pos, r.data() + pos };
+                lim.process (io, 2, std::min (32, n - pos), -1.0f, true);
+                gr.push_back (lim.getGainReductionDb());
+            }
+            const size_t at = (size_t) ((spike + (int) (0.15 * kSr)) / 32);
+            expectLessThan (gr[at], 0.5f, "150 ms depois do pico isolado: "_u + juce::String (gr[at], 2) + " dB");
+
+            // Trecho denso: picos a cada 12 ms. A redução varia pouco entre os picos (não bombeia).
+            milion::dsp::Limiter dense; dense.prepare (kSr);
+            const int m = (int) (kSr * 2.0);
+            std::vector<float> a ((size_t) m), b ((size_t) m);
+            for (int i = 0; i < m; ++i) a[(size_t) i] = b[(size_t) i] = (i % (int) (0.012 * kSr)) < 40 ? 1.8f : 0.5f;
+            float lo = 100, hi = -100;
+            for (int pos = 0; pos < m; pos += 16)
+            {
+                float* io[2] = { a.data() + pos, b.data() + pos };
+                dense.process (io, 2, std::min (16, m - pos), -1.0f, true);
+                if (pos > (int) (1.0 * kSr)) { lo = std::min (lo, dense.getGainReductionDb()); hi = std::max (hi, dense.getGainReductionDb()); }
+            }
+            expectLessThan (hi - lo, 3.0f, "variação da redução no trecho denso: "_u + juce::String (hi - lo, 2) + " dB");
+        }
+
+        beginTest ("Nivelador acompanha a música da entrada lateral"_u);
+        {
+            auto riderGain = [] (float follow)
+            {
+                milion::dsp::VocalRider rd; rd.prepare (kSr); rd.set (0.7f, 6.0f, 60.0f); rd.setMusicFollow (follow);
+                const auto voice = voiceLike (16.0);
+                juce::Random rnd (3);
+                std::vector<float> l ((size_t) kBlock), r ((size_t) kBlock), ml ((size_t) kBlock);
+                float sum = 0; int cnt = 0;
+                const int n = voice.getNumSamples();
+                for (int pos = 0; pos + kBlock <= n; pos += kBlock)
+                {
+                    const bool loud = pos > (int) (10.0 * kSr);
+                    for (int i = 0; i < kBlock; ++i)
+                    {
+                        l[(size_t) i] = voice.getSample (0, pos + i); r[(size_t) i] = voice.getSample (1, pos + i);
+                        ml[(size_t) i] = (loud ? 0.1f : 0.05f) * (rnd.nextFloat() * 2 - 1);
+                    }
+                    const float* sc[1] = { ml.data() };
+                    rd.music (sc, 1, kBlock);
+                    float* io[2] = { l.data(), r.data() };
+                    rd.process (io, 2, kBlock, -90.f);
+                    if (pos > (int) (12.0 * kSr)) { sum += rd.getMusicOffsetDb(); ++cnt; }
+                }
+                return sum / (float) std::max (1, cnt);
+            };
+            const float none = riderGain (0.f), full = riderGain (1.f);
+            expectWithinAbsoluteError (none, 0.f, 0.01f);
+            expectGreaterThan (full, 3.0f, "base 6 dB mais alta: alvo sobe "_u + juce::String (full, 2) + " dB");
+        }
+
+        beginTest ("Plugin: entrada lateral opcional para a música"_u);
+        {
+            MilionProcessor p;
+            expectEquals (p.getBusCount (true), 2);
+            auto layout = p.getBusesLayout();
+            expect (layout.getChannelSet (true, 1).isDisabled(), "desligada por padrão"_u);
+            layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+            expect (p.checkBusesLayoutSupported (layout), "aceita música estéreo"_u);
+            layout.inputBuses.getReference (1) = juce::AudioChannelSet::create5point1();
+            expect (! p.checkBusesLayoutSupported (layout));
+        }
+
+        beginTest ("Processado abaixo de 100% continua alinhado com a antecipação do de-esser"_u);
+        {
+            const auto in = voiceLike (2.0);
+            auto setup = [] (MilionProcessor& p, float mix) { allOff (p); setParam (p, "dsOn", 1); setParam (p, "mix", mix); };
+            MilionProcessor a; setup (a, 100.f);
+            MilionProcessor b; setup (b, 40.f);
+            const auto full = render (a, in), part = render (b, in);
+            expectLessThan (residualDb (full, part), -50.f, "seco e processado no mesmo tempo"_u);
+        }
+    }
+};
+
+static DynamicsTests dynamicsTests;
 static SpaceTests spaceTests;
 static InterfaceTests interfaceTests;
 static WindowAndHelpTests windowAndHelpTests;

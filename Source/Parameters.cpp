@@ -145,6 +145,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (compKnee, "Joelho", 0.f, 18.f, 6.f, dB(), 0.1f);
     p.f (compMakeup, "Compensação"_u, 0.f, 24.f, 0.f, dB(), 0.1f);
     p.b (compAutoMakeup, "Compensação automática"_u, true);
+    p.f (compScHpf, "Compressor - filtro do detector", freqRange (20.f, 400.f), 100.f, hz());
 
     // De-esser
     p.b (dsOn, "De-esser", true);
@@ -152,6 +153,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (dsThresh, "De-esser - limiar", -30.f, 0.f, -12.f, dB(), 0.1f);
     p.f (dsRange, "De-esser - redução máx."_u, 0.f, 20.f, 6.f, dB(), 0.1f);
     p.b (dsListen, "Ouvir sibilância"_u, false);
+    p.c (dsMode, "De-esser - modo", { "Só agudos"_u, "Banda inteira" }, 0);
 
     // Tom
     p.b (toneOn, "EQ de tom", true);
@@ -294,6 +296,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     p.f (riderAmount, "Rider - intensidade", 0.f, 100.f, 70.f, pct(), 1.f);
     p.f (riderRange, "Rider - alcance", 1.f, 12.f, 6.f, dB(), 0.1f);
     p.f (riderSpeed, "Rider - velocidade", skewed (15.f, 400.f, 80.f, 1.f), 60.f, ms());
+    p.f (riderMusic, "Rider - seguir a música"_u, 0.f, 100.f, 0.f, pct(), 1.f);
     p.b (breathOn, "De-breath", false);
     p.f (breathSens, "De-breath - sensibilidade", 0.f, 100.f, 50.f, pct(), 1.f);
     p.f (breathGain, "De-breath - volume da respiração"_u, -40.f, 12.f, -12.f, dB(), 0.5f);

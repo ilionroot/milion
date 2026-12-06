@@ -49,7 +49,7 @@ Ligue **Baixa latência** no canto direito da barra de baixo antes de gravar:
 
 | | Latência a 44,1 kHz |
 |---|---|
-| Normal | ~74 ms |
+| Normal | ~79 ms |
 | Baixa latência, com Afinação ou Harmonias ligadas | ~32 ms |
 | Baixa latência, sem Afinação nem Harmonias | **0 ms** |
 
@@ -72,7 +72,7 @@ O botão **Proteção** na barra de baixo (aparece em todas as abas, inclusive n
 | ⚪ Apagada, "Proteção desligada" | Sem proteção: se algo somar volume demais, o som pode estourar. |
 | 🔴 Vermelha, "Estourou! Ligar proteção" | O som passou do máximo com a proteção desligada. Um clique liga a proteção e apaga o aviso. |
 
-Ela é o último passo do plugin, depois de reverb, delay, dobra, estéreo, Saída e Processado, então nada que você aumente consegue estourar. Mede também os picos que aparecem *entre* as amostras (true peak, como pedem os serviços de streaming) e antecipa 1,5 ms para segurar o pico sem distorcer. O **Teto** fica no bloco **Saída** (padrão -1 dB). No modo Baixa latência ela segura sem antecipar (sem somar latência).
+Ela é o último passo do plugin, depois de reverb, delay, dobra, estéreo, Saída e Processado, então nada que você aumente consegue estourar. Mede também os picos que aparecem *entre* as amostras (true peak, como pedem os serviços de streaming) e antecipa 1,5 ms para segurar o pico sem distorcer. Um pico isolado é solto rápido (sem "buraco" depois dele); num trecho alto e denso ela solta devagar, para o volume não bombear. O **Teto** fica no bloco **Saída** (padrão -1 dB). No modo Baixa latência ela segura sem antecipar (sem somar latência).
 
 ## Fluxo recomendado
 
@@ -123,9 +123,9 @@ Cada bloco mostra só os ajustes principais. Os finos (ataque do compressor, fre
 | **Limpeza** | Corta graves (ronco, vento), anti-pop ("p" e "b" estourados) e anti-zumbido de 60 Hz. |
 | **Ruído e gate** | Redutor de ruído que aprende o chiado de fundo sozinha, e gate para as pausas. |
 | **EQ corretivo** | Tira o som abafado (~250 Hz) e o nasal (~1 kHz). |
-| **Nivelador e respiração** | *Nivelador* (vocal rider): sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *Abaixar respiração* (de-breath): acha as respirações entre as frases e abaixa (ou realça, com Respiração dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão/Guitarra sobra só o *Nivelador*. |
-| **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador de voz (segura a voz num teto antes dos efeitos; não é a Proteção, que protege a saída). A compensação automática devolve 3/4 do volume que a compressão tirou (até 9 dB), para não empurrar os picos para a Proteção. O medidor GR mostra quanto está reduzindo. |
-| **De-esser** | Abaixa só os "S" estridentes (sibilância). "Ouvir 's'" ajuda a achar a frequência certa. |
+| **Nivelador e respiração** | *Nivelador* (vocal rider): sobe as sílabas fracas e desce as fortes antes do compressor, como um engenheiro no fader (Intensidade, Alcance e Velocidade). *Seguir música*: mande a música (a base) para a entrada lateral (sidechain) do Milion na DAW e a voz sobe quando a base cresce e desce quando ela esvazia, como o Vocal Rider faz. O GarageBand não tem entrada lateral para plugins. *Abaixar respiração* (de-breath): acha as respirações entre as frases e abaixa (ou realça, com Respiração dB positivo); "Ouvir respiração" toca só o que ele pega e o medidor RESP mostra quanto está abaixando. No modo Violão/Guitarra sobra só o *Nivelador*. |
+| **Compressor** | Deixa o volume mais constante. 6 estilos: Limpo, Óptico, Vintage, FET, Bus/Glue, Limitador de voz (segura a voz num teto antes dos efeitos; não é a Proteção, que protege a saída). A compensação automática devolve 3/4 do volume que a compressão tirou (até 9 dB), para não empurrar os picos para a Proteção. O **Filtro detector** (no gráfico do bloco, padrão 100 Hz) tira os graves do que o compressor ouve, para notas graves e "p" não afundarem a voz. Vintage e FET saturam sem aliasing. O medidor GR mostra quanto está reduzindo. |
+| **De-esser** | Abaixa só os "S" estridentes (sibilância). Ouve 5 ms à frente, então o começo do "S" já sai reduzido (na Baixa latência ele não antecipa). Modo *Só agudos* abaixa só a faixa do "S"; *Banda inteira* abaixa a voz toda por um instante, o que costuma soar mais natural em voz solo. "Ouvir 's'" ajuda a achar a frequência certa. |
 | **Timbre** | Calor (corpo), Presença (voz à frente) e Brilho (ar nos agudos). |
 | **Rouquidão** (Saturação no violão) | Realça a aspereza natural da voz rouca; mais forte nas frases mais fortes. |
 | **Amp** | Amplificador e gabinete simulados, para o violão soar como guitarra. Só aparece (e só age) no modo Violão/Guitarra. |
@@ -275,7 +275,7 @@ Os seus microfones aparecem em **Meus microfones**, no mesmo menu, em qualquer p
 
 ## Perguntas frequentes
 
-**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~74 ms de latência (afinação e limpeza de ruído trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, ligue **Baixa latência** na barra de baixo (~32 ms com afinação, 0 ms sem). Veja [Baixa latência](#baixa-latência-para-gravar).
+**O som atrasa quando eu gravo ouvindo o plugin.** O Milion tem ~79 ms de latência (afinação, limpeza de ruído e de-esser trabalham à frente). A DAW compensa na mixagem; para gravar ouvindo, ligue **Baixa latência** na barra de baixo (~32 ms com afinação, 0 ms sem). Veja [Baixa latência](#baixa-latência-para-gravar).
 
 **O Analisar ficou em "Ouvindo 0%".** Ele só ouve enquanto há som chegando na faixa. Dê play num trecho com voz.
 
