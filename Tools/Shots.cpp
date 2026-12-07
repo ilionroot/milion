@@ -240,10 +240,10 @@ int runShots (const juce::File& dir)
         wait (400);
     }
 
-    // 3) Editar (gráfico do compressor)
+    // 3) Editar (gráfico da rouquidão)
     if (auto* me = dynamic_cast<MilionEditor*> (&editor))
     {
-        me->openManual (MilionEditor::Manual::Compressor);
+        me->openManual (MilionEditor::Manual::Texture);
         wait (1500);
         save (editor, dir, "editar");
         click (editor, "Fechar");
@@ -267,6 +267,17 @@ int runShots (const juce::File& dir)
     click (editor, "EQ");
     wait (3000);
     save (editor, dir, "eq-visual");
+
+    // 5b) Estúdio: telas dedicadas do compressor e do reverb
+    if (auto* me = dynamic_cast<MilionEditor*> (&editor))
+    {
+        me->showPage (MilionEditor::CompPage);
+        wait (3000);
+        save (editor, dir, "estudio-compressor");
+        me->showPage (MilionEditor::ReverbPage);
+        wait (1500);
+        save (editor, dir, "estudio-reverb");
+    }
 
     // 6) Afinação: grava a melodia por uns segundos
     click (editor, "Afinação"_u);

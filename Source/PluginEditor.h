@@ -11,6 +11,7 @@
 #include "ui/OneKnobPage.h"
 #include "ui/Protection.h"
 #include "ui/WindowSize.h"
+#include "ui/Studio.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -27,7 +28,6 @@ private:
     void stepPreset (int delta);
     void savePreset (std::function<void()> afterSave = {});
     void setSource (int s);
-    void showPage (int page);
     void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
     void updateDependentControls(); // apaga controles sem efeito no momento
 public:
@@ -72,8 +72,24 @@ private:
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "◀"_u }, nextButton { "▶"_u }, saveButton { "Salvar" };
     juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer ajuste" };
-    milion::ui::TabButton simpleTab { "Simples" }, mixTab { "Mix" }, eqTab { "EQ" }, pitchTab { "Afinação"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
+    milion::ui::TabButton simpleTab { "Simples" }, mixTab { "Mix" }, studioTab { "Estúdio"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
     int tabSepX[2] { -1, -1 }; // separadores entre os grupos de abas (desenhados no paint)
+public:
+    // Páginas da janela. As do Estúdio (EQ, Afinação e as telas dos módulos) ficam embaixo da faixa Cadeia.
+    enum Page { MixPage = 0, PitchPage = 1, RefPage = 2, SimplePage = 3, HarmPage = 4, EqPage = 5,
+                CompPage = 6, DeEsserPage = 7, DelayPage = 8, ReverbPage = 9 };
+    void showPage (int page);
+    int getPage() const { return page; }
+    static bool isStudioPage (int pg) { return pg == PitchPage || pg == EqPage || pg >= CompPage; }
+    milion::ui::StudioStrip& getStudioStrip() { return studioStrip; }
+    milion::ui::StudioScreen* getStudioScreen (int pg) const;
+    juce::Button& getStudioTab() { return studioTab; }
+private:
+    milion::ui::StudioStrip studioStrip;
+    static const std::vector<int>& studioOrder(); // páginas na ordem da faixa (ordem do áudio)
+    int lastStudioPage = EqPage;
+    std::unique_ptr<milion::ui::StudioScreen> compScreen, dsScreen, dlyScreen, rvbScreen;
+    void buildStudioScreens();
     juce::Label statusInfo;    // números fixos à direita da barra de baixo
     juce::String lastSummary;  // para a mensagem sumir sozinha depois de um tempo
     juce::uint32 summaryTime = 0;
