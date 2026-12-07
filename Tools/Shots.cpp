@@ -268,12 +268,18 @@ int runShots (const juce::File& dir)
     wait (3000);
     save (editor, dir, "eq-visual");
 
-    // 5b) Estúdio: telas dedicadas do compressor e do reverb
+    // 5b) Estúdio: telas dedicadas do compressor, de-esser, delay e reverb
     if (auto* me = dynamic_cast<MilionEditor*> (&editor))
     {
         me->showPage (MilionEditor::CompPage);
         wait (3000);
         save (editor, dir, "estudio-compressor");
+        me->showPage (MilionEditor::DeEsserPage);
+        wait (3000);
+        save (editor, dir, "estudio-deesser");
+        me->showPage (MilionEditor::DelayPage);
+        wait (1500);
+        save (editor, dir, "estudio-delay");
         me->showPage (MilionEditor::ReverbPage);
         wait (1500);
         save (editor, dir, "estudio-reverb");
