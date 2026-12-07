@@ -93,6 +93,8 @@ Baixe o arquivo do seu sistema na página de [Releases](https://github.com/ilion
 
 > **O macOS reclamou que o instalador "não pode ser aberto"?** O pacote ainda não tem assinatura de desenvolvedor da Apple. Clique com o botão direito no `.pkg` › **Abrir** › **Abrir**, ou vá em *Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim*.
 >
+> **Não quer aprovar a cada versão nova?** No Terminal, rode `curl -fsSL https://raw.githubusercontent.com/ilionroot/milion/main/scripts/atualizar_milion_macos.sh | bash`. Ele baixa a release mais recente pelo próprio Terminal (download que o macOS não coloca em quarentena), instala o `.pkg` e confere o Audio Unit com o `auval`. Pede a senha do Mac uma vez e não desliga o Gatekeeper.
+>
 > **O Windows mostrou "O Windows protegeu o computador"?** O instalador também não é assinado. Clique em **Mais informações › Executar assim mesmo**.
 >
 > O formato **Audio Unit** só existe no macOS. No Windows e no Linux o Milion vem como **VST3** e **app independente**.
@@ -121,6 +123,7 @@ cd milion
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target Milion_VST3 Milion_Standalone   # no macOS, acrescente Milion_AU
 scripts/make_installer.sh          # macOS: gera dist/Milion-<versão>.pkg
+scripts/atualizar_milion_macos.sh  # macOS: baixa e instala a release mais recente
 scripts/package_linux.sh           # Linux: gera dist/Milion-<versão>-Linux-x86_64.tar.gz
 ```
 
