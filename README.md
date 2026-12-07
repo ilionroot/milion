@@ -64,6 +64,14 @@
     <td align="center"><sub>Estúdio, Reverb: cauda, filtros e os 9 tipos de espaço</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/images/estudio-deesser.png" alt="Estúdio: tela do de-esser"></td>
+    <td><img src="docs/images/estudio-delay.png" alt="Estúdio: tela do delay"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Estúdio, De-esser: faixa do "S", modo e redução ao vivo</sub></td>
+    <td align="center"><sub>Estúdio, Delay: repetições no tempo, filtros e os 4 tipos</sub></td>
+  </tr>
+  <tr>
     <td><img src="docs/images/afinacao.png" alt="Afinação manual com as notas gravadas"></td>
     <td><img src="docs/images/harmonias.png" alt="Aba Harmonias com três vozes"></td>
   </tr>

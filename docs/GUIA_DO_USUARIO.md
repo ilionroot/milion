@@ -171,6 +171,10 @@ Tudo aqui é o **mesmo ajuste** dos blocos da aba Mix: mexer numa tela muda o bl
 - **Delay:** as repetições no tempo, o tipo (Digital, Fita, Analógico, Reverso) em ladrilhos e todos os controles.
 - **Reverb:** a cauda no tempo (com as caudas grave e aguda), os filtros da cauda, os **9 tipos de espaço** em ladrilhos com uma frase sobre cada um e todos os controles.
 
+![Estúdio: de-esser](images/estudio-deesser.png)
+
+![Estúdio: delay](images/estudio-delay.png)
+
 ![Estúdio: reverb](images/estudio-reverb.png)
 
 ## Estúdio: EQ
