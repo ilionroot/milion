@@ -1226,6 +1226,22 @@ public:
             tr.push_back ({ t, m, 0.1f });
         }
 
+        beginTest ("Piano-roll: nome das notas com sustenido e bemol"_u);
+        {
+            expectEquals (PitchEditor::noteLabel (60.f), "Dó4"_u);
+            expectEquals (PitchEditor::noteLabel (67.f), juce::String ("Sol4"));
+            expectEquals (PitchEditor::noteLabel (66.f), "Fá#4 / Sol♭4"_u);
+            expectEquals (PitchEditor::noteLabel (66.f, false), "Fá#4"_u);
+            expectEquals (PitchEditor::noteLabel (64.4f), juce::String ("Mi4"));   // arredonda para o semitom
+            expectEquals (PitchEditor::noteLabel (70.6f), "Si4"_u);
+            expectEquals (PitchEditor::noteLabel (59.f), juce::String ("Si3"));
+            expectEquals (PitchEditor::noteLabel (61.f), "Dó#4 / Ré♭4"_u);
+            expectEquals (PitchEditor::noteLabel (45.f), "Lá2"_u);
+            expectEquals (PitchEditor::centsLabel (64.f), juce::String());
+            expectEquals (PitchEditor::centsLabel (64.12f), juce::String ("+12c"));
+            expectEquals (PitchEditor::centsLabel (63.7f), juce::String ("-30c"));
+        }
+
         beginTest ("Forçar nota: ocupa o trecho cantado da lacuna"_u);
         {
             const auto n = PitchEditor::makeForcedNote (ns, tr, 2.0, 62.3f);

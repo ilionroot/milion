@@ -16,6 +16,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
@@ -65,6 +66,12 @@ public:
     // Arrasta a borda (esquerda ou direita) da nota `i` até o tempo `t`, sem passar das vizinhas.
     static void resizeNote (std::vector<dsp::PitchNote>& notes, int i, bool leftEdge, double t);
 
+    // Nome da nota para o piano-roll: "Sol4"; nas teclas pretas mostra os dois nomes, "Fá#4 / Sol♭4"
+    // (com `withFlat` falso, só "Fá#4"). Aceita alturas fracionárias (arredonda para o semitom).
+    static juce::String noteLabel (float midi, bool withFlat = true);
+    // Diferença em cents para o semitom mais próximo ("+12c", "-30c"); vazio se for menos de 1 cent.
+    static juce::String centsLabel (float midi);
+
     // Lógica da macro (estática para os testes). `selection` vazia = todas as notas.
     static void applyCenterCorrection (std::vector<dsp::PitchNote>& notes, const std::vector<int>& selection,
                                        float amount, int key, int scaleMask);
@@ -95,11 +102,13 @@ private:
 
     double viewStart = 0, pxPerSec = 120;
     float midiTop = 76, semitonePx = 12;
-    const int keyW = 44, rulerH = 20;
+    const int keyW = 64, rulerH = 20;
 
     // Arraste
     bool dragging = false;
     float dragStartMidi = 0;
+    float hoverMidi = -1;     // linha do piano-roll sob o mouse (-1 = fora)
+    juce::Point<float> mousePos { -1000.f, -1000.f };
     std::vector<float> dragOrigTargets;
     std::vector<dsp::PitchNote> dragBefore; // estado antes do arraste (vai para o histórico no 1º movimento)
     bool dragPushed = false;

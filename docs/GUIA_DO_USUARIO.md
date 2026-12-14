@@ -218,6 +218,7 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 
 1. Clique em **Gravar melodia**, dê play na DAW no trecho cantado e clique de novo para parar. Ao parar, o Milion refaz a curva com o **pYIN** (uma detecção mais cuidadosa, que olha o trecho inteiro): menos erros de oitava e notas sopradas sem buracos. Leva cerca de 1 s a cada 3 min gravados.
 2. As notas aparecem no piano-roll. **Arraste** uma nota para cima ou para baixo (com **Option**, ajuste fino em cents).
+   Cada tecla do piano mostra o nome da nota; as pretas trazem os dois nomes (ex.: **Fá#/Sol♭**). A nota selecionada fica destacada no teclado e na linha dela, e um selo ao lado do mouse mostra o nome: ao arrastar, **"Indo para Sol4"** e a nota que foi cantada. Notas curtas ganham uma etiqueta logo acima quando selecionadas ou com o mouse em cima.
 3. **Notas (selecionadas ou todas)**, como nos editores de estúdio:
    - **Deriva**: os deslizes lentos da altura dentro da nota. 0% mantém como cantou; 100% centra a nota no alvo.
    - **Vibrato**: a oscilação rápida, separada da deriva. 100% = como cantou, 0% = reto, 200% = o dobro. Dá para tirar a deriva e manter o vibrato (o som mais natural) ou o contrário.
