@@ -171,6 +171,8 @@ public:
     // dos presets e dos ajustes de cada modo (Voz/Violão), mas é salvo com o projeto.
     void setLowLatency (bool shouldBeOn) { lowLatency.store (shouldBeOn); }
     bool isLowLatency() const { return lowLatency.load(); }
+    // Atraso (amostras) do que vem antes do afinador: o tempo da DAW que ele ouve é o do bloco menos isso.
+    int preEngineLatency() const;
     // Latência (em amostras) que o plugin terá com estas opções, na taxa atual.
     // engineInPath: a afinação ou as harmonias estão ligadas (o motor de afinação entra no som).
     int latencyFor (bool lowLatencyMode, bool engineInPath) const;

@@ -3622,6 +3622,78 @@ public:
             ed.resetTargets();
             expectEquals (mode (p), 1);
         }
+
+        beginTest ("A nota editada começa no mesmo instante na DAW e na prévia"_u);
+        {
+            // Lá3 o tempo todo; só a partir de 1,5 s a nota foi puxada para Dó#4. Antes a DAW
+            // começava a afinar ~23 ms antes da nota (pegando o fim da nota anterior), porque o
+            // redutor de ruído atrasa a voz antes do afinador e o motor achava que ela era mais nova.
+            using namespace milion::dsp;
+            const double edit = 1.5;
+            // A voz entra em 0,5 s: a entrada serve de régua para alinhar as duas saídas
+            // (a prévia sai com o próprio atraso do afinador).
+            auto voice = voiceLike (4.0, 220.f);
+            voice.clear (0, (int) (0.5 * kSr));
+            auto setNotes = [&] (NoteStore& ns)
+            {
+                const juce::SpinLock::ScopedLockType sl (ns.lock);
+                ns.notes = { { 0.0, edit, 57.f, 57.f, 0.f, true }, { edit, 4.0, 57.f, 61.f, 0.f, true } };
+            };
+
+            MilionProcessor p; tuneManual (p); setNotes (p.notes);
+            Head head;
+            const auto daw = HarmonySectionTests::renderWithHead (p, voice, head);
+
+            PitchCapture cap; NoteStore notes; setNotes (notes);
+            cap.ensureAudio (kSr, 10.0);
+            for (int pos = 0; pos < voice.getNumSamples(); pos += kBlock)
+                cap.pushAudio ((double) pos / kSr, voice.getReadPointer (0, pos), std::min (kBlock, voice.getNumSamples() - pos));
+            PitchCorrector::Settings ps; ps.manual = true; ps.speedMs = 0;
+            PreviewPlayer pl (cap, notes);
+            pl.prepareOffline (kSr, kBlock);
+            expect (pl.startOffline (0.0, ps, 0.f));
+            juce::AudioBuffer<float> prev (2, voice.getNumSamples()), blk (2, kBlock);
+            prev.clear();
+            for (int pos = 0; pos + kBlock <= voice.getNumSamples(); pos += kBlock)
+            {
+                pl.renderBlock (blk.getArrayOfWritePointers(), 2, kBlock);
+                for (int c = 0; c < 2; ++c) prev.copyFrom (c, pos, blk, c, 0, kBlock);
+            }
+
+            const double oDaw = onsetTime (daw), oPrev = onsetTime (prev);
+            const double tDaw = riseTime (daw, edit - 0.3) - (oDaw - 0.5), tPrev = riseTime (prev, edit - 0.3 + oPrev - 0.5) - (oPrev - 0.5);
+            logMessage ("subida na DAW " + juce::String (tDaw, 4) + " s, na prévia " + juce::String (tPrev, 4) + " s (nota em 1,5 s; entradas em "_u
+                        + juce::String (oDaw, 4) + " e " + juce::String (oPrev, 4) + " s)");
+            expectWithinAbsoluteError (tDaw, tPrev, 0.006, "a DAW afina num instante diferente da prévia"_u);
+            expectGreaterThan (tDaw, edit - 0.006, "a DAW começa a afinar antes da nota editada"_u);
+        }
+    }
+
+    // Instante (s) em que o som começa (primeira amostra acima de -40 dB).
+    static double onsetTime (const juce::AudioBuffer<float>& b)
+    {
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            if (std::abs (b.getSample (0, i)) > 0.01f) return i / kSr;
+        return -1;
+    }
+
+    // Instante (s) em que a altura passa do meio do caminho entre Lá3 e Dó#4, por YIN em passos de 1 ms.
+    static double riseTime (const juce::AudioBuffer<float>& b, double from)
+    {
+        milion::dsp::YinDetector yin; yin.prepare (kSr);
+        const int dec = yin.decimation(), w = yin.decimatedWindow(), step = (int) (kSr * 0.001);
+        std::vector<float> d ((size_t) w);
+        for (int start = (int) (from * kSr); start + w * dec < b.getNumSamples(); start += step)
+        {
+            for (int i = 0; i < w; ++i)
+            {
+                float s = 0; for (int k = 0; k < dec; ++k) s += b.getSample (0, start + i * dec + k);
+                d[(size_t) i] = s / (float) dec;
+            }
+            const auto r = yin.analyse (d.data());
+            if (r.voiced && milion::dsp::hzToMidi (r.hz) > 59.f) return (start + 0.5 * w * dec) / kSr;
+        }
+        return -1;
     }
 };
 
