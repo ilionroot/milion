@@ -25,6 +25,24 @@ float PitchEditor::midiForY (float y) const { return midiTop - (y - (float) rule
 float PitchEditor::xForTime (double t) const { return (float) keyW + (float) ((t - viewStart) * pxPerSec); }
 double PitchEditor::timeForX (float x) const { return viewStart + (x - (float) keyW) / pxPerSec; }
 
+juce::String PitchEditor::noteLabel (float midi, bool withFlat)
+{
+    static const juce::String flats[12] = { {}, "Ré♭"_u, {}, "Mi♭"_u, {}, {}, "Sol♭"_u, {}, "Lá♭"_u, {}, "Si♭"_u, {} };
+    const int m = (int) std::lround (midi);
+    const int pc = (m % 12 + 12) % 12;
+    const int oct = (m - pc) / 12 - 1;
+    juce::String lab = noteNames()[pc] + juce::String (oct);
+    if (withFlat && flats[pc].isNotEmpty()) lab << " / " << flats[pc] << juce::String (oct);
+    return lab;
+}
+
+juce::String PitchEditor::centsLabel (float midi)
+{
+    const int c = (int) std::lround ((midi - std::round (midi)) * 100.f);
+    if (c == 0) return {};
+    return (c > 0 ? "+" : "") + juce::String (c) + "c";
+}
+
 juce::Rectangle<float> PitchEditor::noteRect (const PitchNote& n) const
 {
     const float x0 = xForTime (n.start), x1 = xForTime (n.end);
@@ -432,29 +450,51 @@ void PitchEditor::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat();
     g.fillAll (juce::Colour (0xff17130f));
     const int key = keyIndex(), mask = scaleMask();
-    const auto names = noteNames();
 
-    // Linhas das notas (as da escala ficam destacadas).
+    // Alturas em destaque: a nota selecionada (ou sendo arrastada) e a linha sob o mouse.
+    std::vector<int> selTargets;
+    {
+        const auto ns = notesCopy();
+        for (int i : selected)
+            if (i >= 0 && i < (int) ns.size()) selTargets.push_back ((int) std::lround (ns[(size_t) i].target));
+    }
+    const int hoverRow = hoverMidi >= 0 && ! dragging ? (int) std::lround (hoverMidi) : -1000;
+    auto isSelRow = [&] (int m) { return std::find (selTargets.begin(), selTargets.end(), m) != selTargets.end(); };
+
+    // Linhas das notas (as da escala ficam destacadas). Cada tecla tem o nome da nota; nas pretas,
+    // os dois nomes (Fá#/Sol♭). Com o zoom bem pequeno, só os Dós e as notas em destaque.
+    static const juce::String blackNames[12] = { {}, "Dó#/Ré♭"_u, {}, "Ré#/Mi♭"_u, {}, {}, "Fá#/Sol♭"_u, {}, "Sol#/Lá♭"_u, {}, "Lá#/Si♭"_u, {} };
     const int mLow = (int) std::floor (midiForY (bounds.getBottom())), mHigh = (int) std::ceil (midiTop);
     for (int m = mLow; m <= mHigh; ++m)
     {
         const float y = yForMidi ((float) m + 0.5f);
         const int pc = ((m - key) % 12 + 12) % 12;
+        const int npc = (m % 12 + 12) % 12;
         const bool inScale = (mask >> pc) & 1;
-        const bool black = juce::String ("010100101010").substring (m % 12, m % 12 + 1) == "1";
+        const bool black = blackNames[npc].isNotEmpty();
+        const bool selRow = isSelRow (m), hovRow = m == hoverRow;
         g.setColour (inScale ? juce::Colour (0xff261f1a) : juce::Colour (0xff1a1512));
         g.fillRect (juce::Rectangle<float> ((float) keyW, y, bounds.getWidth() - (float) keyW, semitonePx));
+        if (selRow || hovRow)
+        {
+            g.setColour (selRow ? colours::amber.withAlpha (0.13f) : juce::Colours::white.withAlpha (0.05f));
+            g.fillRect (juce::Rectangle<float> ((float) keyW, y, bounds.getWidth() - (float) keyW, semitonePx));
+        }
         g.setColour (juce::Colour (0xff2c241f));
         g.drawHorizontalLine ((int) y, (float) keyW, bounds.getRight());
         // Teclado
-        g.setColour (black ? juce::Colour (0xff2a2420) : juce::Colour (0xffd9cfc6));
+        juce::Colour keyCol = black ? juce::Colour (0xff2a2420) : juce::Colour (0xffd9cfc6);
+        if (selRow) keyCol = colours::amber;
+        else if (hovRow) keyCol = black ? juce::Colour (0xff4a3e36) : juce::Colour (0xfff4ebe3);
+        g.setColour (keyCol);
         g.fillRect (juce::Rectangle<float> (0, y, (float) keyW - 2, semitonePx - 1));
-        if (m % 12 == 0 || semitonePx >= 14)
+        if (npc == 0 || semitonePx >= 9 || selRow || hovRow)
         {
-            g.setColour (black ? colours::text : juce::Colour (0xff3a2f28));
-            g.setFont (juce::FontOptions (10.f));
-            g.drawText (names[m % 12] + juce::String (m / 12 - 1), juce::Rectangle<float> (2, y, (float) keyW - 6, semitonePx),
-                        juce::Justification::centredRight);
+            const juce::String lab = black ? blackNames[npc] : noteNames()[npc] + juce::String ((m - npc) / 12 - 1);
+            g.setColour (selRow ? juce::Colour (0xff1a1512) : black ? colours::text : juce::Colour (0xff3a2f28));
+            g.setFont (juce::FontOptions (juce::jlimit (8.f, 11.f, semitonePx - 1.f), selRow || npc == 0 ? juce::Font::bold : juce::Font::plain));
+            g.drawFittedText (lab, juce::Rectangle<float> (2, y, (float) keyW - 6, semitonePx).toNearestInt(),
+                              juce::Justification::centredRight, 1, 0.8f);
         }
     }
 
@@ -539,17 +579,31 @@ void PitchEditor::paint (juce::Graphics& g)
             const float yd = yForMidi (ns[i].detected);
             g.setColour (juce::Colours::white.withAlpha (0.35f));
             g.drawHorizontalLine ((int) yd, r.getX(), r.getRight());
-            if (r.getWidth() > 34 && semitonePx >= 10)
+            const bool hov = r.expanded (0, 2).contains (mousePos);
             {
                 const int tn = (int) std::lround (ns[i].target);
                 const float cents = (ns[i].target - (float) tn) * 100.f;
-                juce::String lab = names[(tn % 12 + 12) % 12] + juce::String (tn / 12 - 1);
-                if (std::abs (cents) >= 1) lab << (cents > 0 ? " +" : " ") << juce::String ((int) cents) << "c";
+                juce::String lab = noteLabel (ns[i].target, false);
+                if (std::abs (cents) >= 1) lab << " " << centsLabel (ns[i].target);
                 if (std::abs (ns[i].gainDb) >= 0.1f) lab << "  " << (ns[i].gainDb > 0 ? "+" : "") << juce::String (ns[i].gainDb, 1) << " dB";
                 if (std::abs (ns[i].formant) >= 0.1f) lab << "  F" << (ns[i].formant > 0 ? "+" : "") << juce::String (ns[i].formant, 1);
-                g.setColour (juce::Colours::white);
-                g.setFont (juce::FontOptions (10.f));
-                g.drawText (lab, r.reduced (3, 0), juce::Justification::centredLeft);
+                const juce::Font f (juce::FontOptions (10.f, sel ? juce::Font::bold : juce::Font::plain));
+                const float tw = fonts::width (f, lab);
+                g.setFont (f);
+                if (r.getWidth() >= tw + 8 && semitonePx >= 10)
+                {
+                    g.setColour (juce::Colours::white);
+                    g.drawText (lab, r.reduced (3, 0), juce::Justification::centredLeft);
+                }
+                else if (sel || hov)
+                {
+                    // Bloco curto: o nome vai numa etiqueta logo acima, para nunca sumir.
+                    juce::Rectangle<float> tag (r.getX(), r.getY() - 16.f, tw + 10.f, 14.f);
+                    g.setColour (juce::Colour (0xee1a1512)); g.fillRoundedRectangle (tag, 4.f);
+                    g.setColour (sel ? colours::amber : colours::dim); g.drawRoundedRectangle (tag, 4.f, 1.f);
+                    g.setColour (juce::Colours::white);
+                    g.drawText (lab, tag, juce::Justification::centred);
+                }
             }
         }
     }
@@ -586,6 +640,41 @@ void PitchEditor::paint (juce::Graphics& g)
         if (tgt > 0) { g.setColour (colours::amber); g.drawEllipse (bounds.getRight() - 15, yForMidi (tgt) - 5, 10, 10, 1.5f); }
     }
     g.restoreState();
+
+    // Selo da nota em destaque: durante o arraste mostra para onde a nota vai e o que foi cantado;
+    // parado em cima de uma nota, mostra o nome dela; no vazio, o nome da linha sob o mouse.
+    if (hoverMidi >= 0 || dragging)
+    {
+        const auto ns = notesCopy();
+        int focus = -1;
+        if ((dragging || resizeIndex >= 0) && ! selected.empty()) focus = resizeIndex >= 0 ? resizeIndex : selected.front();
+        else focus = noteAt (mousePos);
+        juce::String msg;
+        if (focus >= 0 && focus < (int) ns.size())
+        {
+            const auto& n = ns[(size_t) focus];
+            msg << (dragging ? "Indo para "_u : "Nota "_u) << noteLabel (n.target);
+            if (const auto c = centsLabel (n.target); c.isNotEmpty()) msg << " " << c;
+            msg << "   •   cantada: "_u << noteLabel (n.detected, false);
+            if (const auto c = centsLabel (n.detected); c.isNotEmpty()) msg << " " << c;
+        }
+        else if (! dragging && mousePos.x > (float) keyW && mousePos.y > (float) rulerH)
+            msg << "Linha: "_u << noteLabel (hoverMidi);
+        if (msg.isNotEmpty())
+        {
+            const juce::Font f (juce::FontOptions (12.5f, juce::Font::bold));
+            const float tw = fonts::width (f, msg) + 20.f;
+            juce::Rectangle<float> pill (mousePos.x + 16.f, mousePos.y - 30.f, tw, 22.f);
+            if (pill.getRight() > bounds.getRight() - 4) pill.setX (mousePos.x - tw - 12.f);
+            if (pill.getY() < (float) rulerH + 2) pill.setY (mousePos.y + 18.f);
+            pill.setX (std::max (pill.getX(), (float) keyW + 4));
+            g.setColour (juce::Colour (0xf01a1512)); g.fillRoundedRectangle (pill, 11.f);
+            g.setColour (dragging ? colours::amber : colours::panelEdge); g.drawRoundedRectangle (pill, 11.f, 1.f);
+            g.setColour (dragging ? colours::amber : colours::text);
+            g.setFont (f);
+            g.drawText (msg, pill, juce::Justification::centred);
+        }
+    }
 
     // Régua: cursor da prévia e dica num selo legível (abaixo da régua, sem cobrir o tempo).
     if (proc.capture.hasAudio())
@@ -722,6 +811,9 @@ void PitchEditor::mouseDown (const juce::MouseEvent& e)
 
 void PitchEditor::mouseMove (const juce::MouseEvent& e)
 {
+    mousePos = e.position;
+    hoverMidi = e.position.y > (float) rulerH ? midiForY (e.position.y) : -1.f;
+    repaint();
     bool left = false;
     setMouseCursor (edgeAt (e.position, left) >= 0 ? juce::MouseCursor::LeftRightResizeCursor
                                                    : juce::MouseCursor::NormalCursor);
@@ -729,6 +821,7 @@ void PitchEditor::mouseMove (const juce::MouseEvent& e)
 
 void PitchEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    mousePos = e.position;
     if (resizeIndex >= 0)
     {
         if (! dragPushed)
@@ -768,7 +861,15 @@ void PitchEditor::mouseDrag (const juce::MouseEvent& e)
     repaint();
 }
 
-void PitchEditor::mouseUp (const juce::MouseEvent&) { dragging = false; resizeIndex = -1; }
+void PitchEditor::mouseUp (const juce::MouseEvent& e)
+{
+    dragging = false; resizeIndex = -1;
+    mousePos = e.position;
+    hoverMidi = e.position.y > (float) rulerH ? midiForY (e.position.y) : -1.f;
+    repaint();
+}
+
+void PitchEditor::mouseExit (const juce::MouseEvent&) { hoverMidi = -1; mousePos = { -1000, -1000 }; repaint(); }
 
 void PitchEditor::mouseDoubleClick (const juce::MouseEvent& e)
 {
