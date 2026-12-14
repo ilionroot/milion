@@ -76,6 +76,11 @@ void MilionProcessor::syncCustomMic()
     }
 }
 
+int MilionProcessor::preEngineLatency() const
+{
+    return lastLowLatency ? 0 : Denoiser::latencySamples(); // na baixa latência o redutor fica de fora
+}
+
 int MilionProcessor::latencyFor (bool lowLatencyMode, bool engineInPath) const
 {
     if (! lowLatencyMode) return Denoiser::latencySamples() + pitch.getLatency() + deEsser.lookaheadLatency() + limiter.lookaheadLatency();
@@ -452,7 +457,11 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (engineRuns)
         {
             if (! lastEngineRan) { pitchEngine.reset(); harmMixer.reset(); }
-            pitchEngine.setHostTime (blockTime, blockPlaying);
+            // O redutor de ruído (antes do afinador) atrasa a voz: o motor recebe agora o que a DAW
+            // tocou há preEngineLatency() amostras. Sem descontar isso as notas editadas (no tempo
+            // da gravação) entravam ~23 ms antes na DAW, afinando o fim da nota anterior.
+            const auto engineTime = blockTime ? std::optional<double> (*blockTime - (double) preEngineLatency() / currentSr) : std::nullopt;
+            pitchEngine.setHostTime (engineTime, blockPlaying);
             for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (w[0][i] + w[1][i]);
             pitchEngine.process (mono.data(), n, harmOn ? hv : nullptr);
         }
@@ -507,7 +516,7 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             std::array<const float*, HarmonyMixer::kVoices> gates {};
             const bool useSections = hostPpqNow && blockPlaying && ! previewing;
             const double ppqPerSample = hostBpm.load() / 60.0 / currentSr;
-            const double ppq0 = useSections ? *hostPpqNow + ppqPerSample * (double) (start - pitchEngine.getLatency()) : 0.0;
+            const double ppq0 = useSections ? *hostPpqNow + ppqPerSample * (double) (start - preEngineLatency() - pitchEngine.getLatency()) : 0.0;
             for (int k = 0; k < HarmonyMixer::kVoices; ++k)
             {
                 float* g = harmGate.getWritePointer (k);
