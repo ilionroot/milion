@@ -956,4 +956,60 @@ private:
     std::optional<double> blockHostTime;
     bool hostPlaying = false, lowLatency = false;
 };
+// Divide a curva cantada (já limpa) em notas: mudança de mais de 3/4 de semitom ou pausa abre outra.
+inline std::vector<PitchNote> segmentNotes (const std::vector<CaptureFrame>& frames)
+{
+    std::vector<PitchNote> out;
+    if (frames.size() < 3) return out;
+    const double hop = frames.size() > 1 ? std::max (0.002, frames[1].time - frames[0].time) : 0.006;
+
+    // Mediana de 5 nos quadros com voz, para tirar picos de detecção.
+    std::vector<float> m (frames.size(), -1.f);
+    for (size_t i = 0; i < frames.size(); ++i)
+    {
+        if (frames[i].midi < 0) continue;
+        std::vector<float> w;
+        for (size_t k = i >= 2 ? i - 2 : 0; k <= std::min (frames.size() - 1, i + 2); ++k)
+            if (frames[k].midi >= 0) w.push_back (frames[k].midi);
+        std::nth_element (w.begin(), w.begin() + (long) w.size() / 2, w.end());
+        m[i] = w[w.size() / 2];
+    }
+
+    size_t i = 0;
+    while (i < frames.size())
+    {
+        if (m[i] < 0) { ++i; continue; }
+        size_t j = i; double mean = m[i]; int cnt = 1;
+        std::vector<float> vals { m[i] };
+        while (j + 1 < frames.size())
+        {
+            const size_t k = j + 1;
+            if (frames[k].time - frames[j].time > 0.06) break; // salto no tempo (corte ou loop)
+            if (m[k] < 0)
+            {
+                // tolera pequenos buracos sem voz
+                size_t look = k; while (look < frames.size() && m[look] < 0 && frames[look].time - frames[j].time < 0.05) ++look;
+                if (look < frames.size() && m[look] >= 0 && std::abs (m[look] - mean) < 0.75) { j = look; continue; }
+                break;
+            }
+            if (std::abs (m[k] - (float) mean) > 0.75f) break; // mudou de nota
+            j = k; vals.push_back (m[k]);
+            mean += (m[k] - mean) / ++cnt;
+        }
+        const double start = frames[i].time - hop * 0.5, end = frames[j].time + hop * 0.5;
+        if (end - start >= 0.06)
+        {
+            std::nth_element (vals.begin(), vals.begin() + (long) vals.size() / 2, vals.end());
+            PitchNote n;
+            n.start = start; n.end = end;
+            n.detected = vals[vals.size() / 2];
+            n.target = std::round (n.detected);
+            n.flatten = 0.3f;
+            out.push_back (n);
+        }
+        i = j + 1;
+    }
+    return out;
+}
+
 } // namespace milion::dsp

@@ -287,6 +287,8 @@ Para quando a voz e o violão foram gravados juntos (no mesmo microfone, num ví
 
 **Abrir separação salva…** abre de novo uma pasta separada antes, sem rodar a IA outra vez.
 
+**No celular (app Android):** no modo *Voz e violão*, a chave **Separar voz e violão (IA)** faz o mesmo direto no vídeo: separa, dá um preset para a voz e outro para o violão, afina só a voz e junta de novo no vídeo salvo. Veja [Milion no celular](../Mobile/Android/README.md).
+
 ## Aba Referência
 
 Para deixar a sua faixa com a sonoridade de outra gravação (uma voz ou violão de que você gosta):

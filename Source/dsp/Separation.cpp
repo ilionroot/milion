@@ -14,6 +14,12 @@
  #define MILION_SEP_ACCELERATE 0
 #endif
 
+#if ! MILION_SEP_ACCELERATE && (defined(__aarch64__) || defined(_M_ARM64))
+ #define MILION_SEP_NEON 1
+#else
+ #define MILION_SEP_NEON 0
+#endif
+
 namespace milion::sep
 {
 namespace
@@ -39,32 +45,30 @@ void parallelFor (int n, Fn&& fn)
     for (auto& th : pool) th.join();
 }
 
+// Começo de C = bias (ou zero), ou C + bias se accumulate.
+void initOutput (int M, int N, float* C, int ldc, const float* bias, bool accumulate)
+{
+    for (int i = 0; i < M; ++i)
+    {
+        float* c = C + (size_t) i * (size_t) ldc;
+        if (accumulate) { if (bias != nullptr) for (int j = 0; j < N; ++j) c[j] += bias[j]; }
+        else if (bias != nullptr) std::memcpy (c, bias, sizeof (float) * (size_t) N);
+        else std::fill (c, c + N, 0.f);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // C[M x N] = A[M x K] * B[K x N] (+ bias) (+ C se accumulate). Tudo por linhas, com "ld" de cada um.
 void gemm (int M, int N, int K, const float* A, int lda, const float* B, int ldb,
            float* C, int ldc, const float* bias, bool accumulate)
 {
     if (M <= 0 || N <= 0) return;
-    if (! accumulate)
-    {
-        for (int i = 0; i < M; ++i)
-        {
-            float* c = C + (size_t) i * (size_t) ldc;
-            if (bias != nullptr) std::memcpy (c, bias, sizeof (float) * (size_t) N);
-            else std::fill (c, c + N, 0.f);
-        }
-    }
-    else if (bias != nullptr)
-    {
-        for (int i = 0; i < M; ++i)
-        {
-            float* c = C + (size_t) i * (size_t) ldc;
-            for (int j = 0; j < N; ++j) c[j] += bias[j];
-        }
-    }
+    initOutput (M, N, C, ldc, bias, accumulate);
     if (K <= 0) return;
 #if MILION_SEP_ACCELERATE
     cblas_sgemm (CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, K, 1.0f, A, lda, B, ldb, 1.0f, C, ldc);
+#elif MILION_SEP_NEON
+    kernel::gemmNeon (M, N, K, A, lda, B, ldb, C, ldc);
 #else
  #if MILION_SEP_AVX2
     // Processadores com AVX2/FMA (quase todos desde 2013) usam a versão compilada para eles.
@@ -77,7 +81,19 @@ void gemm (int M, int N, int K, const float* A, int lda, const float* B, int ldb
 
 void linear (const Linear& L, int rows, const float* x, int ldx, float* y, int ldy, bool accumulate = false)
 {
-    gemm (rows, L.out, L.in, x, ldx, L.w.data(), L.out, y, ldy, L.b.empty() ? nullptr : L.b.data(), accumulate);
+    if (L.wh.empty())
+    {
+        gemm (rows, L.out, L.in, x, ldx, L.w.data(), L.out, y, ldy, L.b.empty() ? nullptr : L.b.data(), accumulate);
+        return;
+    }
+    // Pesos em meia precisão (celular): convertidos aos pedaços dentro do núcleo.
+    if (rows <= 0) return;
+    initOutput (rows, L.out, y, ldy, L.b.empty() ? nullptr : L.b.data(), accumulate);
+ #if MILION_SEP_NEON
+    kernel::gemmNeonHalf (rows, L.out, L.in, x, ldx, L.wh.data(), L.out, y, ldy);
+ #else
+    kernel::gemmGenericHalf (rows, L.out, L.in, x, ldx, L.wh.data(), L.out, y, ldy);
+ #endif
 }
 
 // RMSNorm do BS-RoFormer: x / max(|x|, 1e-12) * sqrt(dim) * gamma.
@@ -94,40 +110,48 @@ inline float gelu (float x) { return 0.5f * x * (1.0f + std::erf (x * 0.70710678
 
 // ---------------------------------------------------------------------------------------------
 // Leitura do arquivo .msep.
-float halfToFloat (uint16_t h)
-{
-    const uint32_t sign = (uint32_t) (h & 0x8000) << 16;
-    uint32_t exp = (h >> 10) & 0x1f, mant = h & 0x3ff, bits;
-    if (exp == 0)
-    {
-        if (mant == 0) bits = sign;
-        else
-        {
-            exp = 127 - 15 + 1;
-            while ((mant & 0x400) == 0) { mant <<= 1; --exp; }
-            mant &= 0x3ff;
-            bits = sign | (exp << 23) | (mant << 13);
-        }
-    }
-    else if (exp == 31) bits = sign | 0x7f800000u | (mant << 13);
-    else bits = sign | ((exp + 127 - 15) << 23) | (mant << 13);
-    float f;
-    std::memcpy (&f, &bits, 4);
-    return f;
-}
+using kernel::halfToFloat;
 
-struct RawTensor { std::vector<int> shape; std::vector<float> data; };
+// Um tensor dentro do arquivo (lido só quando a camada é montada).
+struct RawTensor
+{
+    std::vector<int> shape;
+    const uint8_t* bytes = nullptr;
+    size_t count = 0;
+    bool f16 = true;
+    float at (size_t i) const
+    {
+        if (f16) { uint16_t h; std::memcpy (&h, bytes + 2 * i, 2); return halfToFloat (h); }
+        float f; std::memcpy (&f, bytes + 4 * i, 4); return f;
+    }
+    uint16_t halfAt (size_t i) const { uint16_t h; std::memcpy (&h, bytes + 2 * i, 2); return h; }
+};
 } // namespace
+
+bool Model::defaultHalfWeights()
+{
+   #if MILION_SEP_NEON
+    return true;   // celular: metade da memória, mesma conta (os pesos já vêm em float16)
+   #else
+    return false;
+   #endif
+}
 
 bool Model::load (const juce::File& file, juce::String& error)
 {
-    juce::MemoryBlock mb;
-    if (! file.existsAsFile() || ! file.loadFileAsData (mb))
+    // Mapeado na memória: o sistema lê só o que for usado, sem uma cópia de 320 MB a mais.
+    juce::MemoryMappedFile mapped (file, juce::MemoryMappedFile::readOnly);
+    if (! file.existsAsFile() || mapped.getData() == nullptr || mapped.getSize() == 0)
     {
-        error = juce::String::fromUTF8 ("Não consegui ler o arquivo do modelo.");
-        return false;
+        juce::MemoryBlock mb;
+        if (! file.existsAsFile() || ! file.loadFileAsData (mb))
+        {
+            error = juce::String::fromUTF8 ("Não consegui ler o arquivo do modelo.");
+            return false;
+        }
+        return loadFromMemory (mb.getData(), mb.getSize(), error);
     }
-    return loadFromMemory (mb.getData(), mb.getSize(), error);
+    return loadFromMemory (mapped.getData(), mapped.getSize(), error);
 }
 
 bool Model::loadFromMemory (const void* data, size_t size, juce::String& error)
@@ -162,11 +186,9 @@ bool Model::loadFromMemory (const void* data, size_t size, juce::String& error)
             const size_t off = dataStart + (size_t) (juce::int64) t["offset"];
             const size_t nbytes = count * (f16 ? 2 : 4);
             if (off + nbytes > size) return fail ("Arquivo de modelo incompleto.");
-            rt.data.resize (count);
-            if (f16)
-                for (size_t i = 0; i < count; ++i) { uint16_t h; std::memcpy (&h, bytes + off + 2 * i, 2); rt.data[i] = halfToFloat (h); }
-            else
-                std::memcpy (rt.data.data(), bytes + off, nbytes);
+            rt.bytes = bytes + off;
+            rt.count = count;
+            rt.f16 = f16;
             raw[t["name"].toString()] = std::move (rt);
         }
     }
@@ -180,20 +202,35 @@ bool Model::loadFromMemory (const void* data, size_t size, juce::String& error)
     };
     auto vec = [&] (const juce::String& name) -> std::vector<float>
     {
-        auto* t = take (name);
-        return t != nullptr ? std::move (t->data) : std::vector<float>();
+        std::vector<float> v;
+        if (auto* t = take (name))
+        {
+            v.resize (t->count);
+            for (size_t i = 0; i < t->count; ++i) v[i] = t->at (i);
+        }
+        return v;
     };
     // nn.Linear guarda (saída x entrada): transpõe para (entrada x saída).
+    const bool keepHalf = halfWeights && f16;
     auto lin = [&] (const juce::String& prefix, bool withBias) -> Linear
     {
         Linear L;
         auto* w = take (prefix + ".weight");
         if (w == nullptr || w->shape.size() != 2) { ok = false; return L; }
         L.out = w->shape[0]; L.in = w->shape[1];
-        L.w.resize ((size_t) L.in * (size_t) L.out);
-        for (int o = 0; o < L.out; ++o)
-            for (int i = 0; i < L.in; ++i) L.w[(size_t) i * (size_t) L.out + (size_t) o] = w->data[(size_t) o * (size_t) L.in + (size_t) i];
-        w->data.clear(); w->data.shrink_to_fit();
+        const size_t n = (size_t) L.in * (size_t) L.out;
+        if (keepHalf)
+        {
+            L.wh.resize (n);
+            for (int o = 0; o < L.out; ++o)
+                for (int i = 0; i < L.in; ++i) L.wh[(size_t) i * (size_t) L.out + (size_t) o] = w->halfAt ((size_t) o * (size_t) L.in + (size_t) i);
+        }
+        else
+        {
+            L.w.resize (n);
+            for (int o = 0; o < L.out; ++o)
+                for (int i = 0; i < L.in; ++i) L.w[(size_t) i * (size_t) L.out + (size_t) o] = w->at ((size_t) o * (size_t) L.in + (size_t) i);
+        }
         if (withBias) L.b = vec (prefix + ".bias");
         return L;
     };

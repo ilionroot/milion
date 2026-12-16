@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,12 @@ import kotlin.math.roundToInt
 /** Tela de mixagem: o vídeo toca em loop com o som passando pelo Milion; os ajustes mudam na hora. */
 @Composable
 fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
+    // Editor de notas (afinar à mão) por cima da tela de mixagem.
+    var editing by remember { mutableStateOf(false) }
+    if (editing && vm.separated) {
+        NoteEditorScreen(vm, onClose = { editing = false })
+        return
+    }
     val context = LocalContext.current
     val phase = vm.phase
     val working = phase is Phase.Working
@@ -71,6 +78,14 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.player.pause() }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs); vm.player.pause() }
+    }
+
+    // Separando ou salvando (pode levar minutos): a tela não apaga.
+    val view = LocalView.current
+    val busy = vm.sepTask != null || working
+    DisposableEffect(busy) {
+        view.keepScreenOn = busy
+        onDispose { view.keepScreenOn = false }
     }
 
     vm.message?.let { msg ->
@@ -99,9 +114,18 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
             Hint("O som muda na hora enquanto o vídeo toca. Use Original / Milion lá em cima para comparar.")
             Label("O QUE TEM NO VÍDEO")
             Segmented(Mode.entries.map { it.label }, vm.mode.index, Modifier.fillMaxWidth()) { vm.chooseMode(Mode.of(it)) }
-            if (vm.mode == Mode.Both) Hint("Voz e violão no mesmo microfone. A afinação fica desligada (puxaria as notas do violão).")
+            if (vm.mode == Mode.Both) SeparateCard(vm)
 
-            PresetPicker(vm)
+            if (vm.separated) {
+                val voices = remember { presetsFor(Mode.Voice.index) }
+                val guitars = remember { presetsFor(Mode.Guitar.index) }
+                PresetPicker("PRESET DA VOZ", voices, vm.voicePreset, grouped = true, onPick = vm::chooseVoicePreset)
+                PresetPicker("PRESET DO VIOLÃO", guitars, vm.guitarPreset, grouped = false, onPick = vm::chooseGuitarPreset)
+                BalanceSlider(vm.voiceDb, vm::changeVoiceDb)
+            } else {
+                val list = remember(vm.mode) { vm.presets() }
+                PresetPicker("PRESET", list, vm.preset, grouped = vm.mode == Mode.Voice, onPick = vm::choosePreset)
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -110,7 +134,9 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
                 }
                 Switch(vm.analyse, vm::changeAnalyse)
             }
-            if (vm.mode == Mode.Voice) {
+            if (vm.separated) {
+                TuningSection(vm, onOpenEditor = { editing = true })
+            } else if (vm.mode == Mode.Voice) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Afinação automática", color = MilionColors.text)
@@ -177,12 +203,11 @@ private fun Segmented(options: List<String>, selected: Int, modifier: Modifier =
 }
 
 @Composable
-private fun PresetPicker(vm: MixViewModel) {
-    val list = remember(vm.mode) { vm.presets() }
-    val current = list.firstOrNull { it.name == vm.preset } ?: list.firstOrNull()
+private fun PresetPicker(title: String, list: List<PresetInfo>, selected: String, grouped: Boolean, onPick: (String) -> Unit) {
+    val current = list.firstOrNull { it.name == selected } ?: list.firstOrNull()
     var open by remember { mutableStateOf(false) }
     Column {
-        Label("PRESET")
+        Label(title)
         Spacer(Modifier.size(6.dp))
         Box {
             Row(
@@ -196,16 +221,151 @@ private fun PresetPicker(vm: MixViewModel) {
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 var lastCategory = ""
                 list.forEach { p ->
-                    if (vm.mode == Mode.Voice && p.category != lastCategory) {
+                    if (grouped && p.category != lastCategory) {
                         lastCategory = p.category
                         Text(p.category.uppercase(), color = MilionColors.accent, fontSize = 11.sp, letterSpacing = 1.sp,
                              modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp))
                     }
-                    DropdownMenuItem(text = { Text(p.name) }, onClick = { vm.choosePreset(p.name); open = false })
+                    DropdownMenuItem(text = { Text(p.name) }, onClick = { onPick(p.name); open = false })
                 }
             }
         }
         current?.description?.takeIf { it.isNotBlank() }?.let { Spacer(Modifier.size(4.dp)); Hint(it) }
+    }
+}
+
+/** Afinação da voz separada: automática (tom, escala, velocidade, humanizar) ou à mão (editor de notas). */
+@Composable
+private fun TuningSection(vm: MixViewModel, onOpenEditor: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MilionColors.panel)
+            .border(1.dp, MilionColors.edge, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Afinar a voz", color = MilionColors.text, fontWeight = FontWeight.SemiBold)
+                Hint("Só a voz é afinada; o violão fica como você tocou.")
+            }
+            Switch(vm.tune, vm::changeTune)
+        }
+        if (!vm.tune) return@Column
+        Segmented(listOf("Automática", "À mão"), if (vm.tuneManual) 1 else 0, Modifier.fillMaxWidth()) { vm.changeTuneManual(it == 1) }
+
+        val detected = if (vm.detectedKey >= 0)
+            " (${NOTE_NAMES[vm.detectedKey]} ${SCALE_NAMES.getOrElse(vm.detectedScale) { "" }.lowercase()})" else ""
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ChoicePicker("TOM", listOf("Automático$detected") + NOTE_NAMES, vm.pitchKey + 1, Modifier.weight(1f)) { vm.choosePitchKey(it - 1) }
+            ChoicePicker("ESCALA", listOf("Automática") + SCALE_NAMES, vm.pitchScale + 1, Modifier.weight(1f)) { vm.choosePitchScale(it - 1) }
+        }
+        if (!vm.tuneManual) {
+            Hint("Cada nota vai para a nota mais perto do tom. O tom automático é o que o app achou na sua voz.")
+            ValueSlider("Velocidade da correção", vm.pitchSpeed, 0f, 200f, "na hora (efeito robô)", "suave",
+                        "${vm.pitchSpeed.roundToInt()} ms", vm::changePitchSpeed)
+            ValueSlider("Humanizar", vm.pitchHumanize, 0f, 100f, "exato", "natural",
+                        "${vm.pitchHumanize.roundToInt()}%", vm::changePitchHumanize)
+        } else {
+            Hint("Veja cada nota que você cantou e arraste para a nota certa, como na aba Afinação do plugin. O vídeo toca com as mudanças.")
+            when {
+                vm.notesLoading -> Text("Lendo as notas da voz...", color = MilionColors.dim, fontSize = 13.sp)
+                else -> Button(onClick = onOpenEditor, enabled = vm.notes.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text(if (vm.notes.isEmpty()) "Nenhuma nota encontrada" else "Abrir editor de notas (${vm.notes.size} notas)", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoicePicker(title: String, options: List<String>, selected: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Label(title)
+        Spacer(Modifier.size(6.dp))
+        Box {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MilionColors.bg)
+                    .border(1.dp, MilionColors.edge, RoundedCornerShape(10.dp)).clickable { open = true }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(options.getOrElse(selected) { options[0] }, color = MilionColors.text, fontSize = 14.sp,
+                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Filled.ArrowDropDown, null, tint = MilionColors.dim)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(o) }, onClick = { onPick(i); open = false }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ValueSlider(label: String, value: Float, min: Float, max: Float, left: String, right: String, shown: String, onChange: (Float) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = MilionColors.text, modifier = Modifier.weight(1f))
+            Text(shown, color = MilionColors.accent, fontSize = 13.sp)
+        }
+        Slider(value = value, onValueChange = { onChange(it.roundToInt().toFloat()) }, valueRange = min..max)
+        Row {
+            Text(left, color = MilionColors.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text(right, color = MilionColors.dim, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Separar voz e violão com a IA (só no modo Voz e violão). */
+@Composable
+private fun SeparateCard(vm: MixViewModel) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MilionColors.panel)
+            .border(1.dp, if (vm.separated) MilionColors.accent else MilionColors.edge, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Separar voz e violão (IA)", color = MilionColors.text, fontWeight = FontWeight.SemiBold)
+                Hint(if (vm.separated) "Separados ✓ Cada um com o seu preset, e a voz pode ser afinada."
+                     else "A IA tira a voz do violão. Aí a voz pode ser afinada e cada um ganha o seu som.")
+            }
+            Switch(vm.separate, vm::changeSeparate)
+        }
+        val task = vm.sepTask
+        if (task != null) {
+            Text(task.stage + "...", color = MilionColors.text, fontSize = 13.sp)
+            LinearProgressIndicator(progress = { task.progress }, modifier = Modifier.fillMaxWidth())
+            val pct = "${(task.progress * 100).roundToInt()}%"
+            Hint(task.secondsLeft?.let { "$pct, faltam ${timeLeft(it)}. Deixe o app aberto; a prévia continua tocando." } ?: "$pct. Deixe o app aberto.")
+            OutlinedButton(onClick = vm::cancelSeparation, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+        } else if (!vm.separate) {
+            Hint("Sem separar, a afinação fica desligada (puxaria as notas do violão). Na primeira vez o app baixa a IA (320 MB, melhor no Wi-Fi); separar leva alguns minutos.")
+        }
+        vm.sepError?.let {
+            Text(it, color = Color(0xFFFF8A80), fontSize = 13.sp)
+            if (vm.separate) TextButton(onClick = vm::startSeparation) { Text("Tentar de novo") }
+        }
+    }
+}
+
+private fun timeLeft(seconds: Int): String = when {
+    seconds < 60 -> "menos de 1 min"
+    seconds < 3600 -> "~${(seconds + 30) / 60} min"
+    else -> "~${seconds / 3600} h ${(seconds % 3600) / 60} min"
+}
+
+@Composable
+private fun BalanceSlider(value: Float, onChange: (Float) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Voz x violão", color = MilionColors.text, modifier = Modifier.weight(1f))
+            Text(if (value == 0f) "equilibrado" else (if (value > 0) "+" else "") + value.roundToInt() + " dB",
+                 color = if (value != 0f) MilionColors.accent else MilionColors.dim, fontSize = 13.sp)
+        }
+        Slider(value = value, onValueChange = { onChange(it.roundToInt().toFloat()) }, valueRange = -6f..6f)
+        Row {
+            Text("violão na frente", color = MilionColors.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text("voz na frente", color = MilionColors.dim, fontSize = 11.sp)
+        }
     }
 }
 

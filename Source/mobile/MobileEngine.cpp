@@ -3,6 +3,10 @@
 #include "../PluginProcessor.h"
 #include "../Presets.h"
 #include "../Text.h"
+#include "../dsp/Dynamics.h"
+#include "../dsp/Separation.h"
+#include "../dsp/PYin.h"
+#include "../Parameters.h"
 
 namespace milion::mobile
 {
@@ -65,6 +69,9 @@ bool runPass (MilionProcessor& proc, const juce::AudioBuffer<float>& in, double 
     out.clear();
     juce::AudioBuffer<float> blk (2, block);
     juce::MidiBuffer midi;
+    TimePlayHead head;
+    proc.setPlayHead (&head);
+    struct Detach { MilionProcessor& p; ~Detach() { p.setPlayHead (nullptr); } } detach { proc };
     int reportEvery = 0;
     for (int pos = 0; pos < total; pos += block)
     {
@@ -77,6 +84,7 @@ bool runPass (MilionProcessor& proc, const juce::AudioBuffer<float>& in, double 
             if (avail > 0) blk.copyFrom (c, 0, in, src, pos, avail);
             if (avail < k) blk.clear (c, avail, k - avail);
         }
+        head.seconds = (double) pos / sr;
         proc.processBlock (blk, midi);
         // Amostra "pos + i" da saída corresponde à entrada "pos + i - lat".
         const int dst = pos - lat;
@@ -178,18 +186,55 @@ void configure (MilionProcessor& proc, const MixSettings& s, const dsp::Analysis
     if (analysis != nullptr && s.analyse) proc.applyAnalysis (*analysis);
     // Afinação só na voz sozinha (e só se a pessoa quiser).
     if (mode != VoiceMode || ! s.tune) setValue (proc, id::pitchOn, 0);
+    else if (s.forceTune && value (proc, id::pitchOn) < 0.5f)
+    {
+        // Preset sem afinação: liga uma natural (a mesma do "Pagode Romântico").
+        setValue (proc, id::pitchOn, 1);
+        setValue (proc, id::pitchMode, 0);
+        setValue (proc, id::pitchSpeed, 25);
+        setValue (proc, id::pitchHumanize, 40);
+        setValue (proc, id::pitchTolerance, 10);
+        setValue (proc, id::pitchVibrato, 30);
+        setValue (proc, id::pitchAmount, 100);
+    }
     if (s.cleanup > 0.5f)
     {
         setValue (proc, id::dnOn, 1);
         const float want = 4.f + 0.16f * juce::jlimit (0.f, 100.f, s.cleanup); // até 20 dB
         setValue (proc, id::dnReduction, std::max (value (proc, id::dnReduction), want));
     }
+    applyPitch (proc, s);
     setMacros (proc, s);
     // A proteção contra estouro (limitador no fim) fica sempre ligada: o volume final sobe sem distorcer.
     setValue (proc, id::limOn, 1);
     setValue (proc, id::limCeiling, -1.f);
     if (s.outTrimDb != 0)
         setValue (proc, id::outGain, juce::jlimit (-24.f, 24.f, value (proc, id::outGain) + s.outTrimDb));
+}
+
+void applyPitch (MilionProcessor& proc, const MixSettings& s)
+{
+    if (juce::jlimit (0, 2, s.mode) == VoiceMode && s.tune && value (proc, id::pitchOn) > 0.5f)
+    {
+        if (s.pitchKey >= 0) setValue (proc, id::pitchKey, (float) juce::jlimit (0, 11, s.pitchKey));
+        if (s.pitchScale >= 0) setValue (proc, id::pitchScale, (float) juce::jlimit (0, (int) scales().size() - 1, s.pitchScale));
+        if (s.pitchSpeed >= 0) setValue (proc, id::pitchSpeed, juce::jlimit (0.f, 400.f, s.pitchSpeed));
+        if (s.pitchHumanize >= 0) setValue (proc, id::pitchHumanize, juce::jlimit (0.f, 100.f, s.pitchHumanize));
+        setManualNotes (proc, s);
+    }
+    else
+        setManualNotes (proc, MixSettings {});
+}
+
+void setManualNotes (MilionProcessor& proc, const MixSettings& s)
+{
+    const bool manual = s.manualTuning && s.notes != nullptr && ! s.notes->empty() && s.mode == VoiceMode && s.tune;
+    {
+        const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
+        if (manual) proc.notes.notes = *s.notes;
+        else proc.notes.notes.clear();
+    }
+    setValue (proc, id::pitchMode, manual ? 1.f : 0.f);
 }
 
 void setMacros (MilionProcessor& proc, const MixSettings& s)
@@ -263,31 +308,218 @@ RenderResult render (const juce::AudioBuffer<float>& in, double sr, const MixSet
     return res;
 }
 
+bool readWav (const juce::File& f, juce::AudioBuffer<float>& out, double& sampleRate)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (f));
+    if (reader == nullptr) return false;
+    const int len = (int) std::min<juce::int64> (reader->lengthInSamples, std::numeric_limits<int>::max() / 2);
+    const int chs = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    out.setSize (chs, len);
+    reader->read (&out, 0, len, 0, true, chs > 1);
+    sampleRate = reader->sampleRate;
+    return sampleRate > 0;
+}
+
+bool writeWav (const juce::File& f, const juce::AudioBuffer<float>& b, double sampleRate, int bits)
+{
+    f.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream (new juce::FileOutputStream (f));
+    std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                    .withSampleRate (sampleRate).withNumChannels (b.getNumChannels()).withBitsPerSample (bits)));
+    return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+}
+
 RenderResult renderFile (const juce::File& inWav, const juce::File& outWav, const MixSettings& s,
                          std::function<bool (float)> progress)
 {
     RenderResult res;
-    juce::AudioFormatManager fm;
-    fm.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (inWav));
-    if (reader == nullptr) { res.error = "Não consegui ler o áudio do vídeo."_u; return res; }
-    const int len = (int) std::min<juce::int64> (reader->lengthInSamples, std::numeric_limits<int>::max() / 2);
-    const int chs = (int) juce::jlimit (1u, 2u, reader->numChannels);
-    juce::AudioBuffer<float> in (chs, len);
-    reader->read (&in, 0, len, 0, true, chs > 1);
-    const double sr = reader->sampleRate;
-    reader.reset();
+    juce::AudioBuffer<float> in;
+    double sr = 0;
+    if (! readWav (inWav, in, sr)) { res.error = "Não consegui ler o áudio do vídeo."_u; return res; }
 
     juce::AudioBuffer<float> out;
     res = render (in, sr, s, out, std::move (progress));
     if (! res.ok) return res;
+    if (! writeWav (outWav, out, sr))
+    {
+        res.ok = false;
+        res.error = "Não consegui gravar o áudio mixado."_u;
+    }
+    return res;
+}
 
-    outWav.deleteFile();
-    juce::WavAudioFormat wav;
-    std::unique_ptr<juce::OutputStream> stream (new juce::FileOutputStream (outWav));
-    std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
-                                                    .withSampleRate (sr).withNumChannels (2).withBitsPerSample (16)));
-    if (w == nullptr || ! w->writeFromAudioSampleBuffer (out, 0, out.getNumSamples()))
+// ---------------------------------------------------------------- voz e violão separados (IA)
+
+VoiceNotes analyseVoiceNotes (const juce::AudioBuffer<float>& voice, double sr)
+{
+    VoiceNotes v;
+    const int n = voice.getNumSamples(), chs = voice.getNumChannels();
+    if (n <= 0 || chs <= 0) return v;
+    std::vector<float> mono ((size_t) n, 0.f);
+    for (int c = 0; c < chs; ++c)
+        for (int i = 0; i < n; ++i) mono[(size_t) i] += voice.getSample (c, i) / (float) chs;
+    v.trace = dsp::cleanPitchTrace (dsp::PYin::analyse (mono.data(), n, sr, 0.0));
+    v.notes = dsp::segmentNotes (v.trace);
+    const auto a = dsp::Assistant::analyse (mono, sr, false);
+    if (a.valid && a.key >= 0) { v.key = a.key; v.scale = a.scaleIndex; }
+    // Alvo inicial de cada nota: a nota mais perto dentro do tom (se achou o tom).
+    if (v.key >= 0 && v.scale >= 0 && v.scale < (int) scales().size())
+        for (auto& note : v.notes) note.target = (float) dsp::PitchCorrector::nearestAllowed (note.detected, v.key, scales()[(size_t) v.scale].mask);
+    return v;
+}
+
+MixSettings voiceSettings (const MixSettings& s)
+{
+    auto v = s;
+    v.mode = VoiceMode;
+    v.preset = s.voicePreset;
+    v.separate = false;
+    v.outTrimDb = 0;
+    return v;
+}
+
+MixSettings guitarSettings (const MixSettings& s)
+{
+    auto g = s;
+    g.mode = GuitarMode;
+    g.preset = s.guitarPreset;
+    g.tune = false;
+    g.forceTune = false;
+    g.separate = false;
+    g.outTrimDb = 0;
+    return g;
+}
+
+std::pair<float, float> stemGains (float voiceLufs, float guitarLufs, float voiceDb)
+{
+    float rel = voiceDb; // correção da voz em relação ao violão, em dB
+    if (voiceLufs > -60.f && guitarLufs > -60.f)
+        rel += juce::jlimit (-12.f, 12.f, kVoiceOverGuitarDb - (voiceLufs - guitarLufs));
+    rel = juce::jlimit (-24.f, 24.f, rel);
+    return { juce::Decibels::decibelsToGain (rel * 0.5f), juce::Decibels::decibelsToGain (-rel * 0.5f) };
+}
+
+RenderResult separateFile (const juce::File& modelFile, const juce::File& inWav,
+                           const juce::File& voiceWav, const juce::File& guitarWav,
+                           std::function<bool (float)> progress)
+{
+    RenderResult res;
+    juce::AudioBuffer<float> mix;
+    double sr = 0;
+    if (! readWav (inWav, mix, sr)) { res.error = "Não consegui ler o áudio do vídeo."_u; return res; }
+    if (progress && ! progress (0.f)) { res.cancelled = true; return res; }
+    juce::AudioBuffer<float> voice;
+    {
+        sep::Model model; // ~320 MB: só fica na memória enquanto separa
+        juce::String err;
+        if (! model.load (modelFile, err)) { res.error = err; return res; }
+        const auto r = sep::separateVoice (model, mix, sr, voice, [&] (float p) { return ! progress || progress (0.02f + 0.96f * p); }, false);
+        if (r.cancelled) { res.cancelled = true; return res; }
+        if (! r.ok) { res.error = r.error; return res; }
+    }
+    const auto guitar = sep::accompaniment (mix, voice);
+    if (! writeWav (voiceWav, voice, sr, 24) || ! writeWav (guitarWav, guitar, sr, 24))
+    {
+        voiceWav.deleteFile();
+        guitarWav.deleteFile();
+        res.error = "Não consegui gravar as faixas separadas."_u;
+        return res;
+    }
+    if (progress) progress (1.f);
+    res.ok = true;
+    res.inputLufs = integratedLufs (mix, sr);
+    return res;
+}
+
+namespace
+{
+// O que a análise disse (primeira linha do resumo do render, sem o "Volume final").
+juce::String analysisLine (const RenderResult& r)
+{
+    auto lines = juce::StringArray::fromLines (r.summary);
+    lines.removeEmptyStrings();
+    for (int i = lines.size(); --i >= 0;)
+        if (lines[i].startsWith ("Volume final")) lines.remove (i);
+    return lines.joinIntoString ("  |  ");
+}
+} // namespace
+
+RenderResult renderStems (const juce::AudioBuffer<float>& voice, const juce::AudioBuffer<float>& guitar, double sr,
+                          const MixSettings& s, juce::AudioBuffer<float>& out,
+                          std::function<bool (float)> progress, bool normaliseLoudness)
+{
+    RenderResult res;
+    const int n = std::min (voice.getNumSamples(), guitar.getNumSamples());
+    if (n < (int) (sr * 0.5)) { res.error = "O áudio é curto demais para mixar (menos de meio segundo)."_u; return res; }
+    auto part = [&progress] (float from, float to)
+    {
+        return [&progress, from, to] (float p) { return ! progress || progress (from + (to - from) * p); };
+    };
+    juce::AudioBuffer<float> outV, outG;
+    const auto rv = render (voice, sr, voiceSettings (s), outV, part (0.f, 0.5f), false);
+    if (! rv.ok) return rv;
+    const auto rg = render (guitar, sr, guitarSettings (s), outG, part (0.5f, 0.95f), false);
+    if (! rg.ok) return rg;
+
+    const auto [gv, gg] = stemGains (rv.outputLufs, rg.outputLufs, s.voiceDb);
+    out.setSize (2, n);
+    for (int c = 0; c < 2; ++c)
+    {
+        out.copyFrom (c, 0, outV, c, 0, n);
+        out.applyGain (c, 0, n, gv);
+        out.addFrom (c, 0, outG, c, 0, n, gg);
+    }
+    res.inputLufs = integratedLufs (voice, sr); // só informativo
+    float lufs = integratedLufs (out, sr);
+    if (normaliseLoudness && lufs > -69.f)
+    {
+        // Volume final + proteção contra estouro (o mesmo limitador do plugin, com antecipação).
+        out.applyGain (juce::Decibels::decibelsToGain (juce::jlimit (-24.f, 24.f, s.loudnessLufs - lufs)));
+        dsp::Limiter lim;
+        lim.prepare (sr);
+        const int lat = lim.latencySamples();
+        juce::AudioBuffer<float> padded (2, n + lat);
+        padded.clear();
+        for (int c = 0; c < 2; ++c) padded.copyFrom (c, 0, out, c, 0, n);
+        lim.process (padded.getArrayOfWritePointers(), 2, n + lat, -1.0f);
+        for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, padded, c, lat, n);
+        lufs = integratedLufs (out, sr);
+        if (lufs > s.loudnessLufs + 0.3f)
+        {
+            out.applyGain (juce::Decibels::decibelsToGain (s.loudnessLufs - lufs));
+            lufs = integratedLufs (out, sr);
+        }
+    }
+    if (progress) progress (1.f);
+    res.outputLufs = lufs;
+    juce::StringArray notes;
+    const auto av = analysisLine (rv), ag = analysisLine (rg);
+    if (av.isNotEmpty()) notes.add ("Voz: " + av);
+    if (ag.isNotEmpty()) notes.add ("Violão: "_u + ag);
+    notes.add ("Volume final: "_u + juce::String (lufs, 1) + " LUFS.");
+    res.summary = notes.joinIntoString ("\n");
+    res.ok = true;
+    return res;
+}
+
+RenderResult renderStemsFile (const juce::File& voiceWav, const juce::File& guitarWav, const juce::File& outWav,
+                              const MixSettings& s, std::function<bool (float)> progress)
+{
+    RenderResult res;
+    juce::AudioBuffer<float> voice, guitar;
+    double sv = 0, sg = 0;
+    if (! readWav (voiceWav, voice, sv) || ! readWav (guitarWav, guitar, sg) || std::abs (sv - sg) > 0.5)
+    {
+        res.error = "Não consegui ler as faixas separadas."_u;
+        return res;
+    }
+    juce::AudioBuffer<float> out;
+    res = renderStems (voice, guitar, sv, s, out, std::move (progress));
+    if (! res.ok) return res;
+    if (! writeWav (outWav, out, sv))
     {
         res.ok = false;
         res.error = "Não consegui gravar o áudio mixado."_u;
