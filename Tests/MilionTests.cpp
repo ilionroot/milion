@@ -1033,6 +1033,48 @@ public:
             expect (cancelled.cancelled && ! cancelled.ok);
         }
 
+        beginTest ("Afinação da voz no celular: tom e escala escolhidos, e afinar à mão pelas notas"_u);
+        {
+            const auto voice = voiceLike (4.0, 220.f, 40.f); // Lá + 40 cents (57,4)
+            mob::MixSettings s; s.mode = 2; s.separate = true; s.analyse = false; s.tune = true; s.forceTune = true;
+            // Ré bemol maior não tem Lá: vai para o Si bemol (58), a nota da escala mais perto.
+            auto k = s; k.pitchKey = 1; k.pitchScale = 1; k.pitchSpeed = 0;
+            juce::AudioBuffer<float> out;
+            expect (mob::render (voice, kSr, mob::voiceSettings (k), out, {}, false).ok);
+            expectWithinAbsoluteError (measuredMidi (out), 58.f, 0.15f, "tom escolhido");
+            // À mão: uma nota no áudio todo levada para o Dó (60).
+            auto notes = std::make_shared<std::vector<milion::dsp::PitchNote>>();
+            milion::dsp::PitchNote n; n.start = 0.0; n.end = 4.0; n.detected = 57.4f; n.target = 60.f; n.flatten = 1.f;
+            notes->push_back (n);
+            auto m = s; m.manualTuning = true; m.notes = notes;
+            expect (mob::render (voice, kSr, mob::voiceSettings (m), out, {}, false).ok);
+            expectWithinAbsoluteError (measuredMidi (out), 60.f, 0.15f, "nota arrastada para o Dó");
+            // Afinação desligada: as notas não valem.
+            auto off = m; off.tune = false;
+            expect (mob::render (voice, kSr, mob::voiceSettings (off), out, {}, false).ok);
+            expectWithinAbsoluteError (measuredMidi (out), 57.4f, 0.15f);
+            // O violão nunca recebe as notas.
+            expect (! mob::guitarSettings (m).tune);
+        }
+
+        beginTest ("Notas da voz separada para o editor: curva cantada, notas e tom"_u);
+        {
+            auto a = voiceLike (2.5, 220.f), b = voiceLike (2.5, 246.94f, 0.f, 2);
+            juce::AudioBuffer<float> voice (2, a.getNumSamples() + b.getNumSamples());
+            for (int c = 0; c < 2; ++c) { voice.copyFrom (c, 0, a, c, 0, a.getNumSamples()); voice.copyFrom (c, a.getNumSamples(), b, c, 0, b.getNumSamples()); }
+            const auto v = mob::analyseVoiceNotes (voice, kSr);
+            expect (v.trace.size() > 100);
+            expect (v.notes.size() >= 2, juce::String ((int) v.notes.size()) + " notas");
+            bool hasA = false, hasB = false;
+            for (auto& note : v.notes)
+            {
+                hasA |= std::abs (note.detected - 57.f) < 0.3f && note.start < 2.5;
+                hasB |= std::abs (note.detected - 59.f) < 0.3f && note.end > 2.5;
+                expect (note.end > note.start);
+            }
+            expect (hasA && hasB, "achou o Lá e o Si");
+        }
+
         beginTest ("Arquivo WAV de ida e volta"_u);
         {
             auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-mobile-teste");
@@ -1266,6 +1308,40 @@ public:
             for (int i = 0; i < 2000 && same; ++i) same = buf[(size_t) i] == pcm[(size_t) from * 2 + (size_t) i];
             expect (same);
             e.setBypass (false);
+
+            // Afinar à mão ao vivo: a voz segue a nota arrastada no ponto certo do vídeo.
+            {
+                const auto sung = voiceLike (6.0, 220.f, 40.f);
+                const auto vF2 = dir.getChildFile ("voz2.wav"), gF2 = dir.getChildFile ("violao2.wav"), mF2 = dir.getChildFile ("mix2.wav");
+                juce::AudioBuffer<float> quiet (2, sung.getNumSamples()); quiet.clear();
+                for (int i = 0; i < quiet.getNumSamples(); ++i) { const float r = 0.0005f * (float) ((i * 7919) % 101 - 50) / 50.f; quiet.setSample (0, i, r); quiet.setSample (1, i, r); }
+                juce::AudioBuffer<float> mix2 (sung);
+                for (int c = 0; c < 2; ++c) mix2.addFrom (c, 0, quiet, c, 0, mix2.getNumSamples());
+                expect (mob::writeWav (mF2, mix2, kSr, 16) && mob::writeWav (vF2, sung, kSr, 24) && mob::writeWav (gF2, quiet, kSr, 24));
+                mob::LiveEngine e2;
+                expect (e2.loadSource (mF2));
+                auto notes = std::make_shared<std::vector<milion::dsp::PitchNote>>();
+                milion::dsp::PitchNote n; n.start = 0.0; n.end = 3.0; n.detected = 57.4f; n.target = 57.4f; n.flatten = 1.f;
+                notes->push_back (n);
+                n.start = 3.0; n.end = 6.0; n.target = 60.f; // a segunda metade vai para o Dó
+                notes->push_back (n);
+                mob::MixSettings ms; ms.mode = 2; ms.separate = true; ms.analyse = false; ms.tune = true; ms.forceTune = true;
+                ms.manualTuning = true; ms.notes = notes;
+                e2.setSettings (ms);
+                expect (e2.loadStems (vF2, gF2));
+                e2.prepare (kSr, 4096);
+                const auto pcm2 = toPcm (mix2, 2);
+                const int start2 = (int) (3.2 * kSr), len2 = (int) (2.6 * kSr);
+                std::vector<int16_t> o2, b2 (8192 * 2);
+                for (int pos = 0; pos < len2; pos += 1000)
+                {
+                    const int k = std::min (1000, len2 - pos);
+                    const int w = e2.process (pcm2.data() + (size_t) (start2 + pos) * 2, k, 2, b2.data(), 8192);
+                    o2.insert (o2.end(), b2.begin(), b2.begin() + w * 2);
+                }
+                // measuredMidi olha do 1 s até 1 s antes do fim.
+                expectWithinAbsoluteError (measuredMidi (fromPcm (o2)), 60.f, 0.15f, "segunda nota no Dó");
+            }
 
             // Desligar a separação volta ao caminho normal.
             s.separate = false;

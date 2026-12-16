@@ -14,6 +14,12 @@ bool sameSound (const MixSettings& a, const MixSettings& b)
         && a.guitarPreset == b.guitarPreset && a.forceTune == b.forceTune;
 }
 
+bool samePitch (const MixSettings& a, const MixSettings& b)
+{
+    return a.pitchKey == b.pitchKey && a.pitchScale == b.pitchScale && a.pitchSpeed == b.pitchSpeed
+        && a.pitchHumanize == b.pitchHumanize && a.manualTuning == b.manualTuning && a.notes == b.notes;
+}
+
 bool wantsStems (const MixSettings& s) { return s.separate && s.mode == BothMode; }
 } // namespace
 
@@ -116,12 +122,16 @@ void LiveEngine::setSettings (const MixSettings& s)
     const juce::MessageManagerLock mml;
     if (stemsWanted.load())
     {
+        if (voiceLane.proc != nullptr && ! samePitch (s, applied)) applyPitch (*voiceLane.proc, voiceSettings (s));
         if (voiceLane.proc != nullptr) setMacros (*voiceLane.proc, voiceSettings (s));
         if (guitarLane.proc != nullptr) setMacros (*guitarLane.proc, guitarSettings (s));
         if (s.voiceDb != applied.voiceDb) updateStemGains (s);
     }
     else
+    {
+        if (! samePitch (s, applied)) applyPitch (*proc, s);
         setMacros (*proc, s);
+    }
     applied = s;
 }
 
@@ -370,6 +380,7 @@ void LiveEngine::configureLanes (const MixSettings& s)
         if (lane->proc == nullptr)
         {
             lane->proc = std::make_unique<MilionProcessor>();
+            lane->proc->setPlayHead (&lane->head);
             lane->proc->setPlayConfigDetails (2, 2, rate > 0 ? rate : 48000.0, maxBlock);
             if (rate > 0) lane->proc->prepareToPlay (rate, maxBlock);
         }
@@ -436,6 +447,7 @@ void LiveEngine::renderLane (Lane& lane, const juce::AudioBuffer<float>& stem, j
                 d[i] = (p >= 0 && p < stemLen) ? src[p] : 0.f;
             }
         }
+        lane.head.seconds = (double) from / stemRate;
         lane.proc->processBlock (lane.buf, midi);
     };
     // A saída do Milion vem "lat" amostras atrasada: entra sempre lat à frente do que sai.

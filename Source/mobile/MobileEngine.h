@@ -2,8 +2,12 @@
 // Motor do Milion para o app de celular: mixa offline (depois de gravar) o áudio de um vídeo
 // com a mesma cadeia do plugin. Não depende de interface nem de JNI (testado em Tests/MilionTests.cpp).
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <functional>
 #include "../dsp/Assistant.h"
+#include "../dsp/Pitch.h"
+#include <memory>
+#include <vector>
 
 class MilionProcessor;
 
@@ -28,6 +32,16 @@ struct MixSettings
     juce::String guitarPreset;  // preset do modo Violão (vazio = o primeiro)
     float voiceDb = 0;          // voz mais alta (+) ou mais baixa (-) que o equilíbrio padrão, em dB
     bool forceTune = false;     // liga a afinação (natural) mesmo se o preset não tiver
+
+    // Afinação da voz (modo Voz e voz separada), por cima do preset. -1 = deixa como está.
+    int pitchKey = -1;          // 0 = Dó ... 11 = Si; -1 = o tom que o Analisar acha (ou o do preset)
+    int pitchScale = -1;        // índice em scales(); -1 = idem
+    float pitchSpeed = -1;      // ms (0 = instantâneo, "robô")
+    float pitchHumanize = -1;   // %
+    // Afinação à mão: notas na linha do tempo do áudio (segundos desde o começo). Com notas, o
+    // afinador segue as notas (modo Manual do plugin) em vez do tom/escala.
+    bool manualTuning = false;
+    std::shared_ptr<const std::vector<dsp::PitchNote>> notes;
 };
 
 // Equilíbrio padrão das faixas separadas: voz 3 dB acima do violão (como numa mix de voz e violão).
@@ -57,6 +71,23 @@ juce::String analysisSummary (const dsp::AnalysisResult& r, const MixSettings& s
 void configure (MilionProcessor& proc, const MixSettings& s, const dsp::AnalysisResult* analysis);
 // Só as macros (para mexer ao vivo sem recarregar o preset).
 void setMacros (MilionProcessor& proc, const MixSettings& s);
+// Tom, escala, velocidade, humanizar e notas à mão por cima do preset (só voz com afinação).
+// Não recarrega o preset: dá para mexer ao vivo.
+void applyPitch (MilionProcessor& proc, const MixSettings& s);
+// "DAW" que diz em que ponto do áudio o bloco está (a afinação à mão segue as notas por esse tempo).
+struct TimePlayHead : juce::AudioPlayHead
+{
+    double seconds = 0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setTimeInSeconds (seconds);
+        p.setIsPlaying (true);
+        return p;
+    }
+};
+// Notas da afinação à mão (ou nenhuma: volta ao automático).
+void setManualNotes (MilionProcessor& proc, const MixSettings& s);
 
 // Mixa "in" (1 ou 2 canais) e devolve em "out" (2 canais, mesmo tamanho, latência compensada).
 // progress recebe 0..1 e devolve false para cancelar.
@@ -69,6 +100,15 @@ RenderResult renderFile (const juce::File& inWav, const juce::File& outWav, cons
                          std::function<bool (float)> progress = {});
 
 // ---------------------------------------------------------------- voz e violão separados (IA)
+
+// Notas da voz para afinar à mão: a curva cantada (pYIN, limpa) e as notas como o plugin divide.
+struct VoiceNotes
+{
+    std::vector<dsp::CaptureFrame> trace;
+    std::vector<dsp::PitchNote> notes;
+    int key = -1, scale = -1;   // tom provável (Analisar), -1 se não deu para saber
+};
+VoiceNotes analyseVoiceNotes (const juce::AudioBuffer<float>& voice, double sampleRate);
 
 // Os ajustes de cada faixa quando separate = true.
 MixSettings voiceSettings (const MixSettings& s);

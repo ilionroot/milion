@@ -101,15 +101,24 @@ class SmokeTest {
 
         val out = File(ctx.cacheDir, "sep-mix.wav")
         val m = MilionNative.renderStems(voz.absolutePath, violao.absolutePath, out.absolutePath, "", "", true, true,
-            floatArrayOf(0f, 0f, 20f, 0f, 0f), 0f, 2f, -14f) { true }
+            floatArrayOf(0f, 0f, 20f, 0f, 0f), 0f, 2f, -14f, floatArrayOf(9f, 1f, 30f, 40f, 0f), FloatArray(0)) { true }
         assertTrue(m, m.startsWith("ok"))
         assertTrue(out.length() > 48000 * 4)
+
+        // Notas da voz para o editor e mixagem afinada à mão.
+        val notas = MilionNative.voiceNotes(voz.absolutePath)
+        assertTrue(notas.size >= 4)
+        assertEquals(notas.size, 4 + notas[2].toInt() * 4 + notas[3].toInt() * 2)
+        val manual = MilionNative.renderStems(voz.absolutePath, violao.absolutePath, out.absolutePath, "", "", false, true,
+            FloatArray(5), 0f, 0f, -14f, floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f)) { true }
+        assertTrue(manual, manual.startsWith("ok"))
 
         // Prévia ao vivo pelas faixas.
         val h = MilionNative.liveCreate()
         try {
             assertTrue(MilionNative.liveLoadSource(h, wav.absolutePath))
-            MilionNative.liveSetSettings(h, 2, "", false, true, FloatArray(5), 0f, true, "", "", 0f)
+            MilionNative.liveSetSettings(h, 2, "", false, true, FloatArray(5), 0f, true, "", "", 0f,
+                floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f))
             assertTrue(MilionNative.liveLoadStems(h, voz.absolutePath, violao.absolutePath))
             MilionNative.livePrepare(h, 48000, 8192)
             val inBuf = java.nio.ByteBuffer.allocateDirect(4096 * 4).order(java.nio.ByteOrder.nativeOrder())

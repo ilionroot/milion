@@ -46,6 +46,40 @@ void readMacros (JNIEnv* env, jfloatArray macros, milion::mobile::MixSettings& s
     }
 }
 
+// Afinação: pitch = [tom, escala, velocidade, humanizar, à mão (0/1)];
+// notes = 5 floats por nota (início, fim, cantada, alvo, ligada).
+void readPitch (JNIEnv* env, jfloatArray pitch, jfloatArray notes, milion::mobile::MixSettings& s)
+{
+    if (pitch != nullptr && env->GetArrayLength (pitch) >= 5)
+    {
+        jfloat p[5];
+        env->GetFloatArrayRegion (pitch, 0, 5, p);
+        s.pitchKey = (int) std::lround (p[0]);
+        s.pitchScale = (int) std::lround (p[1]);
+        s.pitchSpeed = p[2];
+        s.pitchHumanize = p[3];
+        s.manualTuning = p[4] > 0.5f;
+    }
+    if (notes != nullptr)
+    {
+        const int len = env->GetArrayLength (notes) / 5;
+        std::vector<jfloat> v ((size_t) len * 5);
+        if (len > 0) env->GetFloatArrayRegion (notes, 0, len * 5, v.data());
+        auto list = std::make_shared<std::vector<milion::dsp::PitchNote>>();
+        for (int i = 0; i < len; ++i)
+        {
+            milion::dsp::PitchNote n;
+            n.start = v[(size_t) i * 5]; n.end = v[(size_t) i * 5 + 1];
+            n.detected = v[(size_t) i * 5 + 2]; n.target = v[(size_t) i * 5 + 3];
+            n.enabled = v[(size_t) i * 5 + 4] > 0.5f;
+            n.flatten = 0.3f;
+            if (n.end > n.start) list->push_back (n);
+        }
+        std::sort (list->begin(), list->end(), [] (const auto& a, const auto& b) { return a.start < b.start; });
+        s.notes = list;
+    }
+}
+
 jstring resultToJava (JNIEnv* env, const milion::mobile::RenderResult& r)
 {
     if (r.cancelled) return toJava (env, "cancelado");
@@ -100,7 +134,8 @@ JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_render (JNIEnv* env
 // Voz e violão separados: cada faixa com seu preset, a voz afinada, e a soma no volume final.
 JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_renderStems (JNIEnv* env, jclass,
     jstring voiceWav, jstring guitarWav, jstring outWav, jstring voicePreset, jstring guitarPreset,
-    jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup, jfloat voiceDb, jfloat loudness, jobject progress)
+    jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup, jfloat voiceDb, jfloat loudness,
+    jfloatArray pitch, jfloatArray notes, jobject progress)
 {
     milion::mobile::MixSettings s;
     s.mode = 2; // Voz e violão
@@ -114,8 +149,31 @@ JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_renderStems (JNIEnv
     s.cleanup = cleanup;
     s.voiceDb = voiceDb;
     s.loudnessLufs = loudness;
+    readPitch (env, pitch, notes, s);
     return resultToJava (env, milion::mobile::renderStemsFile (juce::File (fromJava (env, voiceWav)), juce::File (fromJava (env, guitarWav)),
                                                                juce::File (fromJava (env, outWav)), s, progressOf (env, progress)));
+}
+
+// Notas da voz separada para o editor: [tom, escala, nNotas, nCurva, notas (início, fim, cantada, alvo)..., curva (tempo, midi)...].
+JNIEXPORT jfloatArray JNICALL Java_audio_milion_app_MilionNative_voiceNotes (JNIEnv* env, jclass, jstring voiceWav)
+{
+    juce::AudioBuffer<float> voice;
+    double sr = 0;
+    std::vector<jfloat> out { -1, -1, 0, 0 };
+    if (milion::mobile::readWav (juce::File (fromJava (env, voiceWav)), voice, sr))
+    {
+        const auto v = milion::mobile::analyseVoiceNotes (voice, sr);
+        const size_t step = std::max<size_t> (1, v.trace.size() / 60000);
+        out[0] = (jfloat) v.key; out[1] = (jfloat) v.scale;
+        out[2] = (jfloat) v.notes.size();
+        for (auto& n : v.notes) { out.push_back ((jfloat) n.start); out.push_back ((jfloat) n.end); out.push_back (n.detected); out.push_back (n.target); }
+        size_t count = 0;
+        for (size_t i = 0; i < v.trace.size(); i += step) { out.push_back ((jfloat) v.trace[i].time); out.push_back (v.trace[i].midi); ++count; }
+        out[3] = (jfloat) count;
+    }
+    jfloatArray arr = env->NewFloatArray ((jsize) out.size());
+    env->SetFloatArrayRegion (arr, 0, (jsize) out.size(), out.data());
+    return arr;
 }
 
 // Separa a voz do violão com a IA (modelo .msep) e grava as duas faixas.
@@ -147,7 +205,7 @@ JNIEXPORT jboolean JNICALL Java_audio_milion_app_MilionNative_liveLoadSource (JN
 
 JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetSettings (JNIEnv* env, jclass, jlong h,
     jint mode, jstring preset, jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup,
-    jboolean separate, jstring voicePreset, jstring guitarPreset, jfloat voiceDb)
+    jboolean separate, jstring voicePreset, jstring guitarPreset, jfloat voiceDb, jfloatArray pitch, jfloatArray notes)
 {
     auto s = live (h)->getSettings();
     s.mode = (int) mode;
@@ -166,6 +224,7 @@ JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetSettings (JNIEn
     s.guitarPreset = fromJava (env, guitarPreset);
     s.voiceDb = voiceDb;
     s.forceTune = s.separate;
+    readPitch (env, pitch, notes, s);
     live (h)->setSettings (s);
 }
 

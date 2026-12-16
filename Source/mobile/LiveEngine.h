@@ -92,6 +92,7 @@ private:
         std::unique_ptr<MilionProcessor> proc;
         juce::int64 next = -1;              // próxima amostra da faixa a entrar no processador
         juce::AudioBuffer<float> buf;
+        TimePlayHead head;                  // tempo do bloco (afinação à mão)
     };
     mutable std::mutex stemLock;
     juce::AudioBuffer<float> stemVoice, stemGuitar;

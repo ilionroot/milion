@@ -5,6 +5,8 @@
 #include "../Text.h"
 #include "../dsp/Dynamics.h"
 #include "../dsp/Separation.h"
+#include "../dsp/PYin.h"
+#include "../Parameters.h"
 
 namespace milion::mobile
 {
@@ -67,6 +69,9 @@ bool runPass (MilionProcessor& proc, const juce::AudioBuffer<float>& in, double 
     out.clear();
     juce::AudioBuffer<float> blk (2, block);
     juce::MidiBuffer midi;
+    TimePlayHead head;
+    proc.setPlayHead (&head);
+    struct Detach { MilionProcessor& p; ~Detach() { p.setPlayHead (nullptr); } } detach { proc };
     int reportEvery = 0;
     for (int pos = 0; pos < total; pos += block)
     {
@@ -79,6 +84,7 @@ bool runPass (MilionProcessor& proc, const juce::AudioBuffer<float>& in, double 
             if (avail > 0) blk.copyFrom (c, 0, in, src, pos, avail);
             if (avail < k) blk.clear (c, avail, k - avail);
         }
+        head.seconds = (double) pos / sr;
         proc.processBlock (blk, midi);
         // Amostra "pos + i" da saída corresponde à entrada "pos + i - lat".
         const int dst = pos - lat;
@@ -197,12 +203,38 @@ void configure (MilionProcessor& proc, const MixSettings& s, const dsp::Analysis
         const float want = 4.f + 0.16f * juce::jlimit (0.f, 100.f, s.cleanup); // até 20 dB
         setValue (proc, id::dnReduction, std::max (value (proc, id::dnReduction), want));
     }
+    applyPitch (proc, s);
     setMacros (proc, s);
     // A proteção contra estouro (limitador no fim) fica sempre ligada: o volume final sobe sem distorcer.
     setValue (proc, id::limOn, 1);
     setValue (proc, id::limCeiling, -1.f);
     if (s.outTrimDb != 0)
         setValue (proc, id::outGain, juce::jlimit (-24.f, 24.f, value (proc, id::outGain) + s.outTrimDb));
+}
+
+void applyPitch (MilionProcessor& proc, const MixSettings& s)
+{
+    if (juce::jlimit (0, 2, s.mode) == VoiceMode && s.tune && value (proc, id::pitchOn) > 0.5f)
+    {
+        if (s.pitchKey >= 0) setValue (proc, id::pitchKey, (float) juce::jlimit (0, 11, s.pitchKey));
+        if (s.pitchScale >= 0) setValue (proc, id::pitchScale, (float) juce::jlimit (0, (int) scales().size() - 1, s.pitchScale));
+        if (s.pitchSpeed >= 0) setValue (proc, id::pitchSpeed, juce::jlimit (0.f, 400.f, s.pitchSpeed));
+        if (s.pitchHumanize >= 0) setValue (proc, id::pitchHumanize, juce::jlimit (0.f, 100.f, s.pitchHumanize));
+        setManualNotes (proc, s);
+    }
+    else
+        setManualNotes (proc, MixSettings {});
+}
+
+void setManualNotes (MilionProcessor& proc, const MixSettings& s)
+{
+    const bool manual = s.manualTuning && s.notes != nullptr && ! s.notes->empty() && s.mode == VoiceMode && s.tune;
+    {
+        const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
+        if (manual) proc.notes.notes = *s.notes;
+        else proc.notes.notes.clear();
+    }
+    setValue (proc, id::pitchMode, manual ? 1.f : 0.f);
 }
 
 void setMacros (MilionProcessor& proc, const MixSettings& s)
@@ -320,6 +352,24 @@ RenderResult renderFile (const juce::File& inWav, const juce::File& outWav, cons
 }
 
 // ---------------------------------------------------------------- voz e violão separados (IA)
+
+VoiceNotes analyseVoiceNotes (const juce::AudioBuffer<float>& voice, double sr)
+{
+    VoiceNotes v;
+    const int n = voice.getNumSamples(), chs = voice.getNumChannels();
+    if (n <= 0 || chs <= 0) return v;
+    std::vector<float> mono ((size_t) n, 0.f);
+    for (int c = 0; c < chs; ++c)
+        for (int i = 0; i < n; ++i) mono[(size_t) i] += voice.getSample (c, i) / (float) chs;
+    v.trace = dsp::cleanPitchTrace (dsp::PYin::analyse (mono.data(), n, sr, 0.0));
+    v.notes = dsp::segmentNotes (v.trace);
+    const auto a = dsp::Assistant::analyse (mono, sr, false);
+    if (a.valid && a.key >= 0) { v.key = a.key; v.scale = a.scaleIndex; }
+    // Alvo inicial de cada nota: a nota mais perto dentro do tom (se achou o tom).
+    if (v.key >= 0 && v.scale >= 0 && v.scale < (int) scales().size())
+        for (auto& note : v.notes) note.target = (float) dsp::PitchCorrector::nearestAllowed (note.detected, v.key, scales()[(size_t) v.scale].mask);
+    return v;
+}
 
 MixSettings voiceSettings (const MixSettings& s)
 {

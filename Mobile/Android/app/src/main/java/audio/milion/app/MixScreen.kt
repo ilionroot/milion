@@ -62,6 +62,12 @@ import kotlin.math.roundToInt
 /** Tela de mixagem: o vídeo toca em loop com o som passando pelo Milion; os ajustes mudam na hora. */
 @Composable
 fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
+    // Editor de notas (afinar à mão) por cima da tela de mixagem.
+    var editing by remember { mutableStateOf(false) }
+    if (editing && vm.separated) {
+        NoteEditorScreen(vm, onClose = { editing = false })
+        return
+    }
     val context = LocalContext.current
     val phase = vm.phase
     val working = phase is Phase.Working
@@ -128,12 +134,13 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
                 }
                 Switch(vm.analyse, vm::changeAnalyse)
             }
-            if (vm.mode == Mode.Voice || vm.separated) {
+            if (vm.separated) {
+                TuningSection(vm, onOpenEditor = { editing = true })
+            } else if (vm.mode == Mode.Voice) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (vm.separated) "Afinar a voz" else "Afinação automática", color = MilionColors.text)
-                        Hint(if (vm.separated) "Só a voz é afinada; o violão fica como você tocou. Usa a afinação do preset da voz (ou uma natural)."
-                             else "Usa a afinação do preset. Desligue para a voz ficar como você cantou.")
+                        Text("Afinação automática", color = MilionColors.text)
+                        Hint("Usa a afinação do preset. Desligue para a voz ficar como você cantou.")
                     }
                     Switch(vm.tune, vm::changeTune)
                 }
@@ -224,6 +231,86 @@ private fun PresetPicker(title: String, list: List<PresetInfo>, selected: String
             }
         }
         current?.description?.takeIf { it.isNotBlank() }?.let { Spacer(Modifier.size(4.dp)); Hint(it) }
+    }
+}
+
+/** Afinação da voz separada: automática (tom, escala, velocidade, humanizar) ou à mão (editor de notas). */
+@Composable
+private fun TuningSection(vm: MixViewModel, onOpenEditor: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MilionColors.panel)
+            .border(1.dp, MilionColors.edge, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Afinar a voz", color = MilionColors.text, fontWeight = FontWeight.SemiBold)
+                Hint("Só a voz é afinada; o violão fica como você tocou.")
+            }
+            Switch(vm.tune, vm::changeTune)
+        }
+        if (!vm.tune) return@Column
+        Segmented(listOf("Automática", "À mão"), if (vm.tuneManual) 1 else 0, Modifier.fillMaxWidth()) { vm.changeTuneManual(it == 1) }
+
+        val detected = if (vm.detectedKey >= 0)
+            " (${NOTE_NAMES[vm.detectedKey]} ${SCALE_NAMES.getOrElse(vm.detectedScale) { "" }.lowercase()})" else ""
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ChoicePicker("TOM", listOf("Automático$detected") + NOTE_NAMES, vm.pitchKey + 1, Modifier.weight(1f)) { vm.choosePitchKey(it - 1) }
+            ChoicePicker("ESCALA", listOf("Automática") + SCALE_NAMES, vm.pitchScale + 1, Modifier.weight(1f)) { vm.choosePitchScale(it - 1) }
+        }
+        if (!vm.tuneManual) {
+            Hint("Cada nota vai para a nota mais perto do tom. O tom automático é o que o app achou na sua voz.")
+            ValueSlider("Velocidade da correção", vm.pitchSpeed, 0f, 200f, "na hora (efeito robô)", "suave",
+                        "${vm.pitchSpeed.roundToInt()} ms", vm::changePitchSpeed)
+            ValueSlider("Humanizar", vm.pitchHumanize, 0f, 100f, "exato", "natural",
+                        "${vm.pitchHumanize.roundToInt()}%", vm::changePitchHumanize)
+        } else {
+            Hint("Veja cada nota que você cantou e arraste para a nota certa, como na aba Afinação do plugin. O vídeo toca com as mudanças.")
+            when {
+                vm.notesLoading -> Text("Lendo as notas da voz...", color = MilionColors.dim, fontSize = 13.sp)
+                else -> Button(onClick = onOpenEditor, enabled = vm.notes.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text(if (vm.notes.isEmpty()) "Nenhuma nota encontrada" else "Abrir editor de notas (${vm.notes.size} notas)", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoicePicker(title: String, options: List<String>, selected: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Label(title)
+        Spacer(Modifier.size(6.dp))
+        Box {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MilionColors.bg)
+                    .border(1.dp, MilionColors.edge, RoundedCornerShape(10.dp)).clickable { open = true }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(options.getOrElse(selected) { options[0] }, color = MilionColors.text, fontSize = 14.sp,
+                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Filled.ArrowDropDown, null, tint = MilionColors.dim)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(o) }, onClick = { onPick(i); open = false }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ValueSlider(label: String, value: Float, min: Float, max: Float, left: String, right: String, shown: String, onChange: (Float) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = MilionColors.text, modifier = Modifier.weight(1f))
+            Text(shown, color = MilionColors.accent, fontSize = 13.sp)
+        }
+        Slider(value = value, onValueChange = { onChange(it.roundToInt().toFloat()) }, valueRange = min..max)
+        Row {
+            Text(left, color = MilionColors.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text(right, color = MilionColors.dim, fontSize = 11.sp)
+        }
     }
 }
 
