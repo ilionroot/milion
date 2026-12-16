@@ -111,7 +111,7 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
                     Text("Analisar a gravação", color = MilionColors.text)
                     Hint("Acerta filtro, ressonâncias, chiado do S, compressão e ruído para este vídeo.")
                 }
-                Switch(vm.analyse, vm::setAnalyse)
+                Switch(vm.analyse, vm::changeAnalyse)
             }
             if (vm.mode == Mode.Voice) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,7 +119,7 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
                         Text("Afinação automática", color = MilionColors.text)
                         Hint("Usa a afinação do preset. Desligue para a voz ficar como você cantou.")
                     }
-                    Switch(vm.tune, vm::setTune)
+                    Switch(vm.tune, vm::changeTune)
                 }
             }
 

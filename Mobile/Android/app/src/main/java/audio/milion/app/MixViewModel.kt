@@ -95,8 +95,8 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         changed()
     }
 
-    fun setAnalyse(on: Boolean) { analyse = on; prefs.edit().putBoolean("analyse", on).apply(); changed() }
-    fun setTune(on: Boolean) { tune = on; prefs.edit().putBoolean("tune", on).apply(); changed() }
+    fun changeAnalyse(on: Boolean) { analyse = on; prefs.edit().putBoolean("analyse", on).apply(); changed() }
+    fun changeTune(on: Boolean) { tune = on; prefs.edit().putBoolean("tune", on).apply(); changed() }
 
     fun setValue(i: Int, v: Float) {
         values[i] = v
