@@ -80,7 +80,6 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     private val work = File(app.cacheDir, "mixagem").apply { mkdirs() }
     private val sourceWav = File(work, "original.wav")
 
-    init { pushSettings(measure = false) }
 
     fun macros(): List<Macro> {
         val gtr = mode == Mode.Guitar
@@ -127,15 +126,23 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun pushSettingsNow() {
-        MilionNative.liveSetSettings(engine, mode.index, presetName(), analyse, tune, FloatArray(5) { values[it] }, values[5])
+    /** Os ajustes como estão agora (lidos na thread da tela: o estado do Compose não é lido nas outras). */
+    private class Snapshot(val mode: Int, val preset: String, val analyse: Boolean, val tune: Boolean,
+                           val macros: FloatArray, val cleanup: Float)
+    @Volatile private var current: Snapshot? = null
+    private fun snapshot() = Snapshot(mode.index, presetName(), analyse, tune, FloatArray(5) { values[it] }, values[5]).also { current = it }
+
+    private fun pushSettingsNow(s: Snapshot? = current) {
+        s ?: return
+        MilionNative.liveSetSettings(engine, s.mode, s.preset, s.analyse, s.tune, s.macros, s.cleanup)
     }
 
     /** Manda os ajustes para a prévia; depois de parar de mexer, acerta o volume da prévia. */
     private fun pushSettings(measure: Boolean = true) {
         savedUri = null
+        val s = snapshot()
         viewModelScope.launch(engineThread) {
-            pushSettingsNow()
+            pushSettingsNow(s)
             summary = MilionNative.liveSummary(engine)
         }
         if (measure) measureLoudness(900)
@@ -193,6 +200,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         cancelRequested = false
         player.pause()
         val ctx = getApplication<Application>()
+        val s = snapshot()
         exportJob = viewModelScope.launch(engineThread) {
             try {
                 if (extracted == null || !sourceWav.exists()) {
@@ -203,8 +211,8 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                 val mixedWav = File(work, "mixado.wav")
                 phase = Phase.Working("Mixando com o Milion", 0.1f)
                 val result = MilionNative.render(
-                    sourceWav.absolutePath, mixedWav.absolutePath, mode.index, presetName(), analyse, tune,
-                    FloatArray(5) { values[it] }, values[5], -14f
+                    sourceWav.absolutePath, mixedWav.absolutePath, s.mode, s.preset, s.analyse, s.tune,
+                    s.macros, s.cleanup, -14f
                 ) { p ->
                     phase = Phase.Working("Mixando com o Milion", 0.1f + 0.7f * p)
                     !cancelRequested
@@ -237,6 +245,9 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }, "Compartilhar vídeo")
+
+    // Depois de todas as propriedades (a ordem de inicialização importa).
+    init { pushSettings(measure = false) }
 
     override fun onCleared() {
         player.release()
