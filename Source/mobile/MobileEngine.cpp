@@ -141,8 +141,68 @@ juce::StringArray presetsForMode (int mode)
     return out;
 }
 
+dsp::AnalysisResult analyse (const juce::AudioBuffer<float>& in, double sr, int mode)
+{
+    std::vector<float> mono ((size_t) in.getNumSamples());
+    const int chs = in.getNumChannels();
+    for (int i = 0; i < in.getNumSamples(); ++i)
+    {
+        float v = 0;
+        for (int c = 0; c < chs; ++c) v += in.getSample (c, i);
+        mono[(size_t) i] = v / (float) chs;
+    }
+    return dsp::Assistant::analyse (mono, sr, mode == GuitarMode);
+}
+
+juce::String analysisSummary (const dsp::AnalysisResult& r, const MixSettings& s)
+{
+    if (! r.valid || r.summary.isEmpty()) return {};
+    // Sem afinação, o tom não interessa a quem está no app (e lá não há onde escolher).
+    const bool keyMatters = s.mode == VoiceMode && s.tune;
+    juce::StringArray parts;
+    for (auto& part : juce::StringArray::fromTokens (r.summary, "|", ""))
+        if (keyMatters || ! part.trim().startsWith ("Tom")) parts.add (part.trim());
+    return parts.joinIntoString ("  |  ");
+}
+
+void configure (MilionProcessor& proc, const MixSettings& s, const dsp::AnalysisResult* analysis)
+{
+    const int mode = juce::jlimit (0, 2, s.mode);
+    proc.switchSource (mode);
+    const auto& list = factoryPresets();
+    int index = firstPresetOfMode (mode);
+    for (int i = 0; i < (int) list.size(); ++i)
+        if (list[(size_t) i].name == s.preset && presetMode (list[(size_t) i]) == mode) { index = i; break; }
+    proc.setCurrentProgram (index); // sempre do zero: o mesmo resultado no ao vivo e na exportação
+    setValue (proc, id::source, (float) mode);
+    if (analysis != nullptr && s.analyse) proc.applyAnalysis (*analysis);
+    // Afinação só na voz sozinha (e só se a pessoa quiser).
+    if (mode != VoiceMode || ! s.tune) setValue (proc, id::pitchOn, 0);
+    if (s.cleanup > 0.5f)
+    {
+        setValue (proc, id::dnOn, 1);
+        const float want = 4.f + 0.16f * juce::jlimit (0.f, 100.f, s.cleanup); // até 20 dB
+        setValue (proc, id::dnReduction, std::max (value (proc, id::dnReduction), want));
+    }
+    setMacros (proc, s);
+    // A proteção contra estouro (limitador no fim) fica sempre ligada: o volume final sobe sem distorcer.
+    setValue (proc, id::limOn, 1);
+    setValue (proc, id::limCeiling, -1.f);
+    if (s.outTrimDb != 0)
+        setValue (proc, id::outGain, juce::jlimit (-24.f, 24.f, value (proc, id::outGain) + s.outTrimDb));
+}
+
+void setMacros (MilionProcessor& proc, const MixSettings& s)
+{
+    setValue (proc, id::macroPresence, juce::jlimit (-100.f, 100.f, s.presence));
+    setValue (proc, id::macroRasp, juce::jlimit (0.f, 100.f, s.rasp));
+    setValue (proc, id::macroSpace, juce::jlimit (0.f, 100.f, s.space));
+    setValue (proc, id::macroBright, juce::jlimit (-100.f, 100.f, s.bright));
+    setValue (proc, id::macroControl, juce::jlimit (0.f, 100.f, s.control));
+}
+
 RenderResult render (const juce::AudioBuffer<float>& in, double sr, const MixSettings& s,
-                     juce::AudioBuffer<float>& out, std::function<bool (float)> progress)
+                     juce::AudioBuffer<float>& out, std::function<bool (float)> progress, bool normaliseLoudness)
 {
     RenderResult res;
     if (in.getNumSamples() < (int) (sr * 0.5) || in.getNumChannels() < 1)
@@ -163,59 +223,24 @@ RenderResult render (const juce::AudioBuffer<float>& in, double sr, const MixSet
     proc = std::make_unique<MilionProcessor>();
     proc->setPlayConfigDetails (2, 2, sr, 512);
     const int mode = juce::jlimit (0, 2, s.mode);
-    proc->switchSource (mode);
-    const auto& list = factoryPresets();
-    for (int i = 0; i < (int) list.size(); ++i)
-        if (list[(size_t) i].name == s.preset && presetMode (list[(size_t) i]) == mode) { proc->setCurrentProgram (i); break; }
-    setValue (*proc, id::source, (float) mode);
-
     if (s.analyse)
     {
-        std::vector<float> mono ((size_t) in.getNumSamples());
-        const int chs = in.getNumChannels();
-        for (int i = 0; i < in.getNumSamples(); ++i)
-        {
-            float v = 0;
-            for (int c = 0; c < chs; ++c) v += in.getSample (c, i);
-            mono[(size_t) i] = v / (float) chs;
-        }
-        const auto r = dsp::Assistant::analyse (mono, sr, mode == GuitarMode);
-        proc->applyAnalysis (r);
-        if (r.valid && r.summary.isNotEmpty())
-        {
-            // Sem afinação, o tom não interessa a quem está no app (e lá não há onde escolher).
-            const bool keyMatters = mode == VoiceMode && s.tune;
-            juce::StringArray parts;
-            for (auto& part : juce::StringArray::fromTokens (r.summary, "|", ""))
-                if (keyMatters || ! part.trim().startsWith ("Tom")) parts.add (part.trim());
-            notes.add (parts.joinIntoString ("  |  "));
-        }
+        const auto r = analyse (in, sr, mode);
+        configure (*proc, s, &r);
+        const auto txt = analysisSummary (r, s);
+        if (txt.isNotEmpty()) notes.add (txt);
     }
-    // Afinação só na voz sozinha (e só se a pessoa quiser).
-    if (mode != VoiceMode || ! s.tune) setValue (*proc, id::pitchOn, 0);
-    if (s.cleanup > 0.5f)
-    {
-        setValue (*proc, id::dnOn, 1);
-        const float want = 4.f + 0.16f * juce::jlimit (0.f, 100.f, s.cleanup); // até 20 dB
-        setValue (*proc, id::dnReduction, std::max (value (*proc, id::dnReduction), want));
-    }
-    setValue (*proc, id::macroPresence, juce::jlimit (-100.f, 100.f, s.presence));
-    setValue (*proc, id::macroRasp, juce::jlimit (0.f, 100.f, s.rasp));
-    setValue (*proc, id::macroSpace, juce::jlimit (0.f, 100.f, s.space));
-    setValue (*proc, id::macroBright, juce::jlimit (-100.f, 100.f, s.bright));
-    setValue (*proc, id::macroControl, juce::jlimit (0.f, 100.f, s.control));
-    // A proteção contra estouro (limitador no fim) fica sempre ligada: o volume final sobe sem distorcer.
-    setValue (*proc, id::limOn, 1);
-    setValue (*proc, id::limCeiling, -1.f);
+    else
+        configure (*proc, s, nullptr);
 
     setupLock.reset();
 
     // 1ª passada: o som; mede o volume. 2ª (se precisar): acerta o volume no ganho de saída,
     // antes da proteção, para subir sem passar do teto.
-    if (! runPass (*proc, in, sr, out, progress, 0.f, 0.5f)) { res.cancelled = true; return res; }
+    if (! runPass (*proc, in, sr, out, progress, 0.f, normaliseLoudness ? 0.5f : 1.f)) { res.cancelled = true; return res; }
     float lufs = integratedLufs (out, sr);
     const float delta = s.loudnessLufs - lufs;
-    if (lufs > -69.f && std::abs (delta) > 0.5f)
+    if (normaliseLoudness && lufs > -69.f && std::abs (delta) > 0.5f)
     {
         {
             const juce::MessageManagerLock mml;

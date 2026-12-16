@@ -1,6 +1,7 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package audio.milion.app
 
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,37 +47,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlin.math.roundToInt
 
-/** Tela de mixagem: vídeo (antes/depois), modo, preset, macros e salvar. */
+/** Tela de mixagem: o vídeo toca em loop com o som passando pelo Milion; os ajustes mudam na hora. */
 @Composable
 fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val phase = vm.phase
-    val done = phase as? Phase.Done
-    var showMixed by remember { mutableStateOf(true) }
+    val working = phase is Phase.Working
 
-    // Player: toca o original ou o mixado, no mesmo ponto do vídeo.
-    val player = remember { ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE } }
-    DisposableEffect(Unit) { onDispose { player.release() } }
-    val source: Uri? = if (done != null && showMixed) Uri.fromFile(done.file) else vm.video
-    LaunchedEffect(source) {
-        if (source == null) return@LaunchedEffect
-        val pos = player.currentPosition
-        val wasPlaying = player.isPlaying || done != null
-        player.setMediaItem(MediaItem.fromUri(source))
-        player.prepare()
-        if (pos > 0) player.seekTo(pos)
-        player.playWhenReady = wasPlaying
+    // App em segundo plano: pausa o vídeo.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.player.pause() }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs); vm.player.pause() }
     }
 
     vm.message?.let { msg ->
@@ -88,18 +82,21 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar para a câmera", tint = MilionColors.text) }
             Text("MILION", color = MilionColors.accent, fontWeight = FontWeight.Bold, letterSpacing = 3.sp, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
-            if (done != null) {
-                Segmented(listOf("Original", "Milion"), if (showMixed) 1 else 0) { showMixed = it == 1 }
-                Spacer(Modifier.size(8.dp))
-            }
+            Segmented(listOf("Original", "Milion"), if (vm.bypass) 0 else 1) { vm.toggleBypass(it == 0) }
+            Spacer(Modifier.size(8.dp))
         }
 
         AndroidView(
-            factory = { PlayerView(it).apply { this.player = player; useController = true; setShowNextButton(false); setShowPreviousButton(false) } },
+            factory = { PlayerView(it).apply { player = vm.player; useController = true; setShowNextButton(false); setShowPreviousButton(false) } },
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(Color.Black)
         )
+        vm.preparing?.let {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(it, color = MilionColors.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Hint("O som muda na hora enquanto o vídeo toca. Use Original / Milion lá em cima para comparar.")
             Label("O QUE TEM NO VÍDEO")
             Segmented(Mode.entries.map { it.label }, vm.mode.index, Modifier.fillMaxWidth()) { vm.chooseMode(Mode.of(it)) }
             if (vm.mode == Mode.Both) Hint("Voz e violão no mesmo microfone. A afinação fica desligada (puxaria as notas do violão).")
@@ -129,31 +126,24 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
             }
             vm.macros().forEachIndexed { i, m -> MacroSlider(m, vm.values[i]) { vm.setValue(i, it) } }
 
-            when (phase) {
-                is Phase.Working -> {
-                    Text(phase.stage + "...", color = MilionColors.text)
-                    LinearProgressIndicator(progress = { phase.progress }, modifier = Modifier.fillMaxWidth())
-                    OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
-                }
-                else -> {
-                    Button(onClick = { showMixed = true; vm.mix() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Text(if (done == null) "Mixar" else if (vm.outdated) "Mixar de novo com os ajustes" else "Mixar de novo",
-                             fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            if (phase is Phase.Failed) Text(phase.message, color = Color(0xFFFF8A80))
-            if (done != null && phase !is Phase.Working) {
+            if (phase is Phase.Working) {
+                Text(phase.stage + "...", color = MilionColors.text)
+                LinearProgressIndicator(progress = { phase.progress }, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+            } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { vm.save() }, modifier = Modifier.weight(1f)) {
-                        Text(if (vm.savedUri != null) "Salvo ✓" else "Salvar na galeria")
+                    Button(onClick = { vm.export() }, enabled = !working, modifier = Modifier.weight(1f).height(52.dp)) {
+                        Text(if (vm.savedUri != null) "Salvo ✓" else "Salvar na galeria", fontWeight = FontWeight.Bold)
                     }
-                    OutlinedButton(onClick = { vm.save { uri -> context.startActivity(vm.shareIntent(uri)) } }, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { vm.export { uri -> context.startActivity(vm.shareIntent(uri)) } },
+                                   enabled = !working, modifier = Modifier.weight(1f).height(52.dp)) {
                         Text("Compartilhar")
                     }
                 }
-                if (done.summary.isNotBlank()) Hint(done.summary)
+                Hint("Salvar gera o vídeo final com esses ajustes e o volume no padrão das redes.")
             }
+            if (phase is Phase.Failed) Text(phase.message, color = Color(0xFFFF8A80))
+            if (vm.summary.isNotBlank()) Hint(vm.summary)
             vm.message?.let { Text(it, color = MilionColors.accent) }
             Spacer(Modifier.height(24.dp))
         }

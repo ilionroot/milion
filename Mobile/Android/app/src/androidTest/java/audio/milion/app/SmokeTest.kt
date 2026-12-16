@@ -82,6 +82,35 @@ class SmokeTest {
         assertEquals("cancelado", r)
     }
 
+    @Test fun previaAoVivoTocaOVideo() {
+        val video = File(ctx.cacheDir, "teste-previa.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("teste.mp4").use { input ->
+            video.outputStream().use { input.copyTo(it) }
+        }
+        val inst = InstrumentationRegistry.getInstrumentation()
+        lateinit var vm: MixViewModel
+        inst.runOnMainSync {
+            vm = MixViewModel(ctx.applicationContext as android.app.Application)
+            vm.open(Uri.fromFile(video))
+        }
+        Thread.sleep(6000)
+        var position = 0L
+        var error: Exception? = null
+        inst.runOnMainSync {
+            vm.chooseMode(Mode.Voice)
+            vm.setValue(2, 50f) // Espaço ao vivo
+            vm.toggleBypass(true); vm.toggleBypass(false)
+            position = vm.player.currentPosition
+            error = vm.player.playerError
+        }
+        Thread.sleep(2000)
+        inst.runOnMainSync { if (error == null) error = vm.player.playerError }
+        assertEquals("erro no player: $error", null, error)
+        assertTrue("o vídeo não andou ($position ms)", position > 500)
+        assertTrue("a análise não terminou", vm.preparing == null)
+        inst.runOnMainSync { vm.player.release() }
+    }
+
     @Test fun appAbreNaCamera() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             Thread.sleep(3000)

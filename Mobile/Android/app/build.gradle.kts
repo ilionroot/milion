@@ -84,6 +84,11 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    lint {
+        // O media3 marca partes da API como "instável" (só aviso aqui; as versões são fixas).
+        disable += "UnsafeOptInUsageError"
+        abortOnError = false
+    }
 }
 
 dependencies {

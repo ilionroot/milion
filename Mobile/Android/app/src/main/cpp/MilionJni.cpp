@@ -2,6 +2,7 @@
 #include <jni.h>
 #include <juce_events/juce_events.h>
 #include "mobile/MobileEngine.h"
+#include "mobile/LiveEngine.h"
 
 namespace
 {
@@ -77,5 +78,81 @@ JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_render (JNIEnv* env
     const auto r = milion::mobile::renderFile (juce::File (fromJava (env, inWav)), juce::File (fromJava (env, outWav)), s, report);
     if (r.cancelled) return toJava (env, "cancelado");
     return toJava (env, r.ok ? "ok\n" + r.summary : "erro\n" + r.error);
+}
+
+// ---------------------------------------------------------------- prévia ao vivo
+static milion::mobile::LiveEngine* live (jlong h) { return reinterpret_cast<milion::mobile::LiveEngine*> (h); }
+
+JNIEXPORT jlong JNICALL Java_audio_milion_app_MilionNative_liveCreate (JNIEnv*, jclass)
+{
+    return reinterpret_cast<jlong> (new milion::mobile::LiveEngine());
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveDestroy (JNIEnv*, jclass, jlong h)
+{
+    delete live (h);
+}
+
+JNIEXPORT jboolean JNICALL Java_audio_milion_app_MilionNative_liveLoadSource (JNIEnv* env, jclass, jlong h, jstring wav)
+{
+    return live (h)->loadSource (juce::File (fromJava (env, wav))) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetSettings (JNIEnv* env, jclass, jlong h,
+    jint mode, jstring preset, jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup)
+{
+    auto s = live (h)->getSettings();
+    s.mode = (int) mode;
+    s.preset = fromJava (env, preset);
+    s.analyse = analyse == JNI_TRUE;
+    s.tune = tune == JNI_TRUE;
+    if (macros != nullptr && env->GetArrayLength (macros) >= 5)
+    {
+        jfloat m[5];
+        env->GetFloatArrayRegion (macros, 0, 5, m);
+        s.presence = m[0]; s.rasp = m[1]; s.space = m[2]; s.bright = m[3]; s.control = m[4];
+    }
+    s.cleanup = cleanup;
+    live (h)->setSettings (s);
+}
+
+JNIEXPORT jfloat JNICALL Java_audio_milion_app_MilionNative_liveMatchLoudness (JNIEnv*, jclass, jlong h)
+{
+    return live (h)->matchLoudness (20.0); // 20 s do começo bastam e não demoram no celular
+}
+
+JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_liveSummary (JNIEnv* env, jclass, jlong h)
+{
+    return toJava (env, live (h)->lastSummary());
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_livePrepare (JNIEnv*, jclass, jlong h, jint rate, jint maxFrames)
+{
+    live (h)->prepare ((double) rate, (int) maxFrames);
+}
+
+JNIEXPORT jint JNICALL Java_audio_milion_app_MilionNative_liveProcess (JNIEnv* env, jclass, jlong h,
+    jobject in, jint frames, jint inChannels, jobject out, jint outCapacity)
+{
+    auto* i = static_cast<const int16_t*> (env->GetDirectBufferAddress (in));
+    auto* o = static_cast<int16_t*> (env->GetDirectBufferAddress (out));
+    if (i == nullptr || o == nullptr) return 0;
+    return live (h)->process (i, (int) frames, (int) inChannels, o, (int) outCapacity);
+}
+
+JNIEXPORT jint JNICALL Java_audio_milion_app_MilionNative_liveDrain (JNIEnv* env, jclass, jlong h, jobject out, jint outCapacity)
+{
+    auto* o = static_cast<int16_t*> (env->GetDirectBufferAddress (out));
+    return o == nullptr ? 0 : live (h)->drain (o, (int) outCapacity);
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveFlush (JNIEnv*, jclass, jlong h)
+{
+    live (h)->flush();
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetBypass (JNIEnv*, jclass, jlong h, jboolean b)
+{
+    live (h)->setBypass (b == JNI_TRUE);
 }
 }

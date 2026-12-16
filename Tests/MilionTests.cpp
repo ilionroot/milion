@@ -13,6 +13,7 @@
 #include "../Source/ui/MicMenu.h"
 #include "../Source/PluginEditor.h"
 #include "../Source/mobile/MobileEngine.h"
+#include "../Source/mobile/LiveEngine.h"
 
 namespace
 {
@@ -976,6 +977,152 @@ public:
             expect (! bad.ok && bad.error.isNotEmpty());
             dir.deleteRecursively();
         }
+    }
+};
+
+// Prévia ao vivo do app: o som muda enquanto o vídeo toca e soa igual ao arquivo exportado.
+class LiveEngineTests : public juce::UnitTest
+{
+public:
+    LiveEngineTests() : juce::UnitTest ("App de celular: prévia ao vivo"_u, "Milion") {}
+
+    static std::vector<int16_t> toPcm (const juce::AudioBuffer<float>& b, int channels)
+    {
+        std::vector<int16_t> v ((size_t) b.getNumSamples() * (size_t) channels);
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            for (int c = 0; c < channels; ++c)
+                v[(size_t) (i * channels + c)] = (int16_t) std::lrint (juce::jlimit (-1.f, 1.f, b.getSample (c, i)) * 32767.f);
+        return v;
+    }
+    static juce::AudioBuffer<float> fromPcm (const std::vector<int16_t>& v)
+    {
+        const int n = (int) v.size() / 2;
+        juce::AudioBuffer<float> b (2, n);
+        for (int i = 0; i < n; ++i)
+            for (int c = 0; c < 2; ++c) b.setSample (c, i, v[(size_t) (i * 2 + c)] / 32768.f);
+        return b;
+    }
+    // Toca o PCM todo pela prévia em pedaços de tamanhos variados (como o player faz) e solta a cauda.
+    static std::vector<int16_t> play (milion::mobile::LiveEngine& e, const std::vector<int16_t>& pcm, int channels)
+    {
+        e.prepare (kSr, 4096);
+        std::vector<int16_t> out, buf (8192 * 2);
+        const int frames = (int) pcm.size() / channels;
+        juce::Random rnd (7);
+        for (int pos = 0; pos < frames;)
+        {
+            const int n = std::min (frames - pos, 100 + rnd.nextInt (3000));
+            const int w = e.process (pcm.data() + (size_t) pos * (size_t) channels, n, channels, buf.data(), 8192);
+            out.insert (out.end(), buf.begin(), buf.begin() + w * 2);
+            pos += n;
+        }
+        const int w = e.drain (buf.data(), 8192);
+        out.insert (out.end(), buf.begin(), buf.begin() + w * 2);
+        return out;
+    }
+
+    void runTest() override
+    {
+        namespace mob = milion::mobile;
+        const auto in = voiceLike (5.0);
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-live-teste");
+        dir.createDirectory();
+        const auto wav = dir.getChildFile ("in.wav");
+        {
+            wav.deleteFile();
+            juce::WavAudioFormat fmt;
+            std::unique_ptr<juce::AudioFormatWriter> w (fmt.createWriterFor (new juce::FileOutputStream (wav), kSr, 2, 16, {}, 0));
+            w->writeFromAudioSampleBuffer (in, 0, in.getNumSamples());
+        }
+
+        beginTest ("Mesmo tamanho e alinhada com o vídeo, em pedaços de qualquer tamanho"_u);
+        {
+            mob::LiveEngine e;
+            mob::MixSettings s; s.mode = 2; s.analyse = false;
+            e.setSettings (s);
+            const auto out = play (e, toPcm (in, 1), 1);
+            expectEquals ((int) out.size() / 2, in.getNumSamples());
+        }
+
+        beginTest ("A prévia soa igual à exportação (sem o acerto de volume)"_u);
+        {
+            for (int mode : { 0, 2 })
+            {
+                mob::MixSettings s; s.mode = mode; s.analyse = true; s.tune = false; s.space = 30; s.presence = 20;
+                mob::LiveEngine e;
+                expect (e.loadSource (wav));
+                e.setSettings (s);
+                const auto live = fromPcm (play (e, toPcm (in, 2), 2));
+                juce::AudioBuffer<float> offline;
+                expect (mob::render (in, kSr, s, offline, {}, false).ok);
+                expectLessThan (residualDb (offline, live), -35.f, "modo " + juce::String (mode));
+            }
+        }
+
+        beginTest ("Original: o som do vídeo, sem atraso"_u);
+        {
+            mob::LiveEngine e;
+            e.setBypass (true);
+            const auto out = fromPcm (play (e, toPcm (in, 2), 2));
+            expectLessThan (residualDb (in, out), -60.f);
+        }
+
+        beginTest ("Macros mudam na hora sem recarregar o preset; preset novo recarrega"_u);
+        {
+            mob::LiveEngine e;
+            mob::MixSettings s; s.mode = 2; s.analyse = false;
+            e.setSettings (s);
+            auto& p = e.processor();
+            setParam (p, "rvbDecay", 4.5f); // mexida "por fora": só some se o preset for recarregado
+            s.space = 60;
+            e.setSettings (s);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("macroSpace")->load(), 60.f, 0.01f);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("rvbDecay")->load(), 4.5f, 0.01f);
+            s.preset = "Voz e Violão - Ao Vivo"_u;
+            e.setSettings (s);
+            expect (p.currentPresetName == s.preset);
+            expectWithinAbsoluteError (p.apvts.getRawParameterValue ("macroSpace")->load(), 60.f, 0.01f);
+            s.mode = 1; s.preset = {};
+            e.setSettings (s);
+            expectEquals (p.getSource(), 1);
+        }
+
+        beginTest ("Depois de pular no vídeo o som continua alinhado"_u);
+        {
+            mob::LiveEngine e;
+            mob::MixSettings s; s.mode = 2; s.analyse = false; s.space = 0;
+            e.setSettings (s);
+            e.prepare (kSr, 4096);
+            std::vector<int16_t> noise (4096 * 2), buf (8192 * 2);
+            juce::Random r (3);
+            for (auto& v : noise) v = (int16_t) (r.nextInt (2000) - 1000);
+            e.process (noise.data(), 4096, 2, buf.data(), 8192); // toca um pouco
+            e.flush();
+            // Depois do pulo: silêncio com um estalo em 3000; ele tem de sair em 3000.
+            std::vector<int16_t> click (12000 * 2, 0), out; // depois do estalo, folga maior que a latência
+            click[3000 * 2] = click[3000 * 2 + 1] = 30000;
+            for (int pos = 0; pos < 12000; pos += 1000)
+            {
+                const int w = e.process (click.data() + pos * 2, 1000, 2, buf.data(), 8192);
+                out.insert (out.end(), buf.begin(), buf.begin() + w * 2);
+            }
+            int peak = 0; int best = 0;
+            for (int i = 0; i < (int) out.size() / 2; ++i)
+                if (std::abs ((int) out[(size_t) i * 2]) > best) { best = std::abs ((int) out[(size_t) i * 2]); peak = i; }
+            expectWithinAbsoluteError (peak, 3000, 64, "saíram " + juce::String ((int) out.size() / 2) + ", pico " + juce::String (best));
+        }
+
+        beginTest ("Acerto de volume deixa a prévia perto do volume final"_u);
+        {
+            mob::LiveEngine e;
+            mob::MixSettings s; s.mode = 2; s.analyse = true;
+            expect (e.loadSource (wav));
+            e.setSettings (s);
+            e.matchLoudness();
+            const auto live = fromPcm (play (e, toPcm (in, 2), 2));
+            expectWithinAbsoluteError (mob::integratedLufs (live, kSr), -14.f, 1.5f);
+        }
+        dir.deleteRecursively();
     }
 };
 
@@ -5148,6 +5295,7 @@ static NullTests nullTests;
 static ModeTests modeTests;
 static BothModeTests bothModeTests;
 static MobileEngineTests mobileEngineTests;
+static LiveEngineTests liveEngineTests;
 static PitchTests pitchTests;
 static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;

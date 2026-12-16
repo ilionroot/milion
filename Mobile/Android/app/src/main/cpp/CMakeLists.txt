@@ -34,6 +34,7 @@ set(JUCE_MODULES juce_core juce_events juce_data_structures juce_graphics juce_g
 add_library(juce_jni SHARED
     MilionJni.cpp
     "${REPO_ROOT}/Source/mobile/MobileEngine.cpp"
+    "${REPO_ROOT}/Source/mobile/LiveEngine.cpp"
     "${REPO_ROOT}/Source/Parameters.cpp"
     "${REPO_ROOT}/Source/PluginProcessor.cpp"
     "${REPO_ROOT}/Source/Presets.cpp"

@@ -29,6 +29,21 @@ object MilionNative {
         inWav: String, outWav: String, mode: Int, preset: String, analyse: Boolean, tune: Boolean,
         macros: FloatArray, cleanup: Float, loudness: Float, progress: Progress
     ): String
+
+    // ---- Prévia ao vivo (o som passa pelo Milion enquanto o vídeo toca)
+    @JvmStatic external fun liveCreate(): Long
+    @JvmStatic external fun liveDestroy(h: Long)
+    @JvmStatic external fun liveLoadSource(h: Long, wav: String): Boolean
+    @JvmStatic external fun liveSetSettings(h: Long, mode: Int, preset: String, analyse: Boolean, tune: Boolean,
+                                            macros: FloatArray, cleanup: Float)
+    @JvmStatic external fun liveMatchLoudness(h: Long): Float
+    @JvmStatic external fun liveSummary(h: Long): String
+    @JvmStatic external fun livePrepare(h: Long, sampleRate: Int, maxFrames: Int)
+    @JvmStatic external fun liveProcess(h: Long, input: java.nio.ByteBuffer, frames: Int, inChannels: Int,
+                                        output: java.nio.ByteBuffer, outCapacityFrames: Int): Int
+    @JvmStatic external fun liveDrain(h: Long, output: java.nio.ByteBuffer, outCapacityFrames: Int): Int
+    @JvmStatic external fun liveFlush(h: Long)
+    @JvmStatic external fun liveSetBypass(h: Long, bypass: Boolean)
 }
 
 data class PresetInfo(val category: String, val name: String, val description: String)
