@@ -43,6 +43,7 @@ add_library(juce_jni SHARED
     "${M}/juce_data_structures/juce_data_structures.cpp"
     "${M}/juce_graphics/juce_graphics.cpp"
     "${M}/juce_graphics/juce_graphics_Harfbuzz.cpp"
+    "${M}/juce_graphics/juce_graphics_Sheenbidi.c"
     "${M}/juce_gui_basics/juce_gui_basics.cpp"
     "${M}/juce_gui_basics/juce_gui_basics_2.cpp"
     "${M}/juce_gui_basics/juce_gui_basics_3.cpp"
