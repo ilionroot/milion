@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35, 36, 37] # Android 14 a 17 (o serviço em segundo plano muda de tipo no 15)
+        api: [34, 35, 36, '37.0'] # Android 14 a 17 (o serviço em segundo plano muda de tipo no 15)
     steps:
       - uses: actions/checkout@v4
 
