@@ -34,7 +34,7 @@ object MilionNative {
     @JvmStatic external fun renderStems(
         voiceWav: String, guitarWav: String, outWav: String, voicePreset: String, guitarPreset: String,
         analyse: Boolean, tune: Boolean, macros: FloatArray, cleanup: Float, voiceDb: Float, loudness: Float,
-        pitch: FloatArray, notes: FloatArray, progress: Progress
+        pitch: FloatArray, notes: FloatArray, only: Int, progress: Progress
     ): String
 
     /**
@@ -56,6 +56,8 @@ object MilionNative {
                                             pitch: FloatArray, notes: FloatArray)
     @JvmStatic external fun liveLoadStems(h: Long, voiceWav: String, guitarWav: String): Boolean
     @JvmStatic external fun liveClearStems(h: Long)
+    /** Prévia das faixas: 0 = as duas, 1 = só a voz, 2 = só o violão. */
+    @JvmStatic external fun liveSetListen(h: Long, which: Int)
     @JvmStatic external fun liveSetPositionHint(h: Long, ms: Double)
     @JvmStatic external fun liveMatchLoudness(h: Long): Float
     @JvmStatic external fun liveSummary(h: Long): String

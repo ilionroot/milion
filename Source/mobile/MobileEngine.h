@@ -32,6 +32,7 @@ struct MixSettings
     juce::String guitarPreset;  // preset do modo Violão (vazio = o primeiro)
     float voiceDb = 0;          // voz mais alta (+) ou mais baixa (-) que o equilíbrio padrão, em dB
     bool forceTune = false;     // liga a afinação (natural) mesmo se o preset não tiver
+    int stemsOnly = 0;          // renderStems: 0 = as duas faixas, 1 = só a voz, 2 = só o violão
 
     // Afinação da voz (modo Voz e voz separada), por cima do preset. -1 = deixa como está.
     int pitchKey = -1;          // 0 = Dó ... 11 = Si; -1 = o tom que o Analisar acha (ou o do preset)

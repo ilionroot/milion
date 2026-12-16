@@ -472,7 +472,8 @@ int LiveEngine::processStems (const int16_t* in, int frames, int inChannels, int
     if (! lk.owns_lock() || ! stemsLoaded.load() || voiceLane.proc == nullptr || guitarLane.proc == nullptr) return -1;
     if (flushRequested.exchange (false)) { playPos = -1; pendingDrop = alignedLatency; }
     const bool dry = bypass.load();
-    const float gv = gainVoice.load(), gg = gainGuitar.load(), trim = stemTrim.load();
+    const int only = listen.load();
+    const float gv = only == 2 ? 0.f : gainVoice.load(), gg = only == 1 ? 0.f : gainGuitar.load(), trim = stemTrim.load();
     int written = 0;
     for (int pos = 0; pos < frames && written < outCapacityFrames; pos += maxBlock)
     {

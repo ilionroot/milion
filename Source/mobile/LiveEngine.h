@@ -41,6 +41,8 @@ public:
     int drain (int16_t* out, int outCapacityFrames);
     void flush();                        // depois de pular para outro ponto do vídeo
     void setBypass (bool b) { bypass.store (b); } // "Original": o som do vídeo, alinhado igual
+    // Faixas separadas: 0 = as duas, 1 = só a voz, 2 = só o violão.
+    void setListen (int which) { listen.store (juce::jlimit (0, 2, which)); }
     bool isBypassed() const { return bypass.load(); }
 
     // ---- Voz e violão separados pela IA
@@ -81,6 +83,7 @@ private:
     int pendingDrop = 0;               // quadros ainda a descartar do começo
     int alignedLatency = 0;            // latência já compensada
     std::atomic<bool> bypass { false };
+    std::atomic<int> listen { 0 };
     std::atomic<bool> flushRequested { false };
 
     const dsp::AnalysisResult* analysisFor (int mode);

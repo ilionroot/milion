@@ -315,3 +315,26 @@ fun saveToGallery(context: Context, file: File, displayName: String): Uri {
     }
     return uri
 }
+
+/** Grava um WAV em Música/Milion (aparece nos apps de música e de arquivos). */
+fun saveAudioToMusic(context: Context, file: File, displayName: String): Uri {
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+        put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+        put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+        if (Build.VERSION.SDK_INT >= 29) {
+            put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/Milion")
+            put(MediaStore.Audio.Media.IS_PENDING, 1)
+        }
+    }
+    val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                     else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    val uri = resolver.insert(collection, values) ?: throw MediaException("Não consegui criar o arquivo de áudio.")
+    resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+        ?: throw MediaException("Não consegui gravar o áudio.")
+    if (Build.VERSION.SDK_INT >= 29) {
+        values.clear(); values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+    }
+    return uri
+}

@@ -2,6 +2,12 @@
 
 package audio.milion.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -114,7 +120,18 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
             Hint("O som muda na hora enquanto o vídeo toca. Use Original / Milion lá em cima para comparar.")
             Label("O QUE TEM NO VÍDEO")
             Segmented(Mode.entries.map { it.label }, vm.mode.index, Modifier.fillMaxWidth()) { vm.chooseMode(Mode.of(it)) }
-            if (vm.mode == Mode.Both) SeparateCard(vm)
+            if (vm.mode == Mode.Both) {
+                // Android 13+: pede para mostrar a notificação da separação (dá para sair do app).
+                val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                SeparateCard(vm, onTurnOn = {
+                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                })
+            }
+            if (vm.separated) {
+                Label("OUVIR NA PRÉVIA")
+                Segmented(listOf("Tudo", "Só a voz", "Só o violão"), vm.listen, Modifier.fillMaxWidth()) { vm.chooseListen(it) }
+            }
 
             if (vm.separated) {
                 val voices = remember { presetsFor(Mode.Voice.index) }
@@ -157,16 +174,21 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
                 LinearProgressIndicator(progress = { phase.progress }, modifier = Modifier.fillMaxWidth())
                 OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
             } else {
+                Label("SALVAR")
+                if (vm.separated)
+                    Segmented(listOf("Tudo", "Só a voz", "Só o violão"), vm.saveWhat, Modifier.fillMaxWidth()) { vm.chooseSaveWhat(it) }
+                Segmented(listOf("Com o vídeo", "Só o áudio (WAV)"), if (vm.saveVideo) 0 else 1, Modifier.fillMaxWidth()) { vm.chooseSaveVideo(it == 0) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = { vm.export() }, enabled = !working, modifier = Modifier.weight(1f).height(52.dp)) {
-                        Text(if (vm.savedUri != null) "Salvo ✓" else "Salvar na galeria", fontWeight = FontWeight.Bold)
+                        Text(if (vm.savedUri != null) "Salvo ✓" else if (vm.saveVideo) "Salvar na galeria" else "Salvar o áudio", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(onClick = { vm.export { uri -> context.startActivity(vm.shareIntent(uri)) } },
                                    enabled = !working, modifier = Modifier.weight(1f).height(52.dp)) {
                         Text("Compartilhar")
                     }
                 }
-                Hint("Salvar gera o vídeo final com esses ajustes e o volume no padrão das redes.")
+                Hint(if (vm.saveVideo) "Salvar gera o vídeo final com esses ajustes e o volume no padrão das redes (vai para Filmes/Milion)."
+                     else "Salva só o som em WAV (sem perda), no volume das redes, em Música/Milion. Bom para levar para o computador.")
             }
             if (phase is Phase.Failed) Text(phase.message, color = Color(0xFFFF8A80))
             if (vm.summary.isNotBlank()) Hint(vm.summary)
@@ -316,7 +338,7 @@ private fun ValueSlider(label: String, value: Float, min: Float, max: Float, lef
 
 /** Separar voz e violão com a IA (só no modo Voz e violão). */
 @Composable
-private fun SeparateCard(vm: MixViewModel) {
+private fun SeparateCard(vm: MixViewModel, onTurnOn: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MilionColors.panel)
             .border(1.dp, if (vm.separated) MilionColors.accent else MilionColors.edge, RoundedCornerShape(12.dp)).padding(12.dp),
@@ -328,17 +350,19 @@ private fun SeparateCard(vm: MixViewModel) {
                 Hint(if (vm.separated) "Separados ✓ Cada um com o seu preset, e a voz pode ser afinada."
                      else "A IA tira a voz do violão. Aí a voz pode ser afinada e cada um ganha o seu som.")
             }
-            Switch(vm.separate, vm::changeSeparate)
+            Switch(vm.separate, { on -> if (on) onTurnOn(); vm.changeSeparate(on) })
         }
         val task = vm.sepTask
         if (task != null) {
             Text(task.stage + "...", color = MilionColors.text, fontSize = 13.sp)
             LinearProgressIndicator(progress = { task.progress }, modifier = Modifier.fillMaxWidth())
             val pct = "${(task.progress * 100).roundToInt()}%"
-            Hint(task.secondsLeft?.let { "$pct, faltam ${timeLeft(it)}. Deixe o app aberto; a prévia continua tocando." } ?: "$pct. Deixe o app aberto.")
+            Hint(task.secondsLeft?.let { "$pct, faltam ${timeLeftText(it)}. " } .orEmpty() +
+                 (if (task.secondsLeft == null) "$pct. " else "") +
+                 "Pode sair do app ou apagar a tela: continua separando e avisa quando terminar.")
             OutlinedButton(onClick = vm::cancelSeparation, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
         } else if (!vm.separate) {
-            Hint("Sem separar, a afinação fica desligada (puxaria as notas do violão). Na primeira vez o app baixa a IA (320 MB, melhor no Wi-Fi); separar leva alguns minutos.")
+            Hint("Sem separar, a afinação fica desligada (puxaria as notas do violão). Na primeira vez o app baixa a IA (320 MB, melhor no Wi-Fi); separar leva alguns minutos e continua mesmo se você sair do app.")
         }
         vm.sepError?.let {
             Text(it, color = Color(0xFFFF8A80), fontSize = 13.sp)
@@ -347,11 +371,6 @@ private fun SeparateCard(vm: MixViewModel) {
     }
 }
 
-private fun timeLeft(seconds: Int): String = when {
-    seconds < 60 -> "menos de 1 min"
-    seconds < 3600 -> "~${(seconds + 30) / 60} min"
-    else -> "~${seconds / 3600} h ${(seconds % 3600) / 60} min"
-}
 
 @Composable
 private fun BalanceSlider(value: Float, onChange: (Float) -> Unit) {

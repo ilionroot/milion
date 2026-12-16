@@ -1031,6 +1031,19 @@ public:
             expectLessThan (out.getMagnitude (0, out.getNumSamples()), 0.95f, "a proteção segura o pico");
             const auto cancelled = mob::renderStems (voice, guitar, kSr, s, out, [] (float p) { return p < 0.6f; });
             expect (cancelled.cancelled && ! cancelled.ok);
+            // Salvar só a voz ou só o violão: cada um sozinho, também no volume final.
+            auto onlyV = s; onlyV.stemsOnly = 1;
+            auto onlyG = s; onlyG.stemsOnly = 2;
+            juce::AudioBuffer<float> ov, og;
+            const auto r1 = mob::renderStems (voice, guitar, kSr, onlyV, ov);
+            const auto r2 = mob::renderStems (voice, guitar, kSr, onlyG, og);
+            expect (r1.ok && r2.ok);
+            expectWithinAbsoluteError (r1.outputLufs, -14.f, 1.0f);
+            expectWithinAbsoluteError (r2.outputLufs, -14.f, 1.0f);
+            expectWithinAbsoluteError (measuredMidi (ov), 57.f, 0.15f, "só a voz (afinada)");
+            double xy = 0, xx = 0, yy = 0;
+            for (int i = 0; i < ov.getNumSamples(); ++i) { const double x = ov.getSample (0, i), y = og.getSample (0, i); xy += x * y; xx += x * x; yy += y * y; }
+            expectLessThan ((float) std::abs (xy / std::sqrt (xx * yy + 1e-20)), 0.3f, "voz e violão sozinhos não são o mesmo som");
         }
 
         beginTest ("Afinação da voz no celular: tom e escala escolhidos, e afinar à mão pelas notas"_u);
@@ -1300,6 +1313,27 @@ public:
             const int w = e.process (pcm.data() + (size_t) (int) (0.5 * kSr) * 2, 2000, 2, buf.data(), 8192);
             expectEquals (w, 2000);
             expectEquals ((int) e.stemPosition(), (int) (0.5 * kSr) + 2000);
+
+            // Ouvir só uma faixa: a outra some da prévia.
+            {
+                auto grab = [&] (int which)
+                {
+                    e.setListen (which);
+                    const int w3 = e.process (pcm.data() + (size_t) from * 2, 4000, 2, buf.data(), 8192);
+                    return std::vector<int16_t> (buf.begin(), buf.begin() + w3 * 2);
+                };
+                auto corr = [] (const std::vector<int16_t>& x, const std::vector<int16_t>& y)
+                {
+                    double xy = 0, xx = 0, yy = 0;
+                    for (size_t i = 0; i < std::min (x.size(), y.size()); ++i) { xy += (double) x[i] * y[i]; xx += (double) x[i] * x[i]; yy += (double) y[i] * y[i]; }
+                    return xy / std::sqrt (xx * yy + 1e-20);
+                };
+                const auto voiceOnly = grab (1), guitarOnly = grab (2);
+                expectEquals ((int) voiceOnly.size(), 8000);
+                expect (corr (voiceOnly, voiceOnly) > 0.99 && corr (guitarOnly, guitarOnly) > 0.99, "as duas têm som");
+                expectLessThan ((float) std::abs (corr (voiceOnly, guitarOnly)), 0.3f, "só a voz e só o violão são sons diferentes");
+                e.setListen (0);
+            }
 
             // "Original": o som do vídeo, igual.
             e.setBypass (true);

@@ -135,7 +135,7 @@ JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_render (JNIEnv* env
 JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_renderStems (JNIEnv* env, jclass,
     jstring voiceWav, jstring guitarWav, jstring outWav, jstring voicePreset, jstring guitarPreset,
     jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup, jfloat voiceDb, jfloat loudness,
-    jfloatArray pitch, jfloatArray notes, jobject progress)
+    jfloatArray pitch, jfloatArray notes, jint only, jobject progress)
 {
     milion::mobile::MixSettings s;
     s.mode = 2; // Voz e violão
@@ -149,6 +149,7 @@ JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_renderStems (JNIEnv
     s.cleanup = cleanup;
     s.voiceDb = voiceDb;
     s.loudnessLufs = loudness;
+    s.stemsOnly = (int) only;
     readPitch (env, pitch, notes, s);
     return resultToJava (env, milion::mobile::renderStemsFile (juce::File (fromJava (env, voiceWav)), juce::File (fromJava (env, guitarWav)),
                                                                juce::File (fromJava (env, outWav)), s, progressOf (env, progress)));
@@ -226,6 +227,11 @@ JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetSettings (JNIEn
     s.forceTune = s.separate;
     readPitch (env, pitch, notes, s);
     live (h)->setSettings (s);
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetListen (JNIEnv*, jclass, jlong h, jint which)
+{
+    live (h)->setListen ((int) which);
 }
 
 JNIEXPORT jboolean JNICALL Java_audio_milion_app_MilionNative_liveLoadStems (JNIEnv* env, jclass, jlong h, jstring voiceWav, jstring guitarWav)
