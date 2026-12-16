@@ -1,11 +1,15 @@
 # Publica o modelo de IA da aba Separar (release "modelo-separacao-v1").
-# Roda só à mão (Actions > Modelo de separação > Run workflow). Baixa o checkpoint original do
+# Roda à mão (Actions > Modelo de separação > Run workflow) e quando este arquivo muda; se a release
+# já tem o arquivo, não faz nada. Baixa o checkpoint original do
 # BS-RoFormer (Ultimate Vocal Remover), converte para .msep (float16) e confere o SHA-256 que o
 # Milion espera (SeparationSession::modelSha256) antes de publicar.
 name: Modelo de separação
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/modelo-separacao.yml'
 
 permissions:
   contents: write
@@ -21,20 +25,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Já publicado?
+        id: existe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$ARQUIVO"; then
+            echo "pronto=1" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.existe.outputs.pronto != '1'
         with:
           python-version: '3.12'
 
       - name: PyTorch (CPU) e numpy
+        if: steps.existe.outputs.pronto != '1'
         run: pip install --index-url https://download.pytorch.org/whl/cpu torch && pip install numpy
 
       - name: Baixar e converter
+        if: steps.existe.outputs.pronto != '1'
         run: |
           curl -sSL -o modelo.ckpt "$CKPT_URL"
           python Tools/separacao/converter_modelo.py modelo.ckpt "$ARQUIVO"
           echo "$SHA256  $ARQUIVO" | sha256sum -c -
 
       - name: Publicar a release
+        if: steps.existe.outputs.pronto != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
