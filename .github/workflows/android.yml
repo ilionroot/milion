@@ -75,9 +75,13 @@ jobs:
   # Teste no emulador (só em PRs e à mão): carrega o motor, mixa um vídeo de teste nos três modos
   # e abre o app na câmera.
   emulador:
-    name: App Android no emulador
+    name: App Android no emulador (API ${{ matrix.api }})
     if: github.event_name != 'workflow_call' && inputs.versao == ''
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35] # Android 14 e 15 (o serviço em segundo plano muda de tipo no 15)
     steps:
       - uses: actions/checkout@v4
 
@@ -104,7 +108,7 @@ jobs:
       - name: Rodar no emulador
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           disable-animations: true

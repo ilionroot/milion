@@ -18,10 +18,13 @@ object ModelStore {
     const val SIZE = 319_579_928L
     private const val SHA256 = "5700b88c5ce3d8fe632b399d18fbf6a02d5567acaa53740e06ea7339d986d0a8"
 
-    fun file(context: Context) = File(File(context.filesDir, "modelos"), "milion-voz-bsroformer-v1.msep")
+    /** Só para os testes no emulador: um modelo minúsculo no lugar do de 320 MB. */
+    @Volatile var testModel: File? = null
+
+    fun file(context: Context) = testModel ?: File(File(context.filesDir, "modelos"), "milion-voz-bsroformer-v1.msep")
     private fun partial(context: Context) = File(file(context).path + ".parte")
 
-    fun isReady(context: Context): Boolean = file(context).let { it.isFile && it.length() == SIZE }
+    fun isReady(context: Context): Boolean = testModel?.isFile ?: file(context).let { it.isFile && it.length() == SIZE }
 
     /** Quanto já foi baixado (0..1), para mostrar antes de continuar. */
     fun downloaded(context: Context): Float = (partial(context).takeIf { it.exists() }?.length() ?: 0L).toFloat() / SIZE

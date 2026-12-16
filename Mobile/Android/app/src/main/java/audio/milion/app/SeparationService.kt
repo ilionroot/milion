@@ -40,6 +40,7 @@ class SeparationService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReport.install(this)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Separar voz e violão", NotificationManager.IMPORTANCE_LOW))
