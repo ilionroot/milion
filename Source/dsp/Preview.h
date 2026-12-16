@@ -2,6 +2,7 @@
 #include "Pitch.h"
 #include "Harmony.h"
 #include <juce_audio_devices/juce_audio_devices.h>
+#include <memory>
 
 namespace milion::dsp
 {
@@ -65,6 +66,18 @@ public:
         stop();
         if (deviceOpen) { devices.closeAudioDevice(); deviceOpen = false; }
     }
+
+    // Acompanhamento (ex.: o violão separado na aba Separar) tocado junto na prévia, alinhado com o
+    // áudio guardado (o tempo 0 do acompanhamento é "startTime" da gravação). nullptr tira.
+    void setBacking (std::shared_ptr<const juce::AudioBuffer<float>> b, double sampleRate, double startTime = 0.0)
+    {
+        stop(); // o áudio não está lendo enquanto troca
+        backing = std::move (b);
+        backingSr = sampleRate;
+        backingStart = startTime;
+    }
+    bool hasBacking() const { return backing != nullptr; }
+    std::atomic<float> backingGain { 1.0f }; // 0 = sem acompanhamento
 
     bool isPlaying() const { return playing.load(); }
     double position() const { return time.load(); }
@@ -167,6 +180,25 @@ private:
                 if (out[c] != nullptr) juce::FloatVectorOperations::copy (out[c], side.getReadPointer (std::min (c, 1)), n);
         }
 
+        if (backing != nullptr && backingGain.load() > 0.0001f)
+        {
+            // O que sai agora é o tempo outTime da gravação: o acompanhamento entra no mesmo ponto.
+            const float g = backingGain.load();
+            const int bch = backing->getNumChannels(), blen = backing->getNumSamples();
+            for (int c = 0; c < numOut; ++c)
+            {
+                if (out[c] == nullptr || bch == 0) continue;
+                const float* src = backing->getReadPointer (std::min (c, bch - 1));
+                for (int i = 0; i < n; ++i)
+                {
+                    const double pos = (outTime + i * step - backingStart) * backingSr;
+                    if (pos < 0 || pos >= (double) (blen - 1)) continue;
+                    const int i0 = (int) pos; const float f = (float) (pos - i0);
+                    out[c][i] += g * (src[i0] + f * (src[i0 + 1] - src[i0]));
+                }
+            }
+        }
+
         if (! more && time.load() > capture.audioEndTime()) playing.store (false);
     }
 
@@ -186,5 +218,7 @@ private:
     std::atomic<bool> playing { false };
     std::atomic<double> time { 0 }, pendingStart { -1.0 };
     juce::String lastError;
+    std::shared_ptr<const juce::AudioBuffer<float>> backing;
+    double backingSr = 44100, backingStart = 0;
 };
 } // namespace milion::dsp

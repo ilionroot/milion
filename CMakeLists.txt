@@ -29,6 +29,20 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# Separação de voz (IA): núcleo de matrizes com AVX2/FMA nos x86 fora do Mac (o Mac usa o Accelerate).
+set(MILION_SEP_AVX2_SOURCES "")
+set(MILION_SEP_AVX2 0)
+if(NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i.86|x86)$")
+    set(MILION_SEP_AVX2_SOURCES Source/dsp/SeparationKernelAvx2.cpp)
+    set(MILION_SEP_AVX2 1)
+    if(MSVC)
+        set_source_files_properties(Source/dsp/SeparationKernelAvx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    else()
+        set_source_files_properties(Source/dsp/SeparationKernelAvx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+    endif()
+endif()
+set_source_files_properties(Source/dsp/Separation.cpp PROPERTIES COMPILE_DEFINITIONS "MILION_SEP_AVX2=${MILION_SEP_AVX2}")
+
 juce_add_plugin(Milion
     COMPANY_NAME "Milion Audio"
     COMPANY_WEBSITE "https://github.com/ilionroot/milion"
@@ -56,6 +70,10 @@ target_sources(Milion PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Presets.cpp
+    Source/SeparationSession.cpp
+    Source/dsp/Separation.cpp
+    Source/dsp/SeparationKernel.cpp
+    ${MILION_SEP_AVX2_SOURCES}
     Source/ui/PitchEditor.cpp)
 
 target_include_directories(Milion PRIVATE Source)
@@ -68,6 +86,7 @@ target_compile_definitions(Milion PUBLIC
 target_link_libraries(Milion
     PRIVATE
         juce::juce_audio_utils
+        juce::juce_cryptography
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
@@ -83,10 +102,14 @@ target_sources(MilionRender PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Presets.cpp
+    Source/SeparationSession.cpp
+    Source/dsp/Separation.cpp
+    Source/dsp/SeparationKernel.cpp
+    ${MILION_SEP_AVX2_SOURCES}
     Source/ui/PitchEditor.cpp)
 target_include_directories(MilionRender PRIVATE Source)
 target_compile_definitions(MilionRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
-target_link_libraries(MilionRender PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_audio_formats
+target_link_libraries(MilionRender PRIVATE juce::juce_audio_utils juce::juce_cryptography juce::juce_dsp juce::juce_audio_formats
     PUBLIC juce::juce_recommended_config_flags)
 set_target_properties(MilionRender PROPERTIES OSX_ARCHITECTURES arm64)
 
@@ -101,10 +124,14 @@ target_sources(MilionTests PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Presets.cpp
+    Source/SeparationSession.cpp
+    Source/dsp/Separation.cpp
+    Source/dsp/SeparationKernel.cpp
+    ${MILION_SEP_AVX2_SOURCES}
     Source/ui/PitchEditor.cpp)
 target_include_directories(MilionTests PRIVATE Source)
 target_compile_definitions(MilionTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_UNIT_TESTS=1)
-target_link_libraries(MilionTests PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_audio_formats
+target_link_libraries(MilionTests PRIVATE juce::juce_audio_utils juce::juce_cryptography juce::juce_dsp juce::juce_audio_formats
     PUBLIC juce::juce_recommended_config_flags)
 # Os testes criam vários MilionProcessor (~105 KB cada) na pilha. No Windows a pilha padrão é de 1 MB
 # (no Mac e no Linux, 8 MB) e o MSVC não reaproveita o espaço entre blocos: a pilha estourava.

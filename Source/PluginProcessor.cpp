@@ -817,6 +817,37 @@ bool MilionProcessor::startPreview (double t)
     return preview.start (t, pitch.settings, p (milion::id::pitchFormant));
 }
 
+bool MilionProcessor::renderTunedVoice (juce::AudioBuffer<float>& out)
+{
+    if (! capture.hasAudio()) return false;
+    const double sr = capture.audioSampleRate(), t0 = capture.audioStartTime();
+    const int len = (int) std::llround ((capture.audioEndTime() - t0) * sr);
+    if (len <= 0) return false;
+    constexpr int block = 512;
+    milion::dsp::PreviewPlayer offline (capture, notes);
+    offline.prepareOffline (sr, block);
+    if (! offline.startOffline (t0, pitch.settings, p (milion::id::pitchFormant))) return false;
+    out.setSize (1, len);
+    out.clear();
+    std::vector<float> buf ((size_t) block);
+    float* outs[1] = { buf.data() };
+    // A prévia começa um pouco antes (latência do afinador): cada bloco diz em que tempo da
+    // gravação ele está, e a amostra vai para a mesma posição na saída.
+    for (int guard = 0; guard < len / block + 64; ++guard)
+    {
+        offline.renderBlock (outs, 1, block);
+        const double first = offline.position() - (double) block / sr;
+        const auto k0 = (juce::int64) std::llround ((first - t0) * sr);
+        for (int i = 0; i < block; ++i)
+        {
+            const auto k = k0 + i;
+            if (k >= 0 && k < len) out.setSample (0, (int) k, buf[(size_t) i]);
+        }
+        if (k0 + block >= len) break;
+    }
+    return true;
+}
+
 bool MilionProcessor::startHarmonyPreview (double t)
 {
     using namespace milion;

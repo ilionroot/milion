@@ -14,6 +14,9 @@
 #include "../Source/PluginEditor.h"
 #include "../Source/mobile/MobileEngine.h"
 #include "../Source/mobile/LiveEngine.h"
+#include "../Source/dsp/Separation.h"
+#include "../Source/SeparationSession.h"
+#include "SeparationFixture.h"
 
 namespace
 {
@@ -5522,7 +5525,7 @@ public:
                 for (auto sz : { juce::Point<int> (win::minW, win::minH), juce::Point<int> (win::defaultW, win::defaultH), juce::Point<int> (1900, 1080) })
                 {
                     ed->setSize (sz.x, sz.y);
-                    for (int pg = 0; pg <= Ed::ReverbPage; ++pg)
+                    for (int pg = 0; pg <= Ed::SeparatePage; ++pg)
                     {
                         if (mode != 0 && (pg == Ed::PitchPage || pg == Ed::HarmPage)) continue;
                         me->showPage (pg);
@@ -5549,6 +5552,277 @@ public:
 };
 
 static StudioTests studioTests;
+
+// ---------------------------------------------------------------------------------------------
+// Separar voz e violão (IA). O modelo de verdade (~320 MB) não entra nos testes: um BS-RoFormer
+// minúsculo com pesos aleatórios confere a conta contra uma referência em PyTorch
+// (Tools/separacao/gerar_fixture_teste.py).
+class SeparationTests : public juce::UnitTest
+{
+public:
+    SeparationTests() : juce::UnitTest ("Separar voz e violão (IA)"_u, "Milion") {}
+
+    static bool loadTiny (milion::sep::Model& m)
+    {
+        juce::MemoryOutputStream mo;
+        juce::Base64::convertFromBase64 (mo, sepfixture::kModelBase64);
+        juce::String err;
+        return m.loadFromMemory (mo.getData(), mo.getDataSize(), err);
+    }
+    static juce::AudioBuffer<float> fixtureInput()
+    {
+        juce::AudioBuffer<float> b (2, sepfixture::kSamples);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (c, i, (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * (c + 1) * i / 44100.0)
+                                            + 0.2 * std::sin (0.37 * i + c)));
+        return b;
+    }
+    static juce::AudioBuffer<float> tone (double sr, double seconds, double hz, int channels = 2, float amp = 0.3f)
+    {
+        juce::AudioBuffer<float> b (channels, (int) (sr * seconds));
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (c, i, amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / sr));
+        return b;
+    }
+
+    void runTest() override
+    {
+        using namespace milion;
+
+        beginTest ("Separação: rede e emendas iguais à referência em PyTorch"_u);
+        {
+            sep::Model m;
+            expect (loadTiny (m), "modelo minúsculo carrega");
+            expectEquals (m.framesPerChunk(), 17);
+            juce::AudioBuffer<float> voice;
+            const auto res = sep::separateVoice (m, fixtureInput(), 44100.0, voice);
+            expect (res.ok);
+            float worst = 0, scale = 0;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < sepfixture::kSamples; ++i)
+                {
+                    worst = std::max (worst, std::abs (voice.getSample (c, i) - sepfixture::kVoice[c][i]));
+                    scale = std::max (scale, std::abs (sepfixture::kVoice[c][i]));
+                }
+            expect (scale > 0.01f, "a referência tem sinal");
+            expect (worst < 2.0e-4f * std::max (1.0f, scale), "diferença máxima " + juce::String (worst, 7));
+        }
+
+        beginTest ("Separação: voz + violão devolvem exatamente o original"_u);
+        {
+            sep::Model m;
+            loadTiny (m);
+            auto mix = tone (48000.0, 0.05, 330.0, 1);
+            juce::AudioBuffer<float> voice;
+            expect (sep::separateVoice (m, mix, 48000.0, voice, {}, false).ok);
+            expectEquals (voice.getNumChannels(), 1);
+            expectEquals (voice.getNumSamples(), mix.getNumSamples());
+            auto rest = sep::accompaniment (mix, voice);
+            float err = 0;
+            for (int i = 0; i < mix.getNumSamples(); ++i) err = std::max (err, std::abs (rest.getSample (0, i) + voice.getSample (0, i) - mix.getSample (0, i)));
+            expect (err < 1.0e-6f);
+        }
+
+        beginTest ("Separação: cancelar para no meio"_u);
+        {
+            sep::Model m;
+            loadTiny (m);
+            juce::AudioBuffer<float> voice;
+            int calls = 0;
+            const auto res = sep::separateVoice (m, fixtureInput(), 44100.0, voice, [&] (float) { return ++calls < 3; });
+            expect (res.cancelled && ! res.ok);
+        }
+
+        beginTest ("Separação: STFT e inversa voltam ao mesmo sinal"_u);
+        {
+            juce::Random r (3);
+            const int n = 44100;
+            std::vector<float> x ((size_t) n), y ((size_t) n);
+            for (auto& v : x) v = r.nextFloat() * 2 - 1;
+            const float* in[1] = { x.data() };
+            float* out[1] = { y.data() };
+            std::vector<float> spec;
+            int frames = 0;
+            sep::detail::stft (in, 1, n, 2048, 441, spec, frames);
+            expectEquals (frames, 1 + n / 441);
+            sep::detail::istft (spec.data(), frames, 1, 2048, 441, n, out);
+            float err = 0;
+            for (int i = 0; i < n; ++i) err = std::max (err, std::abs (x[(size_t) i] - y[(size_t) i]));
+            expect (err < 1.0e-4f, "erro " + juce::String (err, 7));
+            // Bin do seno no lugar certo (convenção do torch.stft: 1000 Hz no bin 1000/(44100/2048)).
+            std::vector<float> s ((size_t) n);
+            for (int i = 0; i < n; ++i) s[(size_t) i] = std::sin (2.0f * juce::MathConstants<float>::pi * 21.533203f * 40.f * i / 44100.f);
+            const float* sp[1] = { s.data() };
+            sep::detail::stft (sp, 1, n, 2048, 441, spec, frames);
+            const int W = 1025 * 2;
+            int best = 0; float bestMag = 0;
+            for (int f = 0; f < 1025; ++f)
+            {
+                const float re = spec[(size_t) (50 * W + 2 * f)], im = spec[(size_t) (50 * W + 2 * f + 1)];
+                if (re * re + im * im > bestMag) { bestMag = re * re + im * im; best = f; }
+            }
+            expectEquals (best, 40);
+        }
+
+        beginTest ("Separação: troca de taxa sem atraso e sem estragar o som"_u);
+        {
+            const auto a = tone (48000.0, 1.0, 1000.0, 1);
+            const auto b = sep::detail::resample (a, 48000.0, 44100.0);
+            expectEquals (b.getNumSamples(), 44100);
+            const auto c = sep::detail::resample (b, 44100.0, 48000.0, a.getNumSamples());
+            double e = 0, s = 0;
+            for (int i = 2000; i < a.getNumSamples() - 2000; ++i)
+            {
+                const double d = a.getSample (0, i) - c.getSample (0, i);
+                e += d * d; s += (double) a.getSample (0, i) * a.getSample (0, i);
+            }
+            expect (10.0 * std::log10 (s / (e + 1.0e-20)) > 60.0, "ida e volta 48k -> 44,1k -> 48k");
+        }
+
+        beginTest ("Separar: grava Voz.wav e Violão.wav e abre de novo"_u);
+        {
+            sep::Model m;
+            loadTiny (m);
+            auto dir = juce::File::createTempFile ("milion-sep");
+            dir.createDirectory();
+            const auto in = dir.getChildFile ("Minha música.wav"_u);
+            const auto mix = tone (44100.0, 0.1, 220.0);
+            expect (SeparationSession::writeWav (in, mix, 44100.0));
+            SeparationSession session;
+            juce::String err;
+            const auto out = dir.getChildFile ("saida");
+            expect (session.separateNow (m, in, out, true, err), err);
+            expect (out.getChildFile ("Voz.wav").existsAsFile());
+            expect (out.getChildFile ("Violão.wav"_u).existsAsFile());
+            auto st = session.getStems();
+            expect (st != nullptr && st->length() == mix.getNumSamples());
+            SeparationSession reopen;
+            expect (reopen.openFolder (out, err), err);
+            auto st2 = reopen.getStems();
+            expect (st2 != nullptr && st2->length() == mix.getNumSamples());
+            if (st2 != nullptr)
+            {
+                // WAV de 24 bits: voz + violão = original (até a quantização).
+                float e = 0;
+                for (int i = 0; i < mix.getNumSamples(); ++i)
+                    e = std::max (e, std::abs (st2->voice.getSample (0, i) + st2->guitar.getSample (0, i) - mix.getSample (0, i)));
+                expect (e < 1.0e-5f, "soma " + juce::String (e, 8));
+            }
+            // Pasta nova não sobrescreve uma separação antiga do mesmo arquivo.
+            const auto f1 = SeparationSession::uniqueFolderFor (in);
+            f1.createDirectory();
+            expect (SeparationSession::uniqueFolderFor (in) != f1);
+            f1.deleteRecursively();
+            expect (! reopen.openFolder (dir, err), "pasta sem as faixas");
+            dir.deleteRecursively();
+        }
+
+        beginTest ("Separar: tocar as duas faixas com volume, mudo e solo"_u);
+        {
+            auto st = std::make_shared<Stems>();
+            st->sampleRate = 48000;
+            st->voice.setSize (1, 4800); st->guitar.setSize (1, 4800);
+            for (int i = 0; i < 4800; ++i) { st->voice.setSample (0, i, 0.25f); st->guitar.setSample (0, i, 0.5f); }
+            StemPlayer pl;
+            pl.setStems (st);
+            std::vector<float> l (256), r (256);
+            float* outs[2] = { l.data(), r.data() };
+            auto level = [&] { pl.seek (0.0); pl.renderForTests (outs, 2, 256, 48000.0); return l[100]; };
+            expectWithinAbsoluteError (level(), 0.75f, 1.0e-5f);
+            pl.mute[1].store (true);
+            expectWithinAbsoluteError (level(), 0.25f, 1.0e-5f);
+            pl.mute[1].store (false);
+            pl.solo[1].store (true);
+            expectWithinAbsoluteError (level(), 0.5f, 1.0e-5f);
+            pl.solo[1].store (false);
+            pl.gain[0].store (2.0f);
+            expectWithinAbsoluteError (level(), 1.0f, 1.0e-5f);
+            pl.seek (0.098);
+            pl.renderForTests (outs, 2, 256, 48000.0);
+            expect (! pl.isPlaying(), "para no fim");
+        }
+
+        beginTest ("Separar: voz na Afinação, violão junto na prévia e exportar a voz afinada"_u);
+        {
+            MilionProcessor p;
+            p.switchSource (2); // Voz e violão: "Afinar a voz" passa para o modo Voz
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<MilionEditor*> (ed.get());
+            if (me == nullptr) { expect (false); return; }
+            ed->setSize (1340, 760);
+            // Separação de mentira: voz = Lá3 cantado (com harmônicos), violão = acorde baixo.
+            auto dir = juce::File::createTempFile ("milion-sep-afinar");
+            dir.createDirectory();
+            const double sr = 44100.0;
+            auto voice = voiceLike (2.0, 220.f, 30.f);
+            auto guitar = tone (sr, 2.0, 110.0, 2, 0.1f);
+            expect (SeparationSession::writeWav (dir.getChildFile ("Voz.wav"), voice, sr));
+            expect (SeparationSession::writeWav (dir.getChildFile ("Violão.wav"_u), guitar, sr));
+            juce::String err;
+            expect (p.separation.openFolder (dir, err), err);
+            me->tuneSeparatedVoice();
+            expectEquals (p.getSource(), 0);
+            expectEquals (me->getPage(), (int) MilionEditor::PitchPage);
+            expect (p.hasRecordedVoice());
+            expect (p.hasPreviewBacking());
+            expect (p.manualTuningActive());
+            {
+                const juce::SpinLock::ScopedLockType sl (p.notes.lock);
+                expect (! p.notes.notes.empty(), "notas detectadas na voz separada");
+                for (auto& n : p.notes.notes) expectWithinAbsoluteError (n.target, 57.0f, 0.01f); // Lá3
+            }
+            // Clicar de novo não refaz as notas (não perde edições).
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); p.notes.notes.front().target = 59.0f; }
+            me->tuneSeparatedVoice();
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); expectWithinAbsoluteError (p.notes.notes.front().target, 59.0f, 0.01f); }
+            { const juce::SpinLock::ScopedLockType sl (p.notes.lock); p.notes.notes.front().target = 57.0f; }
+
+            // Voz afinada: mesmo tamanho da original.
+            juce::AudioBuffer<float> tuned;
+            expect (p.renderTunedVoice (tuned));
+            expectEquals (tuned.getNumSamples(), voice.getNumSamples());
+            // A correção puxou os 30 cents para o Lá: a voz afinada está mais perto de 220 Hz.
+            auto hzOf = [&] (const juce::AudioBuffer<float>& b)
+            {
+                int crossings = 0;
+                for (int i = 30001; i < 70000; ++i) if (b.getSample (0, i - 1) < 0 && b.getSample (0, i) >= 0) ++crossings;
+                return crossings / (40000.0 / sr);
+            };
+            expect (std::abs (hzOf (tuned) - 220.0) < std::abs (hzOf (voice) - 220.0), "voz corrigida");
+
+            // Alinhamento (sem atraso): ruído sem notas passa direto e cai no mesmo lugar.
+            {
+                MilionProcessor q;
+                juce::Random rnd (7);
+                std::vector<float> noise (44100);
+                for (auto& v : noise) v = 0.2f * (rnd.nextFloat() * 2 - 1);
+                q.capture.loadAudio (noise.data(), (int) noise.size(), sr, 0.0);
+                juce::AudioBuffer<float> out;
+                expect (q.renderTunedVoice (out));
+                int bestLag = 0; double bestC = -1;
+                for (int lag = -2000; lag <= 2000; ++lag)
+                {
+                    double c = 0;
+                    for (int i = 5000; i < 30000; i += 2) c += (double) out.getSample (0, i) * noise[(size_t) (i - lag)];
+                    if (c > bestC) { bestC = c; bestLag = lag; }
+                }
+                expectEquals (bestLag, 0, "atraso da voz exportada");
+            }
+
+            me->exportTunedVoice();
+            expect (dir.getChildFile ("Voz afinada.wav").existsAsFile());
+            expect (dir.getChildFile ("Mix com a voz afinada.wav").existsAsFile());
+            me->showPage (MilionEditor::SeparatePage);
+            expect (me->getSeparatePage().isVisible());
+            ed.reset();
+            p.setPreviewBacking (nullptr, 44100.0);
+            dir.deleteRecursively();
+        }
+    }
+};
+static SeparationTests separationTests;
 
 int main()
 {

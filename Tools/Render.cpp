@@ -1,8 +1,10 @@
 // Renderizador offline para testes: MilionRender <entrada.wav> <saida.wav> <preset|"-"> [analisar] [chave=valor ...]
 // Capturas de tela do README: MilionRender shots <pasta> (veja Tools/Shots.cpp)
+// Separar voz e violão: MilionRender separar <modelo.msep> <entrada> <pasta de saída>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
+#include "../Source/dsp/Separation.h"
 
 int runShots (const juce::File& dir); // Shots.cpp
 
@@ -11,6 +13,64 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     if (argc >= 3 && juce::String (argv[1]) == "shots")
         return runShots (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (argv[2])));
+    if (argc >= 5 && juce::String (argv[1]) == "separar")
+    {
+        milion::sep::Model model;
+        juce::String err;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        if (! model.load (juce::File (juce::String::fromUTF8 (argv[2])), err)) { std::cerr << err << "\n"; return 1; }
+        std::cout << "modelo carregado em " << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0 << " s\n";
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (juce::File (juce::String::fromUTF8 (argv[3]))));
+        if (r == nullptr) { std::cerr << "nao abriu a entrada\n"; return 1; }
+        juce::AudioBuffer<float> mix ((int) r->numChannels, (int) r->lengthInSamples);
+        r->read (&mix, 0, mix.getNumSamples(), 0, true, true);
+        juce::AudioBuffer<float> voice;
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        int last = -1;
+        auto res = milion::sep::separateVoice (model, mix, r->sampleRate, voice, [&] (float p)
+        {
+            const int pc = (int) (p * 100);
+            if (pc != last) { last = pc; std::cout << "\r" << pc << "%" << std::flush; }
+            return true;
+        });
+        if (! res.ok) { std::cerr << res.error << "\n"; return 1; }
+        std::cout << "\nseparado em " << (juce::Time::getMillisecondCounterHiRes() - t1) / 1000.0 << " s\n";
+        const juce::File dir (juce::String::fromUTF8 (argv[4]));
+        dir.createDirectory();
+        auto save = [&] (const juce::AudioBuffer<float>& b, const char* name)
+        {
+            const auto f = dir.getChildFile (name);
+            f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), r->sampleRate, (unsigned) b.getNumChannels(), 24, {}, 0));
+            if (w != nullptr) { os.release(); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+        };
+        save (voice, "voz.wav");
+        save (milion::sep::accompaniment (mix, voice), "violao.wav");
+        return 0;
+    }
+    if (argc >= 5 && juce::String (argv[1]) == "sepdump") // depuração: sepdump modelo.msep entrada.f32 (2 canais planar, 1 trecho) prefixo
+    {
+        milion::sep::Model model; juce::String err;
+        if (! model.load (juce::File (juce::String::fromUTF8 (argv[2])), err)) { std::cerr << err << "\n"; return 1; }
+        juce::MemoryBlock mb; juce::File (juce::String::fromUTF8 (argv[3])).loadFileAsData (mb);
+        const int n = (int) (mb.getSize() / 8);
+        const float* x = (const float*) mb.getData();
+        const float* ch[2] = { x, x + n };
+        std::vector<float> spec; int frames = 0;
+        milion::sep::detail::stft (ch, 2, n, model.nfft, model.hop, spec, frames);
+        const juce::String pre = juce::String::fromUTF8 (argv[4]);
+        juce::File (pre + "spec.f32").replaceWithData (spec.data(), spec.size() * 4);
+        std::vector<float> mask (spec.size());
+        model.forward (spec.data(), frames, mask.data());
+        juce::File (pre + "mask.f32").replaceWithData (mask.data(), mask.size() * 4);
+        std::vector<float> y ((size_t) n * 2); float* o[2] = { y.data(), y.data() + n };
+        milion::sep::detail::istft (spec.data(), frames, 2, model.nfft, model.hop, n, o);
+        juce::File (pre + "istft.f32").replaceWithData (y.data(), y.size() * 4);
+        return 0;
+    }
     if (argc >= 2 && juce::String (argv[1]) == "testdn")
     {
         milion::dsp::Denoiser dn; dn.prepare (44100); dn.set (false, 12, 0.5f, 0.5f);
