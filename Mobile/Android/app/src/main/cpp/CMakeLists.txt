@@ -41,6 +41,7 @@ add_library(juce_jni SHARED
     "${REPO_ROOT}/Source/SeparationSession.cpp"
     "${REPO_ROOT}/Source/dsp/Separation.cpp"
     "${REPO_ROOT}/Source/dsp/SeparationKernel.cpp"
+    "${REPO_ROOT}/Source/dsp/SeparationKernelNeon.cpp"
     "${M}/juce_core/juce_core.cpp"
     "${M}/juce_core/juce_core_CompilationTime.cpp"
     "${M}/juce_events/juce_events.cpp"

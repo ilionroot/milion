@@ -73,6 +73,7 @@ target_sources(Milion PRIVATE
     Source/SeparationSession.cpp
     Source/dsp/Separation.cpp
     Source/dsp/SeparationKernel.cpp
+    Source/dsp/SeparationKernelNeon.cpp
     ${MILION_SEP_AVX2_SOURCES}
     Source/ui/PitchEditor.cpp)
 
@@ -105,6 +106,7 @@ target_sources(MilionRender PRIVATE
     Source/SeparationSession.cpp
     Source/dsp/Separation.cpp
     Source/dsp/SeparationKernel.cpp
+    Source/dsp/SeparationKernelNeon.cpp
     ${MILION_SEP_AVX2_SOURCES}
     Source/ui/PitchEditor.cpp)
 target_include_directories(MilionRender PRIVATE Source)
@@ -127,6 +129,7 @@ target_sources(MilionTests PRIVATE
     Source/SeparationSession.cpp
     Source/dsp/Separation.cpp
     Source/dsp/SeparationKernel.cpp
+    Source/dsp/SeparationKernelNeon.cpp
     ${MILION_SEP_AVX2_SOURCES}
     Source/ui/PitchEditor.cpp)
 target_include_directories(MilionTests PRIVATE Source)

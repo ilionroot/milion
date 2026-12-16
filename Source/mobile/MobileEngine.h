@@ -20,7 +20,18 @@ struct MixSettings
     float cleanup = 0;          // 0..100: redução de ruído extra por cima do preset/análise (0 = nada a mais)
     float loudnessLufs = -14;   // volume final (integrado); -14 é o das redes sociais
     float outTrimDb = 0;        // ganho a mais na saída (a prévia ao vivo usa para tocar perto do volume final)
+
+    // Voz e violão separados pela IA (só no modo 2): cada faixa passa pelo Milion com o seu preset,
+    // a voz com afinação (tune), e as duas são somadas de novo.
+    bool separate = false;
+    juce::String voicePreset;   // preset do modo Voz (vazio = o primeiro)
+    juce::String guitarPreset;  // preset do modo Violão (vazio = o primeiro)
+    float voiceDb = 0;          // voz mais alta (+) ou mais baixa (-) que o equilíbrio padrão, em dB
+    bool forceTune = false;     // liga a afinação (natural) mesmo se o preset não tiver
 };
+
+// Equilíbrio padrão das faixas separadas: voz 3 dB acima do violão (como numa mix de voz e violão).
+constexpr float kVoiceOverGuitarDb = 3.0f;
 
 struct RenderResult
 {
@@ -56,4 +67,30 @@ RenderResult render (const juce::AudioBuffer<float>& in, double sampleRate, cons
 // Lê um WAV, mixa e grava outro WAV (16 bits) — o caminho usado pelo app Android.
 RenderResult renderFile (const juce::File& inWav, const juce::File& outWav, const MixSettings& settings,
                          std::function<bool (float)> progress = {});
+
+// ---------------------------------------------------------------- voz e violão separados (IA)
+
+// Os ajustes de cada faixa quando separate = true.
+MixSettings voiceSettings (const MixSettings& s);
+MixSettings guitarSettings (const MixSettings& s);
+// Ganhos (lineares) da voz e do violão para a soma, a partir do volume de cada faixa já mixada.
+// Segue o equilíbrio padrão + voiceDb, mas corrige no máximo 12 dB (faixa quase vazia não explode).
+std::pair<float, float> stemGains (float voiceLufs, float guitarLufs, float voiceDb);
+
+// Separa a voz do violão em "inWav" com o modelo e grava as duas faixas (WAV 24 bits).
+// Rápido o bastante para o celular (emendas de 1 s); progress 0..1, false cancela.
+RenderResult separateFile (const juce::File& model, const juce::File& inWav,
+                           const juce::File& voiceWav, const juce::File& guitarWav,
+                           std::function<bool (float)> progress = {});
+
+// Mixa as duas faixas separadas (cada uma com seus ajustes) e soma em "out" (2 canais).
+RenderResult renderStems (const juce::AudioBuffer<float>& voice, const juce::AudioBuffer<float>& guitar, double sampleRate,
+                          const MixSettings& settings, juce::AudioBuffer<float>& out,
+                          std::function<bool (float)> progress = {}, bool normaliseLoudness = true);
+RenderResult renderStemsFile (const juce::File& voiceWav, const juce::File& guitarWav, const juce::File& outWav,
+                              const MixSettings& settings, std::function<bool (float)> progress = {});
+
+// Lê um WAV inteiro (1 ou 2 canais). false se não der.
+bool readWav (const juce::File& f, juce::AudioBuffer<float>& out, double& sampleRate);
+bool writeWav (const juce::File& f, const juce::AudioBuffer<float>& b, double sampleRate, int bits = 16);
 } // namespace milion::mobile

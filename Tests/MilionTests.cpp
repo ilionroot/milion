@@ -15,11 +15,17 @@
 #include "../Source/mobile/MobileEngine.h"
 #include "../Source/mobile/LiveEngine.h"
 #include "../Source/dsp/Separation.h"
+#include "../Source/dsp/SeparationKernel.h"
 #include "../Source/SeparationSession.h"
 #include "SeparationFixture.h"
 
 namespace
 {
+#if (defined(__aarch64__) || defined(_M_ARM64)) && ! (JUCE_MAC || JUCE_IOS)
+ #define MILION_TEST_ARM64 1
+#else
+ #define MILION_TEST_ARM64 0
+#endif
 constexpr double kSr = 44100.0;
 constexpr int kBlock = 512;
 
@@ -41,6 +47,31 @@ juce::AudioBuffer<float> voiceLike (double seconds, float hz = 220.f, float detu
         ph += 2.0 * juce::MathConstants<double>::pi * f / kSr;
         b.setSample (0, i, (float) s); b.setSample (1, i, (float) s);
     }
+    return b;
+}
+
+// "Violão": acordes dedilhados (cordas que decaem) a cada meio segundo, com um pouco de ruído.
+juce::AudioBuffer<float> guitarLike (double seconds, unsigned seed = 5)
+{
+    const int n = (int) (seconds * kSr);
+    juce::AudioBuffer<float> b (2, n);
+    b.clear();
+    juce::Random rnd ((juce::int64) seed);
+    const float notes[] = { 110.f, 164.8f, 220.f, 277.2f, 329.6f };
+    for (int start = 0; start < n; start += (int) (0.5 * kSr))
+        for (int k = 0; k < 5; ++k)
+        {
+            const int at = start + k * 600;
+            for (int i = at; i < n; ++i)
+            {
+                const double t = (i - at) / kSr;
+                double s = 0;
+                for (int h = 1; h <= 4; ++h) s += std::sin (2.0 * juce::MathConstants<double>::pi * notes[k] * h * t) / (h * h);
+                const float v = (float) (0.05 * std::exp (-4.0 * t) * s);
+                b.addSample (0, i, v); b.addSample (1, i, 0.9f * v);
+            }
+        }
+    for (int i = 0; i < n; ++i) { const float r = 0.002f * (rnd.nextFloat() * 2 - 1); b.addSample (0, i, r); b.addSample (1, i, r); }
     return b;
 }
 
@@ -956,6 +987,52 @@ public:
             expect (! r.ok && r.cancelled);
         }
 
+        beginTest ("Voz e violão separados: equilíbrio entre as faixas sem exagero"_u);
+        {
+            auto db = [] (float g) { return juce::Decibels::gainToDecibels (g); };
+            auto [v1, g1] = mob::stemGains (-20.f, -20.f, 0.f); // mesmo volume: a voz fica 3 dB acima
+            expectWithinAbsoluteError (db (v1) - db (g1), mob::kVoiceOverGuitarDb, 0.01f);
+            auto [v2, g2] = mob::stemGains (-20.f, -20.f, 4.f); // + "voz mais alta"
+            expectWithinAbsoluteError (db (v2) - db (g2), mob::kVoiceOverGuitarDb + 4.f, 0.01f);
+            auto [v3, g3] = mob::stemGains (-60.f, -18.f, 0.f); // sem voz (só vazamento): não aumenta 40 dB
+            expectWithinAbsoluteError (db (v3) - db (g3), 0.f, 0.01f);
+            auto [v4, g4] = mob::stemGains (-45.f, -15.f, 0.f); // diferença enorme: corrige no máximo 12 dB
+            expectWithinAbsoluteError (db (v4) - db (g4), 12.f, 0.01f);
+        }
+
+        beginTest ("Voz e violão separados: cada faixa com seu preset, voz afinada, soma no volume certo"_u);
+        {
+            const auto voice = voiceLike (4.0, 220.f, 40.f); // 40 cents acima do Lá
+            const auto guitar = guitarLike (4.0);
+            mob::MixSettings s; s.mode = 2; s.separate = true; s.analyse = false; s.tune = true; s.forceTune = true;
+            // A voz sozinha pelo Milion da voz: o preset "Padrão" não tem afinação, e ela é ligada.
+            juce::AudioBuffer<float> tunedVoice;
+            expect (mob::render (voice, kSr, mob::voiceSettings (s), tunedVoice, {}, false).ok);
+            expectWithinAbsoluteError (measuredMidi (voice), 57.4f, 0.1f);
+            expectWithinAbsoluteError (measuredMidi (tunedVoice), 57.f, 0.12f, "voz afinada");
+            // Sem afinação a voz continua como foi cantada.
+            auto noTune = s; noTune.tune = false;
+            juce::AudioBuffer<float> rawVoice;
+            expect (mob::render (voice, kSr, mob::voiceSettings (noTune), rawVoice, {}, false).ok);
+            expectWithinAbsoluteError (measuredMidi (rawVoice), 57.4f, 0.12f);
+            // O violão nunca é afinado e usa os presets de violão.
+            expectEquals (mob::guitarSettings (s).mode, 1);
+            expect (! mob::guitarSettings (s).tune);
+
+            juce::AudioBuffer<float> out;
+            float last = -1; bool monotonic = true;
+            const auto r = mob::renderStems (voice, guitar, kSr, s, out, [&] (float p) { monotonic &= p >= last; last = p; return true; });
+            expect (r.ok, r.error);
+            expectEquals (out.getNumChannels(), 2);
+            expectEquals (out.getNumSamples(), voice.getNumSamples());
+            expect (allFinite (out));
+            expect (monotonic && last == 1.f);
+            expectWithinAbsoluteError (r.outputLufs, -14.f, 1.0f);
+            expectLessThan (out.getMagnitude (0, out.getNumSamples()), 0.95f, "a proteção segura o pico");
+            const auto cancelled = mob::renderStems (voice, guitar, kSr, s, out, [] (float p) { return p < 0.6f; });
+            expect (cancelled.cancelled && ! cancelled.ok);
+        }
+
         beginTest ("Arquivo WAV de ida e volta"_u);
         {
             auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-mobile-teste");
@@ -1113,6 +1190,87 @@ public:
             for (int i = 0; i < (int) out.size() / 2; ++i)
                 if (std::abs ((int) out[(size_t) i * 2]) > best) { best = std::abs ((int) out[(size_t) i * 2]); peak = i; }
             expectWithinAbsoluteError (peak, 3000, 64, "saíram " + juce::String ((int) out.size() / 2) + ", pico " + juce::String (best));
+        }
+
+        beginTest ("Voz e violão separados: a prévia se acha no vídeo pelo som e toca alinhada"_u);
+        {
+            // Voz com ruído em rajadas (sem repetição: dá para ver atraso) + violão.
+            const int n = (int) (6.0 * kSr);
+            juce::AudioBuffer<float> voice (2, n);
+            juce::Random rnd (11);
+            for (int i = 0; i < n; ++i)
+            {
+                const float env = (i / 2205) % 3 == 0 ? 0.25f : 0.02f;
+                const float v = env * (rnd.nextFloat() * 2 - 1);
+                voice.setSample (0, i, v); voice.setSample (1, i, v);
+            }
+            const auto guitar = guitarLike (6.0);
+            juce::AudioBuffer<float> mix (voice);
+            for (int c = 0; c < 2; ++c) mix.addFrom (c, 0, guitar, c, 0, n);
+            const auto mixF = dir.getChildFile ("mix.wav"), vF = dir.getChildFile ("voz.wav"), gF = dir.getChildFile ("violao.wav");
+            expect (mob::writeWav (mixF, mix, kSr, 16) && mob::writeWav (vF, voice, kSr, 24) && mob::writeWav (gF, guitar, kSr, 24));
+
+            mob::MixSettings s; s.mode = 2; s.separate = true; s.analyse = false; s.tune = false; s.space = 0;
+            mob::LiveEngine e;
+            expect (e.loadSource (mixF));
+            e.setSettings (s);
+            expect (e.loadStems (vF, gF));
+            e.matchLoudness (20.0);
+            e.prepare (kSr, 4096);
+            expect (e.isPlayingStems());
+
+            // Começa no meio (como depois de pular no vídeo), sem dica de posição.
+            const auto pcm = toPcm (mix, 2);
+            const int from = (int) (2.3 * kSr), len = (int) (2.0 * kSr);
+            std::vector<int16_t> out, buf (8192 * 2);
+            e.flush();
+            for (int pos = 0; pos < len;)
+            {
+                const int k = std::min (len - pos, 1500);
+                const int w = e.process (pcm.data() + (size_t) (from + pos) * 2, k, 2, buf.data(), 8192);
+                expectEquals (w, k, "sai o mesmo tanto que entra");
+                out.insert (out.end(), buf.begin(), buf.begin() + w * 2);
+                pos += k;
+            }
+            expectEquals ((int) e.stemPosition(), from + len, "achou o ponto pelo som");
+            expectEquals (e.drain (buf.data(), 8192), 0);
+
+            // O som da prévia bate com a mesma mixagem feita de uma vez (alinhado, sem atraso).
+            juce::AudioBuffer<float> offline;
+            expect (mob::renderStems (voice, guitar, kSr, s, offline, {}, false).ok);
+            const auto live = fromPcm (out);
+            int bestLag = 0; double best = -1;
+            for (int lag = -200; lag <= 200; ++lag)
+            {
+                double xy = 0, xx = 0, yy = 0;
+                for (int i = (int) (0.5 * kSr); i < (int) (1.8 * kSr); ++i)
+                {
+                    const double x = offline.getSample (0, from + i), y = live.getSample (0, i + lag);
+                    xy += x * y; xx += x * x; yy += y * y;
+                }
+                const double cor = xy / std::sqrt (xx * yy + 1e-20);
+                if (cor > best) { best = cor; bestLag = lag; }
+            }
+            expectEquals (bestLag, 0, "atraso entre a prévia e a exportação");
+            expectGreaterThan ((float) best, 0.97f, "mesmo som");
+
+            // Pulo para trás sem aviso (o vídeo recomeçou): se acha de novo.
+            const int w = e.process (pcm.data() + (size_t) (int) (0.5 * kSr) * 2, 2000, 2, buf.data(), 8192);
+            expectEquals (w, 2000);
+            expectEquals ((int) e.stemPosition(), (int) (0.5 * kSr) + 2000);
+
+            // "Original": o som do vídeo, igual.
+            e.setBypass (true);
+            const int w2 = e.process (pcm.data() + (size_t) from * 2, 1000, 2, buf.data(), 8192);
+            bool same = w2 == 1000;
+            for (int i = 0; i < 2000 && same; ++i) same = buf[(size_t) i] == pcm[(size_t) from * 2 + (size_t) i];
+            expect (same);
+            e.setBypass (false);
+
+            // Desligar a separação volta ao caminho normal.
+            s.separate = false;
+            e.setSettings (s);
+            expect (! e.isPlayingStems());
         }
 
         beginTest ("Acerto de volume deixa a prévia perto do volume final"_u);
@@ -5569,6 +5727,70 @@ public:
         juce::String err;
         return m.loadFromMemory (mo.getData(), mo.getDataSize(), err);
     }
+    static uint16_t floatToHalf (float f)
+    {
+        uint32_t x; std::memcpy (&x, &f, 4);
+        const uint32_t sign = (x >> 16) & 0x8000u;
+        const int e = (int) ((x >> 23) & 0xff) - 127 + 15;
+        uint32_t m = x & 0x7fffffu;
+        if (e <= 0)
+        {
+            if (e < -10) return (uint16_t) sign;
+            m |= 0x800000u;
+            const int shift = 14 - e;
+            uint32_t h = m >> shift;
+            if ((m >> (shift - 1)) & 1u) ++h;
+            return (uint16_t) (sign | h);
+        }
+        if (e >= 31) return (uint16_t) (sign | 0x7c00u);
+        uint32_t h = sign | ((uint32_t) e << 10) | (m >> 13);
+        if (m & 0x1000u) ++h;
+        return (uint16_t) h;
+    }
+    // O modelo minúsculo (float32) regravado em float16.
+    static juce::MemoryBlock toHalfModel()
+    {
+        juce::MemoryOutputStream mo;
+        juce::Base64::convertFromBase64 (mo, sepfixture::kModelBase64);
+        const auto* bytes = static_cast<const uint8_t*> (mo.getData());
+        uint32_t hlen = 0; std::memcpy (&hlen, bytes + 8, 4);
+        auto header = juce::JSON::parse (juce::String::fromUTF8 ((const char*) bytes + 12, (int) hlen));
+        const size_t dataStart = (12 + (size_t) hlen + 63) / 64 * 64;
+        auto* obj = header.getDynamicObject();
+        if (obj == nullptr) return {};
+        obj->setProperty ("dtype", "f16");
+        std::vector<std::pair<size_t, size_t>> parts; // (offset f32, count)
+        size_t next = 0;
+        if (auto* list = header["tensors"].getArray())
+            for (auto& t : *list)
+            {
+                size_t count = 1;
+                if (auto* sh = t["shape"].getArray()) for (auto& d : *sh) count *= (size_t) (int) d;
+                parts.push_back ({ (size_t) (juce::int64) t["offset"], count });
+                t.getDynamicObject()->setProperty ("offset", (juce::int64) next);
+                next += (count * 2 + 63) / 64 * 64;
+            }
+        const auto json = juce::JSON::toString (header, true).toStdString();
+        juce::MemoryBlock out;
+        juce::MemoryOutputStream os (out, false);
+        os.write ("MILSEP01", 8);
+        os.writeInt ((int) json.size());
+        os.write (json.data(), json.size());
+        const size_t newStart = (12 + json.size() + 63) / 64 * 64;
+        while ((size_t) os.getPosition() < newStart) os.writeByte (0);
+        for (auto [off, count] : parts)
+        {
+            const size_t at = (size_t) os.getPosition();
+            for (size_t i = 0; i < count; ++i)
+            {
+                float f; std::memcpy (&f, bytes + dataStart + off + 4 * i, 4);
+                os.writeShort ((short) floatToHalf (f));
+            }
+            while ((size_t) os.getPosition() < at + (count * 2 + 63) / 64 * 64) os.writeByte (0);
+        }
+        os.flush();
+        return out;
+    }
     static juce::AudioBuffer<float> fixtureInput()
     {
         juce::AudioBuffer<float> b (2, sepfixture::kSamples);
@@ -5633,6 +5855,106 @@ public:
             int calls = 0;
             const auto res = sep::separateVoice (m, fixtureInput(), 44100.0, voice, [&] (float) { return ++calls < 3; });
             expect (res.cancelled && ! res.ok);
+        }
+
+        beginTest ("Separação: pesos em meia precisão (celular) dão o mesmo resultado"_u);
+        {
+            // O modelo minúsculo é float32; monta a versão float16 (como o modelo de verdade).
+            const auto f16 = toHalfModel();
+            expect (f16.getSize() > 0);
+            sep::Model full, half;
+            full.halfWeights = false;
+            half.halfWeights = true;
+            juce::String err;
+            expect (full.loadFromMemory (f16.getData(), f16.getSize(), err), err);
+            expect (half.loadFromMemory (f16.getData(), f16.getSize(), err), err);
+            juce::AudioBuffer<float> a, b;
+            expect (sep::separateVoice (full, fixtureInput(), 44100.0, a).ok);
+            expect (sep::separateVoice (half, fixtureInput(), 44100.0, b).ok);
+            float diff = 0, ref = 0;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < a.getNumSamples(); ++i)
+                {
+                    diff = std::max (diff, std::abs (a.getSample (c, i) - b.getSample (c, i)));
+                    ref = std::max (ref, std::abs (a.getSample (c, i) - sepfixture::kVoice[c][i]));
+                }
+            expect (diff < 1.0e-5f, "meia precisão x float com os mesmos pesos: " + juce::String (diff, 8));
+            expect (ref < 0.02f, "arredondar os pesos quase não muda a voz: " + juce::String (ref, 6));
+            expect (sep::Model::defaultHalfWeights() == (bool) MILION_TEST_ARM64);
+        }
+
+        beginTest ("Separar no celular: grava voz e violão, e os dois somados dão o original"_u);
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-sep-celular");
+            dir.deleteRecursively();
+            dir.createDirectory();
+            const auto modelFile = dir.getChildFile ("modelo.msep");
+            {
+                juce::MemoryOutputStream mo;
+                juce::Base64::convertFromBase64 (mo, sepfixture::kModelBase64);
+                modelFile.replaceWithData (mo.getData(), mo.getDataSize());
+            }
+            const auto mix = fixtureInput();
+            const auto in = dir.getChildFile ("original.wav"), v = dir.getChildFile ("voz.wav"), g = dir.getChildFile ("violao.wav");
+            expect (mobile::writeWav (in, mix, 44100.0, 24));
+            float last = -1;
+            const auto r = mobile::separateFile (modelFile, in, v, g, [&] (float p) { last = p; return true; });
+            expect (r.ok, r.error);
+            expectEquals (last, 1.f);
+            juce::AudioBuffer<float> vb, gb, mb;
+            double sv = 0, sg = 0, sm = 0;
+            expect (mobile::readWav (v, vb, sv) && mobile::readWav (g, gb, sg) && mobile::readWav (in, mb, sm));
+            expectEquals (vb.getNumSamples(), mix.getNumSamples());
+            sep::Model tiny;
+            loadTiny (tiny);
+            juce::AudioBuffer<float> fast;
+            expect (sep::separateVoice (tiny, mb, 44100.0, fast, {}, false).ok); // no celular: modo rápido
+            float err = 0, voiceErr = 0;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < mix.getNumSamples(); ++i)
+                {
+                    err = std::max (err, std::abs (vb.getSample (c, i) + gb.getSample (c, i) - mb.getSample (c, i)));
+                    voiceErr = std::max (voiceErr, std::abs (vb.getSample (c, i) - fast.getSample (c, i)));
+                }
+            expect (err < 1.0e-5f, "soma " + juce::String (err, 8));
+            expect (voiceErr < 1.0e-5f, "voz " + juce::String (voiceErr, 8));
+            const auto cancelled = mobile::separateFile (modelFile, in, v, g, [] (float p) { return p < 0.3f; });
+            expect (cancelled.cancelled);
+            const auto bad = mobile::separateFile (dir.getChildFile ("nao-existe.msep"), in, v, g);
+            expect (! bad.ok && bad.error.isNotEmpty());
+            dir.deleteRecursively();
+        }
+
+        beginTest ("Separação: núcleos de multiplicação (genérico, meia precisão e ARM) dão a mesma conta"_u);
+        {
+            juce::Random r (9);
+            const int sizes[][3] = { { 1, 1, 1 }, { 7, 13, 5 }, { 9, 25, 257 }, { 100, 200, 300 }, { 33, 130, 512 } };
+            for (auto& sz : sizes)
+            {
+                const int M = sz[0], N = sz[1], K = sz[2], lda = K + 3, ldb = N + 5, ldc = N + 2;
+                std::vector<float> A ((size_t) (M * lda)), B ((size_t) (K * ldb)), C0 ((size_t) (M * ldc));
+                std::vector<uint16_t> Bh (B.size());
+                for (auto& x : A) x = r.nextFloat() * 2 - 1;
+                for (size_t i = 0; i < B.size(); ++i) { Bh[i] = floatToHalf (r.nextFloat() * 2 - 1); B[i] = sep::kernel::halfToFloat (Bh[i]); }
+                for (auto& x : C0) x = r.nextFloat() * 2 - 1;
+                std::vector<std::vector<float>> outs;
+                auto run = [&] (auto fn) { auto C = C0; fn (C.data()); outs.push_back (std::move (C)); };
+                run ([&] (float* C) { sep::kernel::gemmGeneric (M, N, K, A.data(), lda, B.data(), ldb, C, ldc); });
+                run ([&] (float* C) { sep::kernel::gemmGenericHalf (M, N, K, A.data(), lda, Bh.data(), ldb, C, ldc); });
+               #if defined(__aarch64__) || defined(_M_ARM64)
+                run ([&] (float* C) { sep::kernel::gemmNeon (M, N, K, A.data(), lda, B.data(), ldb, C, ldc); });
+                run ([&] (float* C) { sep::kernel::gemmNeonHalf (M, N, K, A.data(), lda, Bh.data(), ldb, C, ldc); });
+               #endif
+                double worst = 0;
+                for (int i = 0; i < M; ++i)
+                    for (int j = 0; j < ldc; ++j)
+                    {
+                        double ref = C0[(size_t) (i * ldc + j)];
+                        if (j < N) for (int k = 0; k < K; ++k) ref += (double) A[(size_t) (i * lda + k)] * B[(size_t) (k * ldb + j)];
+                        for (auto& C : outs) worst = std::max (worst, std::abs (C[(size_t) (i * ldc + j)] - ref)); // fora de N: intocado
+                    }
+                expect (worst < 1.0e-4, juce::String (M) + "x" + juce::String (N) + "x" + juce::String (K) + ": " + juce::String (worst, 8));
+            }
         }
 
         beginTest ("Separação: STFT e inversa voltam ao mesmo sinal"_u);

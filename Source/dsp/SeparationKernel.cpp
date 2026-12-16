@@ -7,7 +7,13 @@
 
 namespace milion::sep::kernel
 {
-void gemmGeneric (int M, int N, int K, const float* A, int lda, const float* B, int ldb, float* C, int ldc)
+namespace
+{
+inline void copyRow (float* dst, const float* src, int n) { std::memcpy (dst, src, sizeof (float) * (size_t) n); }
+inline void copyRow (float* dst, const uint16_t* src, int n) { for (int j = 0; j < n; ++j) dst[j] = halfToFloat (src[j]); }
+
+template <typename BT>
+void gemmImpl (int M, int N, int K, const float* A, int lda, const BT* B, int ldb, float* C, int ldc)
 {
     constexpr int NB = 128, KC = 128;
     alignas (64) float acc[4][NB];
@@ -20,7 +26,7 @@ void gemmGeneric (int M, int N, int K, const float* A, int lda, const float* B, 
             const int nb = std::min (NB, N - j0);
             // Copia o pedaço de B para um bloco contínuo (linhas longas de B cairiam no mesmo
             // conjunto do cache e se expulsariam).
-            for (int k = 0; k < kc; ++k) std::memcpy (panel + k * NB, B + (size_t) (k0 + k) * (size_t) ldb + j0, sizeof (float) * (size_t) nb);
+            for (int k = 0; k < kc; ++k) copyRow (panel + k * NB, B + (size_t) (k0 + k) * (size_t) ldb + j0, nb);
             int i0 = 0;
             for (; i0 + 4 <= M; i0 += 4)
             {
@@ -58,5 +64,16 @@ void gemmGeneric (int M, int N, int K, const float* A, int lda, const float* B, 
             }
         }
     }
+}
+} // namespace
+
+void gemmGeneric (int M, int N, int K, const float* A, int lda, const float* B, int ldb, float* C, int ldc)
+{
+    gemmImpl (M, N, K, A, lda, B, ldb, C, ldc);
+}
+
+void gemmGenericHalf (int M, int N, int K, const float* A, int lda, const uint16_t* B, int ldb, float* C, int ldc)
+{
+    gemmImpl (M, N, K, A, lda, B, ldb, C, ldc);
 }
 } // namespace milion::sep::kernel

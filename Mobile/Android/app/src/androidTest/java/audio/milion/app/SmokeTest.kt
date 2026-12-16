@@ -82,6 +82,49 @@ class SmokeTest {
         assertEquals("cancelado", r)
     }
 
+    @Test fun separarVozEViolaoEMixarCadaUm() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = File(ctx.cacheDir, "teste-sep.mp4")
+        assets.open("teste.mp4").use { input -> video.outputStream().use { input.copyTo(it) } }
+        // Modelo minúsculo (o mesmo dos testes do C++): confere o caminho inteiro, não a qualidade.
+        val model = File(ctx.cacheDir, "modelo-teste.msep")
+        assets.open("modelo-teste.msep").use { input -> model.outputStream().use { input.copyTo(it) } }
+        val wav = File(ctx.cacheDir, "teste-sep.wav")
+        extractAudioToWav(ctx, Uri.fromFile(video), wav) {}
+        val voz = File(ctx.cacheDir, "sep-voz.wav")
+        val violao = File(ctx.cacheDir, "sep-violao.wav")
+        var last = 0f
+        val r = MilionNative.separate(model.absolutePath, wav.absolutePath, voz.absolutePath, violao.absolutePath) { p -> last = p; true }
+        assertEquals("ok", r.substringBefore('\n'))
+        assertEquals(1f, last, 0.001f)
+        assertTrue(voz.length() > 48000 && violao.length() > 48000)
+
+        val out = File(ctx.cacheDir, "sep-mix.wav")
+        val m = MilionNative.renderStems(voz.absolutePath, violao.absolutePath, out.absolutePath, "", "", true, true,
+            floatArrayOf(0f, 0f, 20f, 0f, 0f), 0f, 2f, -14f) { true }
+        assertTrue(m, m.startsWith("ok"))
+        assertTrue(out.length() > 48000 * 4)
+
+        // Prévia ao vivo pelas faixas.
+        val h = MilionNative.liveCreate()
+        try {
+            assertTrue(MilionNative.liveLoadSource(h, wav.absolutePath))
+            MilionNative.liveSetSettings(h, 2, "", false, true, FloatArray(5), 0f, true, "", "", 0f)
+            assertTrue(MilionNative.liveLoadStems(h, voz.absolutePath, violao.absolutePath))
+            MilionNative.livePrepare(h, 48000, 8192)
+            val inBuf = java.nio.ByteBuffer.allocateDirect(4096 * 4).order(java.nio.ByteOrder.nativeOrder())
+            val outBuf = java.nio.ByteBuffer.allocateDirect(8192 * 4).order(java.nio.ByteOrder.nativeOrder())
+            assertEquals(4096, MilionNative.liveProcess(h, inBuf, 4096, 2, outBuf, 8192))
+        } finally {
+            MilionNative.liveDestroy(h)
+        }
+
+        val c = MilionNative.separate(model.absolutePath, wav.absolutePath, voz.absolutePath, violao.absolutePath) { p -> p < 0.2f }
+        assertEquals("cancelado", c)
+        val bad = MilionNative.separate(File(ctx.cacheDir, "nao-existe.msep").absolutePath, wav.absolutePath, voz.absolutePath, violao.absolutePath) { true }
+        assertTrue(bad, bad.startsWith("erro"))
+    }
+
     @Test fun previaAoVivoTocaOVideo() {
         val video = File(ctx.cacheDir, "teste-previa.mp4")
         InstrumentationRegistry.getInstrumentation().context.assets.open("teste.mp4").use { input ->

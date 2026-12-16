@@ -16,6 +16,41 @@ juce::String fromJava (JNIEnv* env, jstring s)
 }
 
 jstring toJava (JNIEnv* env, const juce::String& s) { return env->NewStringUTF (s.toRawUTF8()); }
+
+// Progresso para o Kotlin (MilionNative.Progress); devolve false se a pessoa cancelou.
+std::function<bool (float)> progressOf (JNIEnv* env, jobject progress)
+{
+    jmethodID onProgress = nullptr;
+    if (progress != nullptr)
+    {
+        jclass cls = env->GetObjectClass (progress);
+        onProgress = env->GetMethodID (cls, "onProgress", "(F)Z");
+        env->DeleteLocalRef (cls);
+    }
+    return [env, progress, onProgress] (float p)
+    {
+        if (progress == nullptr || onProgress == nullptr) return true;
+        const bool keepGoing = env->CallBooleanMethod (progress, onProgress, (jfloat) p) == JNI_TRUE;
+        if (env->ExceptionCheck()) { env->ExceptionClear(); return false; }
+        return keepGoing;
+    };
+}
+
+void readMacros (JNIEnv* env, jfloatArray macros, milion::mobile::MixSettings& s)
+{
+    if (macros != nullptr && env->GetArrayLength (macros) >= 5)
+    {
+        jfloat m[5];
+        env->GetFloatArrayRegion (macros, 0, 5, m);
+        s.presence = m[0]; s.rasp = m[1]; s.space = m[2]; s.bright = m[3]; s.control = m[4];
+    }
+}
+
+jstring resultToJava (JNIEnv* env, const milion::mobile::RenderResult& r)
+{
+    if (r.cancelled) return toJava (env, "cancelado");
+    return toJava (env, r.ok ? "ok\n" + r.summary : "erro\n" + r.error);
+}
 } // namespace
 
 extern "C"
@@ -59,25 +94,37 @@ JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_render (JNIEnv* env
     }
     s.cleanup = cleanup;
     s.loudnessLufs = loudness;
+    return resultToJava (env, milion::mobile::renderFile (juce::File (fromJava (env, inWav)), juce::File (fromJava (env, outWav)), s, progressOf (env, progress)));
+}
 
-    jmethodID onProgress = nullptr;
-    if (progress != nullptr)
-    {
-        jclass cls = env->GetObjectClass (progress);
-        onProgress = env->GetMethodID (cls, "onProgress", "(F)Z");
-        env->DeleteLocalRef (cls);
-    }
-    auto report = [env, progress, onProgress] (float p)
-    {
-        if (progress == nullptr || onProgress == nullptr) return true;
-        const bool keepGoing = env->CallBooleanMethod (progress, onProgress, (jfloat) p) == JNI_TRUE;
-        if (env->ExceptionCheck()) { env->ExceptionClear(); return false; }
-        return keepGoing;
-    };
+// Voz e violão separados: cada faixa com seu preset, a voz afinada, e a soma no volume final.
+JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_renderStems (JNIEnv* env, jclass,
+    jstring voiceWav, jstring guitarWav, jstring outWav, jstring voicePreset, jstring guitarPreset,
+    jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup, jfloat voiceDb, jfloat loudness, jobject progress)
+{
+    milion::mobile::MixSettings s;
+    s.mode = 2; // Voz e violão
+    s.separate = true;
+    s.voicePreset = fromJava (env, voicePreset);
+    s.guitarPreset = fromJava (env, guitarPreset);
+    s.analyse = analyse == JNI_TRUE;
+    s.tune = tune == JNI_TRUE;
+    s.forceTune = true;
+    readMacros (env, macros, s);
+    s.cleanup = cleanup;
+    s.voiceDb = voiceDb;
+    s.loudnessLufs = loudness;
+    return resultToJava (env, milion::mobile::renderStemsFile (juce::File (fromJava (env, voiceWav)), juce::File (fromJava (env, guitarWav)),
+                                                               juce::File (fromJava (env, outWav)), s, progressOf (env, progress)));
+}
 
-    const auto r = milion::mobile::renderFile (juce::File (fromJava (env, inWav)), juce::File (fromJava (env, outWav)), s, report);
-    if (r.cancelled) return toJava (env, "cancelado");
-    return toJava (env, r.ok ? "ok\n" + r.summary : "erro\n" + r.error);
+// Separa a voz do violão com a IA (modelo .msep) e grava as duas faixas.
+JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_separate (JNIEnv* env, jclass,
+    jstring model, jstring inWav, jstring voiceWav, jstring guitarWav, jobject progress)
+{
+    return resultToJava (env, milion::mobile::separateFile (juce::File (fromJava (env, model)), juce::File (fromJava (env, inWav)),
+                                                            juce::File (fromJava (env, voiceWav)), juce::File (fromJava (env, guitarWav)),
+                                                            progressOf (env, progress)));
 }
 
 // ---------------------------------------------------------------- prévia ao vivo
@@ -99,7 +146,8 @@ JNIEXPORT jboolean JNICALL Java_audio_milion_app_MilionNative_liveLoadSource (JN
 }
 
 JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetSettings (JNIEnv* env, jclass, jlong h,
-    jint mode, jstring preset, jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup)
+    jint mode, jstring preset, jboolean analyse, jboolean tune, jfloatArray macros, jfloat cleanup,
+    jboolean separate, jstring voicePreset, jstring guitarPreset, jfloat voiceDb)
 {
     auto s = live (h)->getSettings();
     s.mode = (int) mode;
@@ -113,7 +161,27 @@ JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetSettings (JNIEn
         s.presence = m[0]; s.rasp = m[1]; s.space = m[2]; s.bright = m[3]; s.control = m[4];
     }
     s.cleanup = cleanup;
+    s.separate = separate == JNI_TRUE;
+    s.voicePreset = fromJava (env, voicePreset);
+    s.guitarPreset = fromJava (env, guitarPreset);
+    s.voiceDb = voiceDb;
+    s.forceTune = s.separate;
     live (h)->setSettings (s);
+}
+
+JNIEXPORT jboolean JNICALL Java_audio_milion_app_MilionNative_liveLoadStems (JNIEnv* env, jclass, jlong h, jstring voiceWav, jstring guitarWav)
+{
+    return live (h)->loadStems (juce::File (fromJava (env, voiceWav)), juce::File (fromJava (env, guitarWav))) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveClearStems (JNIEnv*, jclass, jlong h)
+{
+    live (h)->clearStems();
+}
+
+JNIEXPORT void JNICALL Java_audio_milion_app_MilionNative_liveSetPositionHint (JNIEnv*, jclass, jlong h, jdouble ms)
+{
+    live (h)->setPositionHint ((double) ms);
 }
 
 JNIEXPORT jfloat JNICALL Java_audio_milion_app_MilionNative_liveMatchLoudness (JNIEnv*, jclass, jlong h)

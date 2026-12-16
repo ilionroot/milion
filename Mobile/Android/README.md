@@ -10,6 +10,16 @@ App para **gravar o vídeo no celular e já mixar o áudio** com o mesmo motor d
 
 A mixagem acontece depois de gravar, não ao vivo: no Android o atraso do fone atrapalharia cantar.
 
+## Separar voz e violão (IA) e afinar só a voz
+
+No modo **Voz e violão**, ligue **Separar voz e violão (IA)**:
+
+1. Na primeira vez o app baixa a IA (o mesmo modelo BS-RoFormer do Milion no computador, ~320 MB; melhor no Wi-Fi). Se a internet cair, continua de onde parou. Depois disso tudo roda no celular, sem internet.
+2. A IA separa a voz do violão. A barra mostra quanto falta; dá para continuar ouvindo a prévia enquanto isso. Deixe o app aberto (a tela não apaga sozinha). Cada vídeo só é separado uma vez.
+3. Separado, cada um ganha o seu preset (**Preset da voz** e **Preset do violão**), **Afinar a voz** afina só a voz (com a afinação do preset da voz ou uma natural, no tom que o Analisar acha na voz) e **Voz x violão** acerta quem fica na frente. A prévia toca as duas faixas pelo Milion ao vivo, e o vídeo salvo soa igual.
+
+No celular a separação usa o modo rápido (emendas de 1 s) e os pesos da IA ficam em meia precisão (metade da memória, ~320 MB); a conta é a mesma do computador.
+
 ## Instalar
 
 Baixe o `Milion-X.Y.Z-Android.apk` da [última release](https://github.com/ilionroot/milion/releases/latest) no celular, abra e permita instalar apps desta fonte quando o Android pedir.
@@ -18,6 +28,7 @@ Baixe o `Milion-X.Y.Z-Android.apk` da [última release](https://github.com/ilion
 
 - `app/src/main/cpp`: biblioteca nativa com o motor (`Source/mobile/MobileEngine.cpp`, o `MilionProcessor` do plugin sem a interface, com `MILION_HEADLESS=1`) e os módulos do JUCE.
 - `app/src/main/java/audio/milion/app`: app em Kotlin (Jetpack Compose). Câmera com CameraX; o áudio do vídeo é decodificado para WAV, mixado pelo motor e codificado em AAC de volta junto com a imagem original (sem recodificar a imagem).
+- Separação: `Source/dsp/Separation.cpp` (o mesmo do plugin) com o núcleo ARM `Source/dsp/SeparationKernelNeon.cpp`; `MobileEngine::separateFile`/`renderStems` e o modo "faixas" do `LiveEngine` (a prévia acha o ponto do vídeo comparando o som do player com o original, amostra por amostra). O modelo é baixado por `ModelStore.kt` e conferido pelo SHA-256.
 - O CI (`.github/workflows/android.yml`) compila o APK. Na main ele vai junto na release.
 - Para o celular aceitar uma versão nova por cima da antiga, o APK precisa sair sempre com a mesma chave: segredos `ANDROID_KEYSTORE_B64` (o `.jks` em base64, alias `milion`) e `ANDROID_KEYSTORE_PASSWORD`. Sem eles, o APK sai com uma chave de depuração e é preciso desinstalar antes de atualizar.
 

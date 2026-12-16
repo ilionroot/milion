@@ -3,6 +3,7 @@
 // plugin. Mexer num ajuste muda o som enquanto toca. A exportação usa a mesma configuração
 // (MobileEngine::configure), então o arquivo salvo soa como a prévia.
 #include "MobileEngine.h"
+#include "../dsp/Dynamics.h"
 #include <atomic>
 #include <mutex>
 #include <map>
@@ -42,6 +43,19 @@ public:
     void setBypass (bool b) { bypass.store (b); } // "Original": o som do vídeo, alinhado igual
     bool isBypassed() const { return bypass.load(); }
 
+    // ---- Voz e violão separados pela IA
+    // As duas faixas (WAV, mesma taxa do áudio do vídeo). Com settings.separate, a prévia toca cada
+    // faixa pelo seu Milion (voz com afinação) e soma. O som do player só serve para saber em que
+    // ponto do vídeo estamos (as faixas são a mesma gravação, amostra por amostra).
+    bool loadStems (const juce::File& voiceWav, const juce::File& guitarWav);
+    void clearStems();
+    bool hasStems() const { return stemsLoaded.load(); }
+    // Posição do player (ms), avisada pelo app depois de cada pulo: ajuda a achar o ponto nas faixas.
+    void setPositionHint (double ms) { hintMs.store (ms); }
+    // Para testes: tocando pelas faixas separadas agora?
+    bool isPlayingStems() const { return stemsActive(); }
+    juce::int64 stemPosition() const { return playPos; }
+
     // Para testes: o processador em uso.
     MilionProcessor& processor() { return *proc; }
 
@@ -71,5 +85,33 @@ private:
 
     const dsp::AnalysisResult* analysisFor (int mode);
     void reconfigure (const MixSettings& s);
+
+    // Faixas separadas (protegidas por stemLock; a thread do som só tenta travar).
+    struct Lane
+    {
+        std::unique_ptr<MilionProcessor> proc;
+        juce::int64 next = -1;              // próxima amostra da faixa a entrar no processador
+        juce::AudioBuffer<float> buf;
+    };
+    mutable std::mutex stemLock;
+    juce::AudioBuffer<float> stemVoice, stemGuitar;
+    double stemRate = 0;
+    std::atomic<bool> stemsLoaded { false };
+    std::atomic<bool> stemsWanted { false };  // settings.separate e lanes configuradas
+    Lane voiceLane, guitarLane;
+    std::map<int, dsp::AnalysisResult> stemAnalyses; // 0 voz, 1 violão
+    std::atomic<float> gainVoice { 1 }, gainGuitar { 1 }, stemTrim { 1 };
+    float measuredVoiceLufs = -70, measuredGuitarLufs = -70;
+    std::atomic<double> hintMs { -1 };
+    juce::int64 playPos = -1;                 // posição (amostra) do próximo bloco; -1 = não sei
+    dsp::Limiter limiter;                     // proteção na soma das faixas (sem antecipação)
+
+    bool stemsActive() const;
+    const dsp::AnalysisResult* stemAnalysisFor (int which);
+    void configureLanes (const MixSettings& s);
+    void updateStemGains (const MixSettings& s);
+    juce::int64 locate (const int16_t* in, int frames, int inChannels);
+    void renderLane (Lane& lane, const juce::AudioBuffer<float>& stem, juce::int64 pos, int n);
+    int processStems (const int16_t* in, int frames, int inChannels, int16_t* out, int outCapacityFrames);
 };
 } // namespace milion::mobile
