@@ -1031,6 +1031,19 @@ public:
             expectLessThan (out.getMagnitude (0, out.getNumSamples()), 0.95f, "a proteção segura o pico");
             const auto cancelled = mob::renderStems (voice, guitar, kSr, s, out, [] (float p) { return p < 0.6f; });
             expect (cancelled.cancelled && ! cancelled.ok);
+            // Salvar só a voz ou só o violão: cada um sozinho, também no volume final.
+            auto onlyV = s; onlyV.stemsOnly = 1;
+            auto onlyG = s; onlyG.stemsOnly = 2;
+            juce::AudioBuffer<float> ov, og;
+            const auto r1 = mob::renderStems (voice, guitar, kSr, onlyV, ov);
+            const auto r2 = mob::renderStems (voice, guitar, kSr, onlyG, og);
+            expect (r1.ok && r2.ok);
+            expectWithinAbsoluteError (r1.outputLufs, -14.f, 1.0f);
+            expectWithinAbsoluteError (r2.outputLufs, -14.f, 1.0f);
+            expectWithinAbsoluteError (measuredMidi (ov), 57.f, 0.15f, "só a voz (afinada)");
+            double xy = 0, xx = 0, yy = 0;
+            for (int i = 0; i < ov.getNumSamples(); ++i) { const double x = ov.getSample (0, i), y = og.getSample (0, i); xy += x * y; xx += x * x; yy += y * y; }
+            expectLessThan ((float) std::abs (xy / std::sqrt (xx * yy + 1e-20)), 0.3f, "voz e violão sozinhos não são o mesmo som");
         }
 
         beginTest ("Afinação da voz no celular: tom e escala escolhidos, e afinar à mão pelas notas"_u);
@@ -1301,6 +1314,27 @@ public:
             expectEquals (w, 2000);
             expectEquals ((int) e.stemPosition(), (int) (0.5 * kSr) + 2000);
 
+            // Ouvir só uma faixa: a outra some da prévia.
+            {
+                auto grab = [&] (int which)
+                {
+                    e.setListen (which);
+                    const int w3 = e.process (pcm.data() + (size_t) from * 2, 4000, 2, buf.data(), 8192);
+                    return std::vector<int16_t> (buf.begin(), buf.begin() + w3 * 2);
+                };
+                auto corr = [] (const std::vector<int16_t>& x, const std::vector<int16_t>& y)
+                {
+                    double xy = 0, xx = 0, yy = 0;
+                    for (size_t i = 0; i < std::min (x.size(), y.size()); ++i) { xy += (double) x[i] * y[i]; xx += (double) x[i] * x[i]; yy += (double) y[i] * y[i]; }
+                    return xy / std::sqrt (xx * yy + 1e-20);
+                };
+                const auto voiceOnly = grab (1), guitarOnly = grab (2);
+                expectEquals ((int) voiceOnly.size(), 8000);
+                expect (corr (voiceOnly, voiceOnly) > 0.99 && corr (guitarOnly, guitarOnly) > 0.99, "as duas têm som");
+                expectLessThan ((float) std::abs (corr (voiceOnly, guitarOnly)), 0.3f, "só a voz e só o violão são sons diferentes");
+                e.setListen (0);
+            }
+
             // "Original": o som do vídeo, igual.
             e.setBypass (true);
             const int w2 = e.process (pcm.data() + (size_t) from * 2, 1000, 2, buf.data(), 8192);
@@ -1341,6 +1375,35 @@ public:
                 }
                 // measuredMidi olha do 1 s até 1 s antes do fim.
                 expectWithinAbsoluteError (measuredMidi (fromPcm (o2)), 60.f, 0.15f, "segunda nota no Dó");
+            }
+
+            // Modo Voz (sem separar): afinar à mão também segue o vídeo, achando o ponto pelo som.
+            {
+                const auto sung = voiceLike (6.0, 220.f, 40.f, 3);
+                const auto srcF = dir.getChildFile ("voz-sozinha.wav");
+                expect (mob::writeWav (srcF, sung, kSr, 16));
+                mob::LiveEngine e3;
+                expect (e3.loadSource (srcF));
+                auto notes = std::make_shared<std::vector<milion::dsp::PitchNote>>();
+                milion::dsp::PitchNote n; n.start = 0.0; n.end = 3.0; n.detected = 57.4f; n.target = 57.4f; n.flatten = 1.f;
+                notes->push_back (n);
+                n.start = 3.0; n.end = 6.0; n.target = 60.f;
+                notes->push_back (n);
+                mob::MixSettings vs; vs.mode = 0; vs.analyse = false; vs.tune = true; vs.forceTune = true; vs.space = 0;
+                vs.manualTuning = true; vs.notes = notes;
+                e3.setSettings (vs);
+                e3.prepare (kSr, 4096);
+                e3.flush();
+                const auto pcm3 = toPcm (sung, 2);
+                const int start3 = (int) (3.2 * kSr), len3 = (int) (2.7 * kSr);
+                std::vector<int16_t> o3, b3 (8192 * 2);
+                for (int pos = 0; pos < len3; pos += 1000)
+                {
+                    const int k = std::min (1000, len3 - pos);
+                    const int w = e3.process (pcm3.data() + (size_t) (start3 + pos) * 2, k, 2, b3.data(), 8192);
+                    o3.insert (o3.end(), b3.begin(), b3.begin() + w * 2);
+                }
+                expectWithinAbsoluteError (measuredMidi (fromPcm (o3)), 60.f, 0.15f, "modo Voz: segunda nota no Dó");
             }
 
             // Desligar a separação volta ao caminho normal.

@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Baixar a IA que separa a voz do violão (uma vez). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Separar com o app em segundo plano: serviço com notificação e o processador acordado. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Só o Android 8/9 pede permissão para salvar na galeria. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -32,5 +38,9 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".SeparationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
     </application>
 </manifest>

@@ -15,10 +15,12 @@ A mixagem acontece depois de gravar, não ao vivo: no Android o atraso do fone a
 No modo **Voz e violão**, ligue **Separar voz e violão (IA)**:
 
 1. Na primeira vez o app baixa a IA (o mesmo modelo BS-RoFormer do Milion no computador, ~320 MB; melhor no Wi-Fi). Se a internet cair, continua de onde parou. Depois disso tudo roda no celular, sem internet.
-2. A IA separa a voz do violão. A barra mostra quanto falta; dá para continuar ouvindo a prévia enquanto isso. Deixe o app aberto (a tela não apaga sozinha). Cada vídeo só é separado uma vez.
+2. A IA separa a voz do violão. A barra mostra quanto falta; dá para continuar ouvindo a prévia enquanto isso. **Pode sair do app ou apagar a tela:** a separação continua (com uma notificação mostrando o progresso) e avisa quando terminar; tocar no aviso volta para o app. Cada vídeo só é separado uma vez.
 3. Separado, cada um ganha o seu preset (**Preset da voz** e **Preset do violão**), **Afinar a voz** afina só a voz (com a afinação do preset da voz ou uma natural, no tom que o Analisar acha na voz) e **Voz x violão** acerta quem fica na frente. A prévia toca as duas faixas pelo Milion ao vivo, e o vídeo salvo soa igual.
 
-**Afinar a voz** tem dois jeitos:
+**Ouvir na prévia:** *Tudo*, *Só a voz* ou *Só o violão*. **Salvar:** *Tudo*, *Só a voz* ou *Só o violão*, *Com o vídeo* (galeria, Filmes/Milion) ou *Só o áudio* (WAV sem perda em Música/Milion), sempre no volume das redes.
+
+**Afinar a voz** (no modo **Voz** e na voz separada do modo **Voz e violão**) tem dois jeitos:
 
 - **Automática:** escolha o **Tom** e a **Escala** (ou deixe no automático, que usa o tom que o app achou na sua voz), a **Velocidade da correção** (perto de 0 ms dá o efeito robô) e o **Humanizar**.
 - **À mão:** o **editor de notas** mostra cada nota cantada (a linha verde é o que você cantou, o bloco laranja é para onde a nota vai), com o nome das notas no teclado. Toque numa nota para ouvir; arraste para cima ou para baixo (ou use as setas) para trocar de nota, meio tom por vez. *Desligar nota* deixa aquela nota como foi cantada. *Encaixar no tom* leva todas para a nota mais perto do tom; *Como cantou* volta tudo; *Desfazer* volta o último passo. O vídeo toca com as mudanças na hora, e as notas ficam salvas para aquele vídeo.

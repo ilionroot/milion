@@ -459,12 +459,20 @@ RenderResult renderStems (const juce::AudioBuffer<float>& voice, const juce::Aud
         return [&progress, from, to] (float p) { return ! progress || progress (from + (to - from) * p); };
     };
     juce::AudioBuffer<float> outV, outG;
-    const auto rv = render (voice, sr, voiceSettings (s), outV, part (0.f, 0.5f), false);
+    // Só uma faixa: a outra nem passa pelo Milion (e entra com ganho zero).
+    const bool wantVoice = s.stemsOnly != 2, wantGuitar = s.stemsOnly != 1;
+    RenderResult rv, rg;
+    rv.ok = rg.ok = true;
+    if (wantVoice) rv = render (voice, sr, voiceSettings (s), outV, part (0.f, wantGuitar ? 0.5f : 0.95f), false);
     if (! rv.ok) return rv;
-    const auto rg = render (guitar, sr, guitarSettings (s), outG, part (0.5f, 0.95f), false);
+    if (wantGuitar) rg = render (guitar, sr, guitarSettings (s), outG, part (wantVoice ? 0.5f : 0.f, 0.95f), false);
     if (! rg.ok) return rg;
+    if (! wantVoice) { outV.setSize (2, n); outV.clear(); }
+    if (! wantGuitar) { outG.setSize (2, n); outG.clear(); }
 
-    const auto [gv, gg] = stemGains (rv.outputLufs, rg.outputLufs, s.voiceDb);
+    auto [gv, gg] = stemGains (rv.outputLufs, rg.outputLufs, s.voiceDb);
+    if (! wantVoice) gv = 0.f;
+    if (! wantGuitar) gg = 0.f;
     out.setSize (2, n);
     for (int c = 0; c < 2; ++c)
     {

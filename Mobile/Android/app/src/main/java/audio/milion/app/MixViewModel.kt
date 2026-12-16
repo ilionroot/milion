@@ -77,7 +77,17 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     var guitarPreset by mutableStateOf(prefs.getString("guitarPreset", "") ?: ""); private set
     /** Voz mais alta (+) ou mais baixa (-) que o equilíbrio padrão, em dB. */
     var voiceDb by mutableStateOf(prefs.getFloat("voiceDb", 0f)); private set
-    var sepTask by mutableStateOf<SepTask?>(null); private set
+    /** Prévia das faixas separadas: 0 = as duas, 1 = só a voz, 2 = só o violão. */
+    var listen by mutableStateOf(0); private set
+    /** O que salvar: 0 = tudo, 1 = só a voz, 2 = só o violão (só com as faixas separadas). */
+    var saveWhat by mutableStateOf(0); private set
+    /** Salvar o vídeo (true) ou só o áudio em WAV (false). */
+    var saveVideo by mutableStateOf(prefs.getBoolean("saveVideo", true)); private set
+    private var savedMime = "video/mp4"
+    private var localTask by mutableStateOf<SepTask?>(null)
+    /** Etapa da separação (a parte longa roda no Separator, que continua com o app fechado). */
+    val sepTask: SepTask? get() = Separator.task?.takeIf { sepRunning } ?: localTask
+    private var sepRunning by mutableStateOf(false)
     var sepError by mutableStateOf<String?>(null); private set
     /** As duas faixas deste vídeo estão prontas e tocando na prévia. */
     var stemsReady by mutableStateOf(false); private set
@@ -130,8 +140,14 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     private val voiceWav = File(work, "separado-voz.wav")
     private val guitarWav = File(work, "separado-violao.wav")
     private val stemsKey = File(work, "separado.txt")   // de que vídeo são as faixas
-    private val notesFile = File(work, "notas.txt")      // notas editadas (com a mesma chave)
-    private val traceFile = File(work, "curva.bin")
+    // Notas editadas (com a chave do vídeo): da voz separada ou do áudio do vídeo (modo Voz).
+    private val notesFileSep = File(work, "notas.txt")
+    private val traceFileSep = File(work, "curva.bin")
+    private val notesFileSrc = File(work, "notas-original.txt")
+    private val traceFileSrc = File(work, "curva-original.bin")
+    private var notesFile = notesFileSep
+    private var traceFile = traceFileSep
+    private var notesFor: String? = null   // de que áudio são as notas carregadas
     private var sepJob: Job? = null
     @Volatile private var sepCancel = false
     private var lastSeparated = false
@@ -164,8 +180,10 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         stemsReady = false
         sepError = null
         notesJob?.cancel()
-        notes.clear(); trace = FloatArray(0); undoStack.clear(); canUndo = false
+        notes.clear(); trace = FloatArray(0); undoStack.clear(); canUndo = false; notesFor = null
         pitchKey = -1; pitchScale = -1; tuneManual = false; detectedKey = -1; detectedScale = -1
+        listen = 0; saveWhat = 0
+        MilionNative.liveSetListen(engine, 0)
         viewModelScope.launch(engineThread) { MilionNative.liveClearStems(engine) }
         pushSettings(measure = false)
         player.setMediaItem(MediaItem.fromUri(uri))
@@ -184,6 +202,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 measureLoudness(0)
                 if (separate && mode == Mode.Both) withContext(Dispatchers.Main) { startSeparation() }
+                if (mode == Mode.Voice && tuneManual) withContext(Dispatchers.Main) { ensureNotes(keepManual = true) }
             } catch (e: Exception) {
                 message = e.message ?: "Não consegui ler o áudio do vídeo."
             } finally {
@@ -200,12 +219,13 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     fun changeSeparate(on: Boolean) {
         separate = on
         prefs.edit().putBoolean("separate", on).apply()
-        if (on) startSeparation() else sepCancel = true
+        if (on) startSeparation() else { sepCancel = true; Separator.cancel() }
         pushSettings()
     }
 
     fun cancelSeparation() {
         sepCancel = true
+        Separator.cancel()
         separate = false
         prefs.edit().putBoolean("separate", false).apply()
         pushSettings()
@@ -219,58 +239,50 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         sepCancel = false
         sepJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                if (!ModelStore.isReady(ctx)) {
-                    val stage = "Baixando a IA (só na primeira vez, 320 MB)"
-                    sepTask = SepTask(stage, ModelStore.downloaded(ctx))
-                    ModelStore.download(ctx) { p -> sepTask = SepTask(stage, p); !sepCancel }
-                }
                 // Espera o áudio do vídeo (lido ao abrir).
-                sepTask = SepTask("Preparando", 0f)
+                localTask = SepTask("Preparando", 0f)
                 while (extracted == null || !sourceWav.exists()) {
                     if (sepCancel || video != uri) return@launch
                     if (preparing == null && extracted == null) throw MediaException("Não consegui ler o áudio do vídeo.")
                     delay(200)
                 }
                 if (!(stemsKey.exists() && stemsKey.readText() == keyFor(uri) && voiceWav.exists() && guitarWav.exists())) {
-                    stemsKey.delete()
-                    val stage = "Separando a voz do violão"
-                    sepTask = SepTask(stage, 0f)
-                    val t0 = android.os.SystemClock.elapsedRealtime()
-                    val vTmp = File(work, "separando-voz.wav")
-                    val gTmp = File(work, "separando-violao.wav")
-                    notesFile.delete(); traceFile.delete()
-                    val r = MilionNative.separate(ModelStore.file(ctx).absolutePath, sourceWav.absolutePath,
-                                                  vTmp.absolutePath, gTmp.absolutePath) { p ->
-                        val elapsed = (android.os.SystemClock.elapsedRealtime() - t0) / 1000.0
-                        val left = if (p > 0.03f && elapsed > 5) (elapsed * (1 - p) / p).toInt() else null
-                        sepTask = SepTask(stage, p, left)
-                        !sepCancel && video == uri
+                    notesFileSep.delete(); traceFileSep.delete(); if (notesFor == "sep") notesFor = null
+                    // Roda fora da tela (serviço com notificação): continua com o app em segundo plano.
+                    sepRunning = true
+                    val name = uri.lastPathSegment?.substringAfterLast('/') ?: ""
+                    val r = Separator.start(ctx, keyFor(uri), name, sourceWav, voiceWav, guitarWav, stemsKey).await()
+                    sepRunning = false
+                    when (r) {
+                        is Separator.Result.Cancelled -> return@launch
+                        is Separator.Result.Failed -> throw MediaException(r.message)
+                        else -> {}
                     }
-                    if (r == "cancelado") return@launch
-                    if (!r.startsWith("ok")) throw MediaException(r.substringAfter('\n', "A separação falhou."))
-                    vTmp.renameTo(voiceWav)
-                    gTmp.renameTo(guitarWav)
-                    stemsKey.writeText(keyFor(uri))
                 }
                 if (video != uri || sepCancel) return@launch
-                sepTask = SepTask("Preparando a prévia", 1f)
+                localTask = SepTask("Preparando a prévia", 1f)
                 val ok = withContext(engineThread) { MilionNative.liveLoadStems(engine, voiceWav.absolutePath, guitarWav.absolutePath) }
                 if (!ok) throw MediaException("Não consegui abrir as faixas separadas.")
                 withContext(Dispatchers.Main) {
                     stemsReady = true
                     savedUri = null
                     pushSettings()
-                    loadVoiceNotes(keyFor(uri))
+                    ensureNotes()
                 }
-            } catch (e: ModelStore.Cancelled) {
-                // a pessoa cancelou
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 sepError = e.message ?: e.toString()
             } finally {
-                sepTask = null
+                sepRunning = false
+                localTask = null
             }
         }
     }
+
+    fun chooseListen(which: Int) { listen = which; MilionNative.liveSetListen(engine, which) }
+    fun chooseSaveWhat(which: Int) { if (which != saveWhat) { saveWhat = which; savedUri = null } }
+    fun chooseSaveVideo(on: Boolean) { if (on != saveVideo) { saveVideo = on; savedUri = null; prefs.edit().putBoolean("saveVideo", on).apply() } }
 
     fun chooseVoicePreset(name: String) { voicePreset = name; prefs.edit().putString("voicePreset", name).apply(); pushSettings() }
     fun chooseGuitarPreset(name: String) { guitarPreset = name; prefs.edit().putString("guitarPreset", name).apply(); pushSettings() }
@@ -287,7 +299,27 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     fun choosePitchScale(sc: Int) { pitchScale = sc; afterPitchChange() }
     fun changePitchSpeed(v: Float) { if (v == pitchSpeed) return; pitchSpeed = v; prefs.edit().putFloat("pitchSpeed", v).apply(); pushSettings(measure = false) }
     fun changePitchHumanize(v: Float) { if (v == pitchHumanize) return; pitchHumanize = v; prefs.edit().putFloat("pitchHumanize", v).apply(); pushSettings(measure = false) }
-    fun changeTuneManual(on: Boolean) { tuneManual = on; saveNotesSoon(); pushSettings(measure = false) }
+    fun changeTuneManual(on: Boolean) { tuneManual = on; ensureNotes(keepManual = true); saveNotesSoon(); pushSettings(measure = false) }
+
+    /** Dá para afinar à mão: modo Voz ou voz separada. */
+    val canTuneByHand get() = mode == Mode.Voice || separated
+
+    /** Carrega as notas do áudio que está sendo afinado (voz separada ou o áudio do vídeo no modo Voz). */
+    private fun ensureNotes(keepManual: Boolean = false) {
+        val uri = video ?: return
+        if (extracted == null) return
+        val want = when {
+            separated -> "sep"
+            mode == Mode.Voice -> "src"
+            else -> return
+        }
+        if (notesFor == want) return
+        notesFor = want
+        notesFile = if (want == "sep") notesFileSep else notesFileSrc
+        traceFile = if (want == "sep") traceFileSep else traceFileSrc
+        notes.clear(); trace = FloatArray(0); undoStack.clear(); canUndo = false
+        loadVoiceNotes(keyFor(uri), if (want == "sep") voiceWav else sourceWav, if (keepManual) tuneManual else null)
+    }
 
     private fun afterPitchChange() { saveNotesSoon(); pushSettings(measure = false) }
 
@@ -341,7 +373,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         notesChanged()
     }
 
-    private fun loadVoiceNotes(key: String) {
+    private fun loadVoiceNotes(key: String, audio: File, manual: Boolean? = null) {
         notesJob?.cancel()
         notesLoading = true
         notesJob = viewModelScope.launch(Dispatchers.IO) {
@@ -358,14 +390,14 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                         val tr = java.io.DataInputStream(traceFile.inputStream().buffered()).use { d -> FloatArray(d.readInt()) { d.readFloat() } }
                         withContext(Dispatchers.Main) {
                             detectedKey = h[0].toInt(); detectedScale = h[1].toInt()
-                            pitchKey = h[2].toInt(); pitchScale = h[3].toInt(); tuneManual = h[4] == "1"
+                            pitchKey = h[2].toInt(); pitchScale = h[3].toInt(); tuneManual = manual ?: (h[4] == "1")
                             notes.clear(); notes.addAll(list); trace = tr
                         }
                         loaded = true
                     }
                 }
                 if (!loaded) {
-                    val a = MilionNative.voiceNotes(voiceWav.absolutePath)
+                    val a = MilionNative.voiceNotes(audio.absolutePath)
                     val nNotes = a[2].toInt(); val nTrace = a[3].toInt()
                     val list = (0 until nNotes).map { i ->
                         val o = 4 + i * 4
@@ -401,7 +433,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun saveNotesSoon() {
         val uri = video ?: return
-        if (!stemsReady) return
+        if (notesFor == null || notesLoading) return
         val key = keyFor(uri)
         saveJob?.cancel()
         saveJob = viewModelScope.launch(Dispatchers.IO) {
@@ -473,6 +505,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt("mode", m.index).apply()
         pushSettings()
         if (m == Mode.Both && separate) startSeparation()
+        if (tuneManual) ensureNotes(keepManual = true)
     }
 
     fun choosePreset(name: String) {
@@ -498,8 +531,8 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         MilionNative.liveSetBypass(engine, original)
     }
 
-    private fun fileName(): String =
-        "Milion " + SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date()) + ".mp4"
+    private fun fileName(suffix: String, ext: String): String =
+        "Milion " + SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date()) + suffix + "." + ext
 
     /** Gera o vídeo final com os ajustes atuais (o mesmo som da prévia, no volume final) e salva na galeria. */
     fun export(then: (Uri) -> Unit = {}) {
@@ -510,6 +543,9 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         player.pause()
         val ctx = getApplication<Application>()
         val s = snapshot()
+        val what = if (s.separated) saveWhat else 0
+        val asVideo = saveVideo
+        val suffix = when (what) { 1 -> " - voz"; 2 -> " - violão"; else -> "" }
         exportJob = viewModelScope.launch(engineThread) {
             try {
                 if (extracted == null || !sourceWav.exists()) {
@@ -526,23 +562,32 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                 val result = if (s.separated)
                     MilionNative.renderStems(voiceWav.absolutePath, guitarWav.absolutePath, mixedWav.absolutePath,
                         s.voicePreset, s.guitarPreset, s.analyse, s.tune, s.macros, s.cleanup, s.voiceDb, -14f,
-                        s.pitch, s.notes, report)
+                        s.pitch, s.notes, what, report)
                 else
                     MilionNative.render(sourceWav.absolutePath, mixedWav.absolutePath, s.mode, s.preset, s.analyse, s.tune,
-                        s.macros, s.cleanup, -14f, report)
+                        s.macros, s.cleanup, -14f, s.pitch, s.notes, report)
                 if (result == "cancelado") { phase = Phase.Idle; return@launch }
                 val lines = result.split('\n', limit = 2)
                 if (lines[0] != "ok") throw MediaException(lines.getOrElse(1) { "A mixagem falhou." })
-                work.listFiles { f -> f.name.startsWith("milion-") && f.name.endsWith(".mp4") }?.forEach { it.delete() }
-                val out = File(work, "milion-${System.currentTimeMillis()}.mp4")
-                phase = Phase.Working("Juntando com a imagem", 0.8f)
-                muxVideoWithAudio(ctx, src, mixedWav, audio.startUs, out) { p -> phase = Phase.Working("Juntando com a imagem", 0.8f + 0.15f * p) }
-                phase = Phase.Working("Salvando na galeria", 0.97f)
-                val uri = withContext(Dispatchers.IO) { saveToGallery(ctx, out, fileName()) }
+                val uri: Uri
+                if (asVideo) {
+                    work.listFiles { f -> f.name.startsWith("milion-") && f.name.endsWith(".mp4") }?.forEach { it.delete() }
+                    val out = File(work, "milion-${System.currentTimeMillis()}.mp4")
+                    phase = Phase.Working("Juntando com a imagem", 0.8f)
+                    muxVideoWithAudio(ctx, src, mixedWav, audio.startUs, out) { p -> phase = Phase.Working("Juntando com a imagem", 0.8f + 0.15f * p) }
+                    phase = Phase.Working("Salvando na galeria", 0.97f)
+                    uri = withContext(Dispatchers.IO) { saveToGallery(ctx, out, fileName(suffix, "mp4")) }
+                    savedMime = "video/mp4"
+                    message = "Salvo na galeria (Filmes/Milion)"
+                } else {
+                    phase = Phase.Working("Salvando o áudio", 0.95f)
+                    uri = withContext(Dispatchers.IO) { saveAudioToMusic(ctx, mixedWav, fileName(suffix, "wav")) }
+                    savedMime = "audio/wav"
+                    message = "Áudio salvo em Música/Milion"
+                }
                 savedUri = uri
                 summary = lines.getOrElse(1) { summary }
                 phase = Phase.Idle
-                message = "Salvo na galeria (Filmes/Milion)"
                 withContext(Dispatchers.Main) { then(uri) }
             } catch (e: Exception) {
                 phase = Phase.Failed(e.message ?: e.toString())
@@ -554,10 +599,10 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
 
     fun shareIntent(uri: Uri): Intent =
         Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-            type = "video/mp4"
+            type = savedMime
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }, "Compartilhar vídeo")
+        }, if (savedMime.startsWith("audio")) "Compartilhar áudio" else "Compartilhar vídeo")
 
     // Depois de todas as propriedades (a ordem de inicialização importa).
     init { pushSettings(measure = false) }

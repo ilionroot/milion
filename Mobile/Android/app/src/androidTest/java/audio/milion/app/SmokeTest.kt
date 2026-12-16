@@ -62,7 +62,10 @@ class SmokeTest {
             val mixed = File(ctx.cacheDir, "mixado-$mode.wav")
             var last = 0f
             val r = MilionNative.render(wav.absolutePath, mixed.absolutePath, mode, "", true, true,
-                floatArrayOf(10f, 0f, 20f, 0f, 10f), 30f, -14f) { p -> last = p; true }
+                floatArrayOf(10f, 0f, 20f, 0f, 10f), 30f, -14f,
+                // Modo Voz: afinação à mão com uma nota (dó -> ré) no primeiro segundo.
+                if (mode == 0) floatArrayOf(-1f, -1f, -1f, -1f, 1f) else FloatArray(5),
+                if (mode == 0) floatArrayOf(0f, 1f, 60f, 62f, 1f) else FloatArray(0)) { p -> last = p; true }
             assertTrue("modo $mode: $r", r.startsWith("ok"))
             assertEquals(1f, last, 0.001f)
 
@@ -78,7 +81,7 @@ class SmokeTest {
 
         // Cancelar devolve "cancelado".
         val r = MilionNative.render(wav.absolutePath, File(ctx.cacheDir, "c.wav").absolutePath, 2, "", false, false,
-            FloatArray(5), 0f, -14f) { p -> p < 0.1f }
+            FloatArray(5), 0f, -14f, FloatArray(5), FloatArray(0)) { p -> p < 0.1f }
         assertEquals("cancelado", r)
     }
 
@@ -101,7 +104,7 @@ class SmokeTest {
 
         val out = File(ctx.cacheDir, "sep-mix.wav")
         val m = MilionNative.renderStems(voz.absolutePath, violao.absolutePath, out.absolutePath, "", "", true, true,
-            floatArrayOf(0f, 0f, 20f, 0f, 0f), 0f, 2f, -14f, floatArrayOf(9f, 1f, 30f, 40f, 0f), FloatArray(0)) { true }
+            floatArrayOf(0f, 0f, 20f, 0f, 0f), 0f, 2f, -14f, floatArrayOf(9f, 1f, 30f, 40f, 0f), FloatArray(0), 0) { true }
         assertTrue(m, m.startsWith("ok"))
         assertTrue(out.length() > 48000 * 4)
 
@@ -110,7 +113,7 @@ class SmokeTest {
         assertTrue(notas.size >= 4)
         assertEquals(notas.size, 4 + notas[2].toInt() * 4 + notas[3].toInt() * 2)
         val manual = MilionNative.renderStems(voz.absolutePath, violao.absolutePath, out.absolutePath, "", "", false, true,
-            FloatArray(5), 0f, 0f, -14f, floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f)) { true }
+            FloatArray(5), 0f, 0f, -14f, floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f), 1) { true }
         assertTrue(manual, manual.startsWith("ok"))
 
         // Prévia ao vivo pelas faixas.
@@ -123,6 +126,8 @@ class SmokeTest {
             MilionNative.livePrepare(h, 48000, 8192)
             val inBuf = java.nio.ByteBuffer.allocateDirect(4096 * 4).order(java.nio.ByteOrder.nativeOrder())
             val outBuf = java.nio.ByteBuffer.allocateDirect(8192 * 4).order(java.nio.ByteOrder.nativeOrder())
+            assertEquals(4096, MilionNative.liveProcess(h, inBuf, 4096, 2, outBuf, 8192))
+            MilionNative.liveSetListen(h, 2)
             assertEquals(4096, MilionNative.liveProcess(h, inBuf, 4096, 2, outBuf, 8192))
         } finally {
             MilionNative.liveDestroy(h)
