@@ -91,20 +91,24 @@ class SmokeTest {
         lateinit var vm: MixViewModel
         inst.runOnMainSync {
             vm = MixViewModel(ctx.applicationContext as android.app.Application)
+            vm.player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF // o vídeo de teste tem 4 s
             vm.open(Uri.fromFile(video))
         }
-        Thread.sleep(6000)
+        Thread.sleep(2500)
         var position = 0L
         var error: Exception? = null
         inst.runOnMainSync {
             vm.chooseMode(Mode.Voice)
             vm.setValue(2, 50f) // Espaço ao vivo
             vm.toggleBypass(true); vm.toggleBypass(false)
-            position = vm.player.currentPosition
             error = vm.player.playerError
         }
-        Thread.sleep(2000)
-        inst.runOnMainSync { if (error == null) error = vm.player.playerError }
+        Thread.sleep(1500)
+        inst.runOnMainSync {
+            if (error == null) error = vm.player.playerError
+            position = if (vm.player.playbackState == androidx.media3.common.Player.STATE_ENDED) 4000 else vm.player.currentPosition
+        }
+        Thread.sleep(3000)
         assertEquals("erro no player: $error", null, error)
         assertTrue("o vídeo não andou ($position ms)", position > 500)
         assertTrue("a análise não terminou", vm.preparing == null)
