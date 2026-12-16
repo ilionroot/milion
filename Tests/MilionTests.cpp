@@ -12,6 +12,7 @@
 #include "../Source/ui/Help.h"
 #include "../Source/ui/MicMenu.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/mobile/MobileEngine.h"
 
 namespace
 {
@@ -852,6 +853,128 @@ public:
             expect (foundOn, "o botão Voz e violão deve aparecer aceso"_u);
             expect (! harmVisible, "a aba Harmonias some no modo voz e violão");
             expect (! me->getStudioStrip().chip (0)->isVisible(), "a afinação some da cadeia");
+        }
+    }
+};
+
+// Motor do app de celular: mixa o áudio do vídeo depois de gravar.
+class MobileEngineTests : public juce::UnitTest
+{
+public:
+    MobileEngineTests() : juce::UnitTest ("App de celular: motor de mixagem"_u, "Milion") {}
+    static juce::AudioBuffer<float> sine (double seconds, float hz, float amp, int channels = 1)
+    {
+        const int n = (int) (seconds * kSr);
+        juce::AudioBuffer<float> b (channels, n);
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < n; ++i) b.setSample (c, i, amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / kSr));
+        return b;
+    }
+    void runTest() override
+    {
+        namespace mob = milion::mobile;
+        beginTest ("Volume integrado (LUFS) bate com a referência da BS.1770"_u);
+        {
+            // Seno de 1 kHz a -20 dBFS nos dois canais = -20 LUFS (±0,1 pela norma).
+            const auto s = sine (5.0, 1000.f, juce::Decibels::decibelsToGain (-20.f), 2);
+            expectWithinAbsoluteError (mob::integratedLufs (s, kSr), -20.f, 0.15f);
+            const auto m = sine (5.0, 1000.f, juce::Decibels::decibelsToGain (-20.f), 1);
+            expectWithinAbsoluteError (mob::integratedLufs (m, kSr), -23.f, 0.15f); // um canal só: 3 dB a menos
+            juce::AudioBuffer<float> silence (2, (int) kSr * 2); silence.clear();
+            expectEquals (mob::integratedLufs (silence, kSr), -70.f);
+        }
+
+        beginTest ("Lista de presets por modo"_u);
+        {
+            for (int mode : { 0, 1, 2 })
+            {
+                const auto l = mob::presetsForMode (mode);
+                expect (! l.isEmpty());
+                for (auto& e : l) expectEquals (juce::StringArray::fromTokens (e, "\t", "").size(), 3, e);
+            }
+            expect (mob::presetsForMode (2)[0].startsWith ("Voz e violão\t"_u));
+            expect (mob::presetsForMode (1)[0].startsWith ("Violão\t"_u));
+        }
+
+        beginTest ("Mixa nos três modos: mesmo tamanho, alinhado, no volume certo e sem estourar"_u);
+        {
+            const auto in = voiceLike (6.0);
+            for (int mode : { 0, 1, 2 })
+            {
+                mob::MixSettings s; s.mode = mode; s.analyse = true;
+                juce::AudioBuffer<float> out;
+                float last = -1; bool monotonic = true;
+                const auto r = mob::render (in, kSr, s, out, [&] (float p) { monotonic &= p >= last; last = p; return true; });
+                expect (r.ok, r.error);
+                expectEquals (out.getNumChannels(), 2);
+                expectEquals (out.getNumSamples(), in.getNumSamples());
+                expect (allFinite (out));
+                expect (monotonic && last == 1.f, "progresso vai de 0 a 1");
+                expectWithinAbsoluteError (r.outputLufs, -14.f, 1.0f, "modo " + juce::String (mode));
+                expectLessThan (out.getMagnitude (0, out.getNumSamples()), 0.95f, "a proteção segura o pico");
+                expect (r.summary.contains ("LUFS"));
+            }
+        }
+
+        beginTest ("Sem atraso: o som mixado começa junto com o vídeo"_u);
+        {
+            // Um estalo em 1 s: na saída ele tem de estar em 1 s (latência descontada).
+            juce::AudioBuffer<float> in (1, (int) (3 * kSr)); in.clear();
+            const auto v = voiceLike (3.0);
+            for (int i = 0; i < in.getNumSamples(); ++i) in.setSample (0, i, 0.05f * v.getSample (0, i));
+            for (int i = 0; i < 64; ++i) in.setSample (0, (int) kSr + i, 0.9f * (i % 2 == 0 ? 1.f : -1.f));
+            mob::MixSettings s; s.mode = 2; s.analyse = false; s.space = 0; s.preset = "Voz e Violão - Natural"_u;
+            juce::AudioBuffer<float> out;
+            const auto r = mob::render (in, kSr, s, out);
+            expect (r.ok);
+            int peakAt = 0; float best = 0;
+            for (int i = (int) (0.5 * kSr); i < (int) (1.5 * kSr); ++i)
+                if (std::abs (out.getSample (0, i)) > best) { best = std::abs (out.getSample (0, i)); peakAt = i; }
+            expectWithinAbsoluteError (peakAt, (int) kSr + 32, (int) (0.005 * kSr), "o estalo sai no mesmo lugar (±5 ms)");
+        }
+
+        beginTest ("Afinação desligada fora da voz sozinha e quando a pessoa não quer"_u);
+        {
+            // Voz desafinada 40 cents: no modo Voz e violão ela tem de continuar desafinada.
+            const auto in = voiceLike (4.0, 220.f, 40.f);
+            mob::MixSettings s; s.mode = 2; s.analyse = false;
+            juce::AudioBuffer<float> out;
+            expect (mob::render (in, kSr, s, out).ok);
+            expectWithinAbsoluteError (measuredMidi (out), measuredMidi (in), 0.15f);
+        }
+
+        beginTest ("Cancelar para no meio e avisa"_u);
+        {
+            const auto in = voiceLike (4.0);
+            mob::MixSettings s;
+            juce::AudioBuffer<float> out;
+            const auto r = mob::render (in, kSr, s, out, [] (float p) { return p < 0.2f; });
+            expect (! r.ok && r.cancelled);
+        }
+
+        beginTest ("Arquivo WAV de ida e volta"_u);
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-mobile-teste");
+            dir.createDirectory();
+            const auto inF = dir.getChildFile ("in.wav"), outF = dir.getChildFile ("out.wav");
+            inF.deleteFile();
+            {
+                const auto in = voiceLike (3.0);
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (inF), kSr, 2, 16, {}, 0));
+                expect (w != nullptr);
+                if (w != nullptr) w->writeFromAudioSampleBuffer (in, 0, in.getNumSamples());
+            }
+            mob::MixSettings s; s.mode = 0; s.tune = false;
+            const auto r = mob::renderFile (inF, outF, s);
+            expect (r.ok, r.error);
+            juce::AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (outF));
+            expect (rd != nullptr);
+            if (rd != nullptr) { expectEquals ((int) rd->lengthInSamples, (int) (3.0 * kSr)); expectEquals ((int) rd->numChannels, 2); }
+            const auto bad = mob::renderFile (dir.getChildFile ("nao-existe.wav"), outF, s);
+            expect (! bad.ok && bad.error.isNotEmpty());
+            dir.deleteRecursively();
         }
     }
 };
@@ -5024,6 +5147,7 @@ static WindowAndHelpTests windowAndHelpTests;
 static NullTests nullTests;
 static ModeTests modeTests;
 static BothModeTests bothModeTests;
+static MobileEngineTests mobileEngineTests;
 static PitchTests pitchTests;
 static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;

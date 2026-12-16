@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone: um "M" em barras de medidor, laranja brasa sobre grafite. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFF6A2B" android:pathData="M34,72 L34,38 Q34,34 38,34 L40,34 Q44,34 44,38 L44,72 Q44,74 42,74 L36,74 Q34,74 34,72 Z" />
+    <path android:fillColor="#FFFF6A2B" android:pathData="M49,72 L49,50 Q49,46 53,46 L55,46 Q59,46 59,50 L59,72 Q59,74 57,74 L51,74 Q49,74 49,72 Z" />
+    <path android:fillColor="#FFFF6A2B" android:pathData="M64,72 L64,38 Q64,34 68,34 L70,34 Q74,34 74,38 L74,72 Q74,74 72,74 L66,74 Q64,74 64,72 Z" />
+</vector>

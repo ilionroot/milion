@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
-#include "PluginEditor.h"
+#if ! MILION_HEADLESS
+ #include "PluginEditor.h"
+#endif
 #include "Presets.h"
 
 using namespace milion;
@@ -1332,7 +1334,12 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MilionProcessor(); }
 
+#if MILION_HEADLESS
+// App de celular: só o motor de áudio (a tela é do app).
+juce::AudioProcessorEditor* MilionProcessor::createEditor() { return nullptr; }
+#else
 juce::AudioProcessorEditor* MilionProcessor::createEditor() { return new MilionEditor (*this); }
+#endif
 
 juce::File MilionProcessor::cabIrFolder()
 {
