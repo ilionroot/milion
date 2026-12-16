@@ -284,6 +284,32 @@ void PitchEditor::setRecording (bool shouldRecord)
     repaint();
 }
 
+void PitchEditor::loadVoice (const float* mono, int numSamples, double sampleRate)
+{
+    proc.stopPreview();
+    proc.capture.loadAudio (mono, numSamples, sampleRate, 0.0);
+    trace.clear();
+    live.clear(); // o histórico ao vivo era de outra gravação
+    lastCaptureSize = 0;
+    if (proc.capture.hasAudio())
+    {
+        auto frames = dsp::PYin::analyse (mono, numSamples, sampleRate, 0.0);
+        for (const auto& f : frames) proc.capture.push (f.time, f.midi, f.rms); // a curva volta ao reabrir a janela
+        lastCaptureSize = proc.capture.size();
+        trace = dsp::cleanPitchTrace (std::move (frames));
+    }
+    auto fresh = segment (trace);
+    pushUndo();
+    {
+        const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
+        proc.notes.notes = std::move (fresh);
+    }
+    viewStart = 0.0;
+    selected.clear();
+    if (onSelectionChanged) onSelectionChanged();
+    repaint();
+}
+
 void PitchEditor::clearAll()
 {
     proc.stopPreview();

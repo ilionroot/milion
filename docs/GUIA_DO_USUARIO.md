@@ -266,6 +266,27 @@ A entrada e a saída de cada trecho têm uma rampa curta (25 ms), sem clique. Os
 
 As vozes entram logo depois da afinação e passam pelo EQ, compressor, de-esser e efeitos junto com a voz principal, então soam na mesma sala. Ligar as harmonias **não aumenta a latência**. Presets prontos: categoria **Harmonias** (*Coro em 3ª e 5ª*, *Gospel em Bloco*, *Oitava Abaixo*). Se a afinação estiver ligada, as vozes seguem a nota já corrigida; se estiver desligada, seguem a sua voz como ela é, mas sempre caem na nota certa da escala.
 
+## Aba Separar (voz e violão com IA)
+
+Para quando a voz e o violão foram gravados juntos (no mesmo microfone, num vídeo de celular, num ensaio) e você quer mexer só na voz, por exemplo **afinar**.
+
+![Aba Separar](images/separar.png)
+
+1. Clique em **Abrir áudio…** e escolha a gravação (WAV, AIFF, FLAC, MP3 ou M4A, até 20 minutos).
+2. Na primeira vez, o Milion baixa o modelo de IA (~320 MB) para `Música/Milion/Modelos`. Depois disso tudo roda no seu computador, sem internet.
+3. A IA separa em duas faixas, **Voz** e **Violão**. A barra mostra o progresso e o tempo que falta; **Cancelar** para no meio. As duas faixas ficam em `Música/Milion/Separações/<nome do áudio>` como `Voz.wav` e `Violão.wav`. Somadas, elas dão exatamente o áudio original (o violão é "tudo o que não é voz").
+4. **Tocar** toca as duas juntas. Cada faixa tem **volume**, **Mudo** e **Solo**; clique na forma de onda para pular para aquele ponto.
+5. **Afinar a voz** leva a voz para a tela **Afinação** (passa para o modo Voz, se precisar), com as notas já detectadas e o modo Manual ligado. Arraste as notas como sempre; ao clicar na régua para ouvir, o **violão toca junto** (a chave *Violão junto na prévia* e o volume ficam acima do piano-roll). Clicar de novo em *Afinar a voz* volta para a mesma voz sem perder as edições.
+6. **Exportar voz afinada** grava na pasta da separação a `Voz afinada.wav` e a `Mix com a voz afinada.wav` (voz afinada + violão, com os volumes das faixas na aba Separar).
+
+![Voz separada na Afinação](images/separar-afinacao.png)
+
+**Qualidade máxima (mais lenta):** ligada, cada trecho de 8 s é ouvido duas vezes pela IA, o que limpa um pouco mais as emendas; desligada, leva perto da metade do tempo. No Mac (Apple Silicon) uma música de 3 minutos leva alguns minutos; em computadores sem placa de vídeo dedicada a separação usa só o processador e pode demorar mais. A separação continua mesmo com a janela do Milion fechada.
+
+**Na DAW:** arraste `Voz.wav` e `Violão.wav` para duas faixas e coloque o Milion na voz. Se a voz começar no início do projeto (0:00), as notas editadas na aba Afinação valem também na DAW.
+
+**Abrir separação salva…** abre de novo uma pasta separada antes, sem rodar a IA outra vez.
+
 ## Aba Referência
 
 Para deixar a sua faixa com a sonoridade de outra gravação (uma voz ou violão de que você gosta):

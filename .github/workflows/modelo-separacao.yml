@@ -1,0 +1,64 @@
+# Publica o modelo de IA da aba Separar (release "modelo-separacao-v1").
+# Roda à mão (Actions > Modelo de separação > Run workflow) e quando este arquivo muda; se a release
+# já tem o arquivo, não faz nada. Baixa o checkpoint original do
+# BS-RoFormer (Ultimate Vocal Remover), converte para .msep (float16) e confere o SHA-256 que o
+# Milion espera (SeparationSession::modelSha256) antes de publicar.
+name: Modelo de separação
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/modelo-separacao.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    env:
+      CKPT_URL: https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt
+      ARQUIVO: milion-voz-bsroformer-v1.msep
+      SHA256: 5700b88c5ce3d8fe632b399d18fbf6a02d5567acaa53740e06ea7339d986d0a8
+      TAG: modelo-separacao-v1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Já publicado?
+        id: existe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$ARQUIVO"; then
+            echo "pronto=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.existe.outputs.pronto != '1'
+        with:
+          python-version: '3.12'
+
+      - name: PyTorch (CPU) e numpy
+        if: steps.existe.outputs.pronto != '1'
+        run: pip install --index-url https://download.pytorch.org/whl/cpu torch && pip install numpy
+
+      - name: Baixar e converter
+        if: steps.existe.outputs.pronto != '1'
+        run: |
+          curl -sSL -o modelo.ckpt "$CKPT_URL"
+          python Tools/separacao/converter_modelo.py modelo.ckpt "$ARQUIVO"
+          echo "$SHA256  $ARQUIVO" | sha256sum -c -
+
+      - name: Publicar a release
+        if: steps.existe.outputs.pronto != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ARQUIVO" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$ARQUIVO" --repo "$GITHUB_REPOSITORY" --latest=false \
+              --title "Modelo de IA: separar voz e violão (v1)" \
+              --notes "Pesos usados pela aba Separar do Milion (baixados sozinhos na primeira separação). BS-RoFormer model_bs_roformer_ep_317_sdr_12.9755 (viperx / Ultimate Vocal Remover), convertido para float16 com Tools/separacao/converter_modelo.py. SHA-256: $SHA256"
+          fi

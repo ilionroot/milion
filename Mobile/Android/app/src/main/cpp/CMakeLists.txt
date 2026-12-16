@@ -29,7 +29,7 @@ target_include_directories(cpufeatures PUBLIC "${ANDROID_NDK}/sources/android/cp
 
 set(JUCE_MODULES juce_core juce_events juce_data_structures juce_graphics juce_gui_basics juce_gui_extra
                  juce_audio_basics juce_audio_devices juce_audio_formats juce_audio_processors
-                 juce_audio_processors_headless juce_dsp)
+                 juce_audio_processors_headless juce_cryptography juce_dsp)
 
 add_library(juce_jni SHARED
     MilionJni.cpp
@@ -38,6 +38,9 @@ add_library(juce_jni SHARED
     "${REPO_ROOT}/Source/Parameters.cpp"
     "${REPO_ROOT}/Source/PluginProcessor.cpp"
     "${REPO_ROOT}/Source/Presets.cpp"
+    "${REPO_ROOT}/Source/SeparationSession.cpp"
+    "${REPO_ROOT}/Source/dsp/Separation.cpp"
+    "${REPO_ROOT}/Source/dsp/SeparationKernel.cpp"
     "${M}/juce_core/juce_core.cpp"
     "${M}/juce_core/juce_core_CompilationTime.cpp"
     "${M}/juce_events/juce_events.cpp"
@@ -58,6 +61,7 @@ add_library(juce_jni SHARED
     "${M}/juce_audio_processors_headless/juce_audio_processors_headless.cpp"
     "${M}/juce_audio_processors_headless/juce_audio_processors_headless_ara.cpp"
     "${M}/juce_audio_processors_headless/juce_audio_processors_headless_lv2_libs.cpp"
+    "${M}/juce_cryptography/juce_cryptography.cpp"
     "${M}/juce_dsp/juce_dsp.cpp")
 
 target_include_directories(juce_jni PRIVATE "${M}" "${REPO_ROOT}/Source"

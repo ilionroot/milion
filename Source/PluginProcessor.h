@@ -17,6 +17,7 @@
 #include "dsp/Macros.h"
 #include "dsp/Rider.h"
 #include "MicLibrary.h"
+#include "SeparationSession.h"
 
 class MilionProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::ValueTree::Listener
 {
@@ -102,6 +103,17 @@ public:
     bool manualTuningActive() const { return choice (milion::id::pitchMode) == 1; }
     void useManualTuning();
     bool loadUserPresetFile (const juce::File& f);
+    // Aba Separar (voz e violão com IA). Fica no processador: a separação continua com a janela fechada.
+    milion::SeparationSession separation;
+    // Separação cuja voz está na Afinação agora (nullptr = a voz guardada veio da gravação na DAW).
+    std::shared_ptr<const milion::Stems> stemsInPitch;
+    // Violão separado tocando junto na prévia da Afinação (nullptr tira).
+    void setPreviewBacking (std::shared_ptr<const juce::AudioBuffer<float>> b, double sr) { preview.setBacking (std::move (b), sr, 0.0); }
+    bool hasPreviewBacking() const { return preview.hasBacking(); }
+    void setPreviewBackingGain (float g) { preview.backingGain.store (g); }
+    float getPreviewBackingGain() const { return preview.backingGain.load(); }
+    // A voz guardada na Afinação com as correções das notas (mono, do começo ao fim do áudio guardado).
+    bool renderTunedVoice (juce::AudioBuffer<float>& out);
     std::atomic<bool> hostPlaying { false };
     std::atomic<bool> musicSeen { false }; // chegou música pela entrada lateral (sidechain)
     // Posição da DAW em tempos (semínimas) e fórmula de compasso, para a linha do tempo das harmonias.

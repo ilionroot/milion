@@ -1,6 +1,7 @@
 // Gera as capturas de tela do README e do guia: MilionRender shots <pasta>
 // No Linux sem tela, rode com xvfb-run (ex.: xvfb-run -s "-screen 0 1920x1080x24" ./MilionRender shots docs/images).
 // Toca uma voz (ou violão) sintética em tempo real para os medidores, o analisador e a afinação terem o que mostrar.
+#include "../Source/SeparationSession.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -322,6 +323,62 @@ int runShots (const juce::File& dir)
     click (editor, "Mix");
     wait (2500);
     save (editor, dir, "violao");
+
+    // 9) Separar: duas faixas (voz e violão sintéticos, como se tivessem vindo da IA)
+    if (auto* me = dynamic_cast<MilionEditor*> (&editor))
+    {
+        head.playing = false;
+        const double sr = 44100.0;
+        const int n = (int) (sr * 24.0);
+        juce::AudioBuffer<float> voz (2, n), vio (2, n);
+        voz.clear(); vio.clear();
+        juce::Random rnd (5);
+        const double notes[] = { 57, 59, 60, 62, 60, 59, 57, 55, 57, 60, 64, 62 };
+        for (int k = 0; k < 12; ++k) // frases cantadas de 1,6 s com pausas
+        {
+            const int a = (int) (sr * (0.6 + k * 1.9)), len = (int) (sr * 1.5);
+            const double hz = 440.0 * std::pow (2.0, (notes[k] - 69.0) / 12.0);
+            double ph = 0;
+            for (int i = 0; i < len && a + i < n; ++i)
+            {
+                const double env = std::sin (juce::MathConstants<double>::pi * i / len);
+                double v = 0;
+                for (int h = 1; h <= 6; ++h) v += std::sin (ph * h) / h;
+                ph += 2.0 * juce::MathConstants<double>::pi * hz * (1.0 + 0.004 * std::sin (i / sr * 33.0)) / sr;
+                for (int c = 0; c < 2; ++c) voz.setSample (c, a + i, (float) (0.32 * env * v));
+            }
+        }
+        for (int beat = 0; beat * (int) (sr * 0.62) < n; ++beat) // batida do violão
+        {
+            const int a = beat * (int) (sr * 0.62);
+            const float amp = (beat % 2 == 0) ? 0.30f : 0.16f;
+            for (int i = 0; i < (int) (sr * 0.6) && a + i < n; ++i)
+            {
+                const double t = i / sr, env = std::exp (-t * 6.0);
+                const double v = std::sin (2 * juce::MathConstants<double>::pi * 110 * t) + 0.6 * std::sin (2 * juce::MathConstants<double>::pi * 165 * t)
+                               + 0.4 * std::sin (2 * juce::MathConstants<double>::pi * 220 * t) + 0.05 * (rnd.nextFloat() * 2 - 1);
+                for (int c = 0; c < 2; ++c) vio.addSample (c, a + i, (float) (amp * env * v));
+            }
+        }
+        const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-shots-separacao");
+        tmp.deleteRecursively();
+        milion::SeparationSession::writeWav (tmp.getChildFile ("Voz.wav"), voz, sr);
+        milion::SeparationSession::writeWav (tmp.getChildFile ("Violão.wav"_u), vio, sr);
+        juce::String err;
+        if (proc.separation.openFolder (tmp, err))
+        {
+            me->showPage (MilionEditor::SeparatePage);
+            wait (800);
+            me->getSeparatePage().getPlayer().seek (7.3);
+            wait (800);
+            save (editor, dir, "separar");
+            me->tuneSeparatedVoice();
+            wait (1500);
+            save (editor, dir, "separar-afinacao");
+        }
+        else std::cerr << "separacao: " << err << "\n";
+        tmp.deleteRecursively();
+    }
 
     player.stopThread (2000);
     proc.setPlayHead (nullptr);

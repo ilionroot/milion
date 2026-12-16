@@ -26,6 +26,7 @@
 | 🪄 **Modo "um botão"** | Aba **Simples**: cinco botões grandes (Presença, Rouquidão, Espaço, Brilho, Controle) que mexem na cadeia inteira de uma vez, por cima do preset. |
 | 🧠 **Botão Analisar** | Ouve 10 s da faixa e ajusta sozinho filtro de graves, ressonâncias (abafado, nasal, boom), de-esser, compressor, ruído e até o tom da afinação. Tem **Desfazer**. |
 | 🎚️ **Referência** | Carregue o áudio de uma voz ou violão com o som que você quer: o Milion compara com a sua faixa e cria um EQ de 27 faixas, além de ajustar compressão, ambiente, largura e "S" para chegar perto. |
+| ✂️ **Separar voz e violão (IA)** | Aba **Separar**: abre uma gravação com voz e violão juntos e divide em duas faixas com IA (BS-RoFormer), no seu computador. Toque as duas com volume, mudo e solo, leve a voz para a **Afinação** (com o violão junto na prévia) e exporte a voz afinada e a mix. |
 | 🎯 **Afinação automática e manual** | Tom e escala, velocidade, humanizar, tolerância, vibrato, formante. No modo manual você grava a melodia e arrasta as notas num piano-roll, com **Desfazer/Refazer**, o macro **Corrigir centro** e **prévia** que toca direto na saída do computador. |
 | 🎶 **Harmonias automáticas** | Até 3 vozes extras no tom (3ª, 5ª, oitava...), cada uma com volume, pan, formante e humanizar. Modo MIDI opcional: as notas do teclado definem as vozes. |
 | 🎚️ **Estúdio: telas dedicadas** | Aba **Estúdio** com telas grandes para EQ, afinação, compressor, de-esser, delay e reverb, na ordem do som. Mesmos ajustes da aba Mix, com histórico e medidores ao vivo. |
@@ -79,6 +80,14 @@
   <tr>
     <td align="center"><sub>Estúdio, Afinação: automático ou nota por nota</sub></td>
     <td align="center"><sub>Aba Harmonias: até 3 vozes extras no tom</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/separar.png" alt="Aba Separar com as faixas Voz e Violão"></td>
+    <td><img src="docs/images/separar-afinacao.png" alt="Voz separada na Afinação com o violão junto"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Aba Separar: voz e violão em duas faixas, com IA</sub></td>
+    <td align="center"><sub>A voz separada na Afinação, com o violão junto na prévia</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/violao.png" alt="Modo Violão/Guitarra com o bloco Amp"></td>
@@ -141,5 +150,7 @@ Quer contribuir? Leia o **[guia de desenvolvimento](docs/DESENVOLVIMENTO.md)**: 
 ## 📄 Licença
 
 Milion é software livre sob a **[GNU AGPL v3](LICENSE)**. Ele usa o framework [JUCE](https://juce.com) na sua licença AGPLv3; distribuir uma versão de código fechado exigiria uma licença comercial do JUCE.
+
+A separação de voz usa os pesos do modelo BS-RoFormer *model_bs_roformer_ep_317_sdr_12.9755* (treinado por viperx e distribuído pelo projeto [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)), convertidos para o formato do Milion com `Tools/separacao/converter_modelo.py`. O arquivo é baixado na primeira separação; ele não faz parte do instalador.
 
 Os presets "estilo …" são inspirados em estéticas de produção e não têm relação oficial com os artistas citados.

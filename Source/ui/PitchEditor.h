@@ -23,6 +23,9 @@ public:
 
     // Ações dos botões laterais.
     void setRecording (bool shouldRecord);
+    // Põe um áudio inteiro (ex.: a voz separada) como a gravação da melodia, começando no tempo 0,
+    // e troca todas as notas pelas detectadas nele (dá para desfazer).
+    void loadVoice (const float* mono, int numSamples, double sampleRate);
     bool isRecording() const { return proc.capture.armed.load(); }
     void clearAll();
     void snapToScale();

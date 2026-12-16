@@ -12,6 +12,7 @@
 #include "ui/Protection.h"
 #include "ui/WindowSize.h"
 #include "ui/Studio.h"
+#include "ui/SeparatePage.h"
 
 class MilionEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -72,15 +73,19 @@ private:
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "◀"_u }, nextButton { "▶"_u }, saveButton { "Salvar" };
     juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, bothButton { "Voz e violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer ajuste" };
-    milion::ui::TabButton simpleTab { "Simples" }, mixTab { "Mix" }, studioTab { "Estúdio"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
+    milion::ui::TabButton simpleTab { "Simples" }, mixTab { "Mix" }, studioTab { "Estúdio"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u }, sepTab { "Separar" };
     int tabSepX[2] { -1, -1 }; // separadores entre os grupos de abas (desenhados no paint)
 public:
     // Páginas da janela. As do Estúdio (EQ, Afinação e as telas dos módulos) ficam embaixo da faixa Cadeia.
     enum Page { MixPage = 0, PitchPage = 1, RefPage = 2, SimplePage = 3, HarmPage = 4, EqPage = 5,
-                CompPage = 6, DeEsserPage = 7, DelayPage = 8, ReverbPage = 9 };
+                CompPage = 6, DeEsserPage = 7, DelayPage = 8, ReverbPage = 9, SeparatePage = 10 };
     void showPage (int page);
     int getPage() const { return page; }
-    static bool isStudioPage (int pg) { return pg == PitchPage || pg == EqPage || pg >= CompPage; }
+    static bool isStudioPage (int pg) { return pg == PitchPage || pg == EqPage || (pg >= CompPage && pg <= ReverbPage); }
+    // Aba Separar: leva a voz separada para a Afinação e exporta a voz afinada (públicos para os testes).
+    void tuneSeparatedVoice();
+    void exportTunedVoice();
+    milion::ui::SeparatePage& getSeparatePage() { return separatePage; }
     milion::ui::StudioStrip& getStudioStrip() { return studioStrip; }
     milion::ui::StudioScreen* getStudioScreen (int pg) const;
     juce::Button& getStudioTab() { return studioTab; }
@@ -163,6 +168,12 @@ private:
     juce::Label analyzerLabel;
     juce::TextButton eqResetButton { "Zerar bandas" };
     void resetVisualEq();
+
+    // Página Separar
+    milion::ui::SeparatePage separatePage;
+    // Violão junto na prévia da Afinação (quando a voz veio da aba Separar).
+    juce::ToggleButton backingToggle;
+    juce::Slider backingVolume;
 
     juce::String analysisSummary;
     int page = 0;

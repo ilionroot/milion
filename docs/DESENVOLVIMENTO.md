@@ -63,7 +63,12 @@ Source/
     EqGraph.h             # gráfico do EQ (Estúdio): pontos arrastáveis (bandas livres + EQs da aba Mix) e espectro
     OneKnobPage.h         # aba Simples (modo "um botão")
     Studio.h              # aba Estúdio: faixa Cadeia, telas dos módulos, ladrilhos de escolha, histórico e medidores
+    SeparatePage.h        # aba Separar: faixas Voz e Violão (forma de onda, volume, mudo, solo) e botões
+  SeparationSession.h/.cpp # aba Separar: baixar o modelo, separar numa thread, gravar/abrir as faixas, tocar
+  dsp/Separation.h/.cpp   # rede BS-RoFormer (só inferência), STFT/iSTFT, emendas e troca de taxa
+  dsp/SeparationKernel*.cpp # multiplicação de matrizes (genérica e AVX2/FMA; no Mac usa o Accelerate)
 Tools/Render.cpp          # MilionRender: renderiza um WAV pela cadeia (testes offline)
+Tools/separacao/          # converter o modelo (.ckpt -> .msep) e gerar a referência do teste da separação
 Tools/Shots.cpp           # MilionRender shots: gera as capturas de tela de docs/images
 scripts/make_installer.sh # gera dist/Milion-<versão>.pkg
 installer/                # distribution.xml e recursos do instalador
@@ -94,6 +99,7 @@ flowchart LR
 - **Referência** (`dsp/Match.h`): `SoundProfile::analyse` tira o retrato (espectro em 1/3 de oitava normalizado, dinâmica, ambiente, correlação, sibilância) da referência e de 20 s da faixa capturados antes da modulação/delay/reverb. `matchCurve` calcula a diferença suavizada com zona morta de 0,75 dB, e `MatchEq` ajusta iterativamente os 27 picos para a soma bater com a curva. `MILION_REF=arquivo.wav` no `MilionRender` testa tudo offline.
 - **Afinação**: `YinDetector` (detecção), `PitchCorrector` (decide o deslocamento: escala, tolerância, humanizar, vibrato ou notas manuais) e `PitchEngine` (PSOLA com marcas alinhadas aos pulsos glotais). Com intensidade 0 a saída é idêntica à entrada (teste nulo).
 - **Harmonias** (`dsp/Pitch.h`, `dsp/Harmony.h`): a mesma análise do `PitchEngine` alimenta até 3 sínteses PSOLA extras. O `HarmonyPlanner` escolhe a nota de cada voz (graus da escala com `harmonyTarget`, ou notas MIDI seguradas) e o `HarmonyMixer` aplica atraso humano, volume e pan. As vozes saem alinhadas com a voz principal, então a latência não muda. Os trechos com/sem harmonia (`HarmonySections`, uma lista por voz, em tempos/ppq da DAW) viram um ganho por amostra e por voz no `HarmonyMixer` com rampa de 25 ms; o tempo de cada amostra desconta a latência do motor. A linha do tempo fica em `ui/HarmonySections.h` e os trechos são salvos no estado (`TrechosHarmonia`, com um filho `Voz n=2..4` por voz; trechos `T` soltos são do formato antigo e valem para as três), fora dos presets.
+- **Separar voz e violão** (`dsp/Separation.*`, `SeparationSession.*`): BS-RoFormer escrito do zero em C++ (sem ONNX/PyTorch), lendo o formato `.msep` (cabeçalho JSON + tensores float16; ver `Tools/separacao/converter_modelo.py`). Trechos de 8 s a 44,1 kHz (STFT 2048/441, 801 quadros) passam pela divisão em 62 bandas, 12 pares de transformers (tempo e frequência, RoPE, atenção com portas) e os estimadores de máscara; voz = espectro x máscara complexa, violão = mistura - voz. Os trechos se emendam com rampas seno² (50% de sobreposição na qualidade máxima, 1 s na rápida). Outras taxas passam por sinc com janela de Kaiser sem atraso. As multiplicações de matriz usam o Accelerate no Mac e um núcleo próprio no Windows/Linux (AVX2/FMA escolhido na hora, se o processador tiver). O modelo é baixado da release `modelo-separacao-v1` (SHA-256 conferido) para `~/Music/Milion/Modelos`. A sessão vive no processador (a separação segue com a janela fechada). "Afinar a voz" usa `PitchCapture::loadAudio` + pYIN, e o violão entra na prévia por `PreviewPlayer::setBacking`. `MilionRender separar modelo.msep entrada.wav pasta` separa pela linha de comando.
 - **Edição manual**: `PitchCapture` guarda altura e áudio durante a gravação; `NoteStore` (protegido por `SpinLock`, o áudio só usa `try-lock`) guarda as notas; `PreviewPlayer` toca a prévia por um `AudioDeviceManager` próprio, independente da DAW.
 
 ## Regras do código em tempo real
@@ -146,7 +152,7 @@ As imagens do README e do guia saem da própria interface, com uma voz sintétic
 ```bash
 build/MilionRender_artefacts/Release/MilionRender shots docs/images
 ```
-Gera `mix`, `ajuda`, `editar`, `simples`, `eq-visual`, `afinacao`, `harmonias` e `violao` (PNG, 1420x820). No Linux sem tela, rode dentro de `xvfb-run -a -s "-screen 0 1920x1080x24"` com um gerenciador de janelas leve (ex.: `openbox &` antes); sem ele o X recusa a janela. Depois de mudar a interface, gere de novo e confira as imagens antes do PR.
+Gera `mix`, `ajuda`, `editar`, `simples`, `eq-visual`, as telas do Estúdio, `afinacao`, `harmonias`, `violao`, `separar` e `separar-afinacao` (PNG, 1420x820). No Linux sem tela, rode dentro de `xvfb-run -a -s "-screen 0 1920x1080x24"` com um gerenciador de janelas leve (ex.: `openbox &` antes); sem ele o X recusa a janela. Depois de mudar a interface, gere de novo e confira as imagens antes do PR.
 
 ### Testes automatizados (MilionTests)
 ```bash

@@ -227,6 +227,20 @@ public:
             audioLen.store (0); audioStarted.store (false);
         }
     }
+    // Troca o áudio guardado por um arquivo inteiro (ex.: a voz separada na aba Separar), como se
+    // tivesse sido gravado começando no tempo "startTime". Chamar na thread de mensagens, sem gravar.
+    void loadAudio (const float* x, int n, double sampleRate, double startTime = 0.0)
+    {
+        armed.store (false);
+        count.store (0);
+        audioLen.store (0);
+        audioStarted.store (false);
+        audio.assign (x, x + std::max (0, n));
+        audioSr = sampleRate;
+        audioStart = startTime;
+        audioLen.store (std::max (0, n));
+        audioStarted.store (n > 0);
+    }
     void pushAudio (double t, const float* x, int n) // thread de áudio
     {
         if (audio.empty()) return;

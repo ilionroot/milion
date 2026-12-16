@@ -230,7 +230,8 @@ MilionEditor::MilionEditor (MilionProcessor& p)
                              [&p] { return p.levelBoosters(); } }),
       studioStrip (p.apvts, { { "Afinação"_u, id::pitchOn }, { "Compressor", id::compOn }, { "EQ", id::veqOn },
                               { "De-esser", id::dsOn }, { "Delay", id::dlyOn }, { "Reverb", id::rvbOn } }),
-      simplePage (p.apvts), pitchEditor (p), harmView (p), harmSections (p), matchGraph (p), eqGraph (p)
+      simplePage (p.apvts), pitchEditor (p), harmView (p), harmSections (p), matchGraph (p), eqGraph (p),
+      separatePage (p.separation)
 {
     setLookAndFeel (&lnf);
     auto& s = proc.apvts;
@@ -266,6 +267,10 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         analysisSummary = "Análise desfeita: os controles voltaram para como estavam antes."_u;
     };
     addAndMakeVisible (refTab);
+    addAndMakeVisible (sepTab);
+    sepTab.setClickingTogglesState (false);
+    sepTab.onClick = [this] { showPage (SeparatePage); };
+    sepTab.setTooltip ("Separar: divide uma gravação de voz e violão em duas faixas (com IA) para afinar a voz."_u);
     addAndMakeVisible (harmTab);
     harmTab.setClickingTogglesState (false);
     refTab.onClick = [this] { showPage (2); };
@@ -602,6 +607,24 @@ MilionEditor::MilionEditor (MilionProcessor& p)
         analysisSummary = "Ouvindo a sua faixa: dê play num trecho com som (20 s)."_u;
     };
     addChildComponent (refPage);
+
+    // ---------------- Página Separar
+    addChildComponent (separatePage);
+    separatePage.onTuneVoice = [this] { tuneSeparatedVoice(); };
+    separatePage.onExportTuned = [this] { exportTunedVoice(); };
+    backingToggle.setButtonText ("Violão junto na prévia"_u);
+    backingToggle.setToggleState (true, juce::dontSendNotification);
+    backingToggle.setTooltip ("Toca o violão separado junto com a voz quando você ouve a prévia (clicando na régua)."_u);
+    backingVolume.setSliderStyle (juce::Slider::LinearHorizontal);
+    backingVolume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    backingVolume.setRange (0.0, 1.5, 0.01);
+    backingVolume.setValue (1.0, juce::dontSendNotification);
+    backingVolume.setTooltip ("Volume do violão na prévia."_u);
+    auto pushBacking = [this] { proc.setPreviewBackingGain (backingToggle.getToggleState() ? (float) backingVolume.getValue() : 0.0f); };
+    backingToggle.onClick = pushBacking;
+    backingVolume.onValueChange = pushBacking;
+    pitchPage.addChildComponent (backingToggle);
+    pitchPage.addChildComponent (backingVolume);
     addChildComponent (simplePage);
 
     // ---------------- Página EQ visual
@@ -741,6 +764,8 @@ void MilionEditor::showPage (int pg)
     eqPage.setVisible (pg == EqPage);
     simplePage.setVisible (pg == SimplePage);
     harmPage.setVisible (pg == HarmPage);
+    separatePage.setVisible (pg == SeparatePage);
+    if (pg != SeparatePage) separatePage.stopPlayback();
     for (int sp : { CompPage, DeEsserPage, DelayPage, ReverbPage })
         if (auto* sc = getStudioScreen (sp)) sc->setVisible (pg == sp);
     const bool studio = isStudioPage (pg);
@@ -753,6 +778,7 @@ void MilionEditor::showPage (int pg)
     harmTab.setToggleState (pg == HarmPage, juce::dontSendNotification);
     mixTab.setToggleState (pg == MixPage, juce::dontSendNotification);
     refTab.setToggleState (pg == RefPage, juce::dontSendNotification);
+    sepTab.setToggleState (pg == SeparatePage, juce::dontSendNotification);
     simpleTab.setToggleState (pg == SimplePage, juce::dontSendNotification);
     if (stripChanged) resized();
     if (pg == PitchPage) pitchEditor.grabKeyboardFocus();
@@ -870,6 +896,54 @@ void MilionEditor::updateEqBandTitles()
     }
 }
 
+void MilionEditor::tuneSeparatedVoice()
+{
+    auto st = proc.separation.getStems();
+    if (st == nullptr) return;
+    if (proc.getSource() != milion::VoiceMode) setSource (milion::VoiceMode); // a afinação é do modo Voz
+    // O violão toca junto na prévia; a pasta da separação segura o áudio (aliasing do shared_ptr).
+    proc.setPreviewBacking (std::shared_ptr<const juce::AudioBuffer<float>> (st, &st->guitar), st->sampleRate);
+    const float g = separatePage.guitarGain();
+    backingToggle.setToggleState (g > 0.0f, juce::dontSendNotification);
+    if (g > 0.0f) backingVolume.setValue (juce::jlimit (0.0, 1.5, (double) g), juce::dontSendNotification);
+    proc.setPreviewBackingGain (g);
+    if (proc.stemsInPitch != st || ! proc.hasRecordedVoice())
+    {
+        // Primeira vez com esta separação: põe a voz como "gravação" e detecta as notas.
+        const auto mono = st->voiceMono();
+        pitchEditor.loadVoice (mono.data(), (int) mono.size(), st->sampleRate);
+        proc.stemsInPitch = st;
+        analysisSummary = "Voz separada na Afinação: arraste as notas e clique na régua para ouvir (com o violão)."_u;
+    }
+    else analysisSummary = "A voz separada continua na Afinação com as suas edições."_u;
+    proc.useManualTuning();
+    backingToggle.setVisible (true);
+    backingVolume.setVisible (true);
+    showPage (PitchPage);
+    resized();
+}
+
+void MilionEditor::exportTunedVoice()
+{
+    auto st = proc.separation.getStems();
+    if (st == nullptr) return;
+    if (proc.stemsInPitch != st || ! proc.hasRecordedVoice())
+    {
+        separatePage.setMessage ("Clique em \"Afinar a voz\" e ajuste as notas antes de exportar."_u);
+        return;
+    }
+    proc.stopPreview();
+    juce::AudioBuffer<float> tuned;
+    juce::String err;
+    if (! proc.renderTunedVoice (tuned)) err = "Não consegui gerar a voz afinada."_u;
+    else if (proc.separation.saveTuned (tuned, separatePage.voiceGain(), separatePage.guitarGain(), err))
+    {
+        separatePage.setMessage ("Gravados \"Voz afinada.wav\" e \"Mix com a voz afinada.wav\" em "_u + st->folder.getFullPathName());
+        return;
+    }
+    separatePage.setMessage (err);
+}
+
 void MilionEditor::setSource (int sIdx)
 {
     proc.switchSource (sIdx);
@@ -918,7 +992,8 @@ void MilionEditor::resized()
     tabSepX[0] = head.getX() + 6; head.removeFromLeft (12);
     tabSepX[1] = -1;
     if (harmTab.isVisible()) { harmTab.setBounds (head.removeFromLeft (harmTab.idealWidth())); tabSepX[1] = head.getX() + 6; head.removeFromLeft (12); }
-    refTab.setBounds (head.removeFromLeft (refTab.idealWidth())); head.removeFromLeft (6);
+    refTab.setBounds (head.removeFromLeft (refTab.idealWidth()));
+    sepTab.setBounds (head.removeFromLeft (sepTab.idealWidth())); head.removeFromLeft (6);
     analyseButton.setBounds (head.removeFromLeft (84)); head.removeFromLeft (4);
     undoAnalysisButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (10);
     // Medidores no que sobra à direita (numa janela larga eles não esticam além do razoável).
@@ -945,6 +1020,7 @@ void MilionEditor::resized()
     manual.setBounds (body);
     pitchPage.setBounds (body);
     refPage.setBounds (body);
+    separatePage.setBounds (body);
     eqPage.setBounds (body);
     {
         // Em cima, a barra do EQ visual (liga/desliga, analisador e zerar); no meio, o gráfico; embaixo, as 6 bandas.
@@ -1029,6 +1105,12 @@ void MilionEditor::resized()
         auto r = m.removeFromTop (rowH);
         noteSliderLabels[k].setBounds (r.removeFromLeft (64));
         noteSliders[k].setBounds (r);
+    }
+    if (backingToggle.isVisible())
+    {
+        auto strip = pb.removeFromTop (30).reduced (8, 3);
+        backingToggle.setBounds (strip.removeFromLeft (260));
+        backingVolume.setBounds (strip.removeFromLeft (220));
     }
     pitchEditor.setBounds (pb.reduced (4));
 }
@@ -1148,6 +1230,12 @@ void MilionEditor::learnCleanup (int item)
 
 void MilionEditor::timerCallback()
 {
+    if (backingToggle.isVisible() != proc.hasPreviewBacking())
+    {
+        backingToggle.setVisible (proc.hasPreviewBacking());
+        backingVolume.setVisible (proc.hasPreviewBacking());
+        resized();
+    }
     auto& m = proc.meters;
     mixIn.setValue (m.inDb.load());
     mixOut.setValue (m.outDb.load());
