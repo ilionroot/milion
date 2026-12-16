@@ -1488,7 +1488,7 @@ public:
                      [this] { return juce::Point<float> (fx.toPx (popFreq.get()), ySens.toPx (popAmt.get())); },
                      [this] (juce::Point<float> m) { popFreq.set (fx.fromPx (m.x)); popAmt.set (ySens.fromPx (m.y)); },
                      [this] { return popFreq.text() + ", sensibilidade " + popAmt.text(); },
-                     [this] { return raw (id::source) < 0.5f; }, {}, true });
+                     [this] { return (int) raw (id::source) != 1; }, {}, true }); // anti-pop: na voz e na voz com violão
     }
 
     void resized() override
@@ -1503,7 +1503,7 @@ public:
 protected:
     void drawGraph (juce::Graphics& g) override
     {
-        const bool hpOn = raw (id::hpfOn) > 0.5f, humOn = raw (id::humOn) > 0.5f, popOn = raw (id::popOn) > 0.5f, voice = raw (id::source) < 0.5f;
+        const bool hpOn = raw (id::hpfOn) > 0.5f, humOn = raw (id::humOn) > 0.5f, popOn = raw (id::popOn) > 0.5f, voice = (int) raw (id::source) != 1;
         drawFrame (g, area);
         caption (g, "LIMPEZA DOS GRAVES", area.reduced (12, 8).removeFromTop (14), juce::Justification::centredLeft, colours::text);
         freqGrid (g, fx, yd, { 30.f, 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f }, { -36.f, -24.f, -12.f, 0.f });

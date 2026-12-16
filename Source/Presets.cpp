@@ -37,6 +37,18 @@ const V guitar {
     { rvbBassMult, 1.0f }, { rvbHighMult, 0.6f },
     { limOn, 1 }, { limCeiling, -1 } };
 
+// Base de voz e violão juntos (um microfone só): filtro em 65 Hz (o Mi grave do violão fica),
+// anti-pop leve, compressão suave com filtro no detector (a batida grave não abaixa a voz).
+const V both {
+    { source, 2 }, { pitchOn, 0 }, { harmOn, 0 }, { popOn, 1 }, { popAmount, 35 },
+    { hpfOn, 1 }, { hpfFreq, 65 }, { hpfSlope, 0 },
+    { eqcOn, 1 }, { mudFreq, 240 }, { mudGain, -2.5f }, { mudQ, 1.2f },
+    { compOn, 1 }, { compStyle, Opto }, { compThresh, -22 }, { compRatio, 2.5f }, { compAttack, 15 }, { compRelease, 120 }, { compScHpf, 130 },
+    { dsOn, 1 }, { dsFreq, 6500 }, { dsThresh, -12 }, { dsRange, 4 },
+    { toneOn, 1 }, { rvbOn, 1 }, { rvbType, Plate }, { rvbDecay, 1.3f }, { rvbPredelay, 24 }, { rvbMix, 11 }, { rvbDuck, 15 },
+    { rvbBassMult, 1.0f }, { rvbHighMult, 0.6f },
+    { limOn, 1 }, { limCeiling, -1 } };
+
 // Textura que realça a rouquidão.
 V rasp (float drive, float blend, float freq = 2800, float dyn = 60, float character = 35)
 {
@@ -411,6 +423,21 @@ std::vector<Preset> build()
          guitar + amp (AOD, 65, 60, 4, Stack) + comp (Opto, -24, 4, 15, 150) + echo (D8p, 18, 32, 50, 4500) + verb (Hall, 2.2f, 16)
              + hiGainGate
              + gtrRide (40, 4, 120));
+
+    // ---------------- Voz e violão (os dois no mesmo microfone, como num vídeo gravado no celular)
+    // Sem afinação nem harmonias (puxariam as notas do violão junto), filtro de graves baixo para não
+    // afinar o violão, compressão suave que segura a voz sem esmagar a batida e de-esser leve.
+    add ("Voz e violão"_u, "Voz e Violão - Natural"_u, "Voz e violão no mesmo microfone: limpo, equilibrado e com um plate curto."_u,
+         both + tone (0.5f, 1.5f, 3200, 1.5f) + verb (Plate, 1.3f, 11, 24));
+    add ("Voz e violão"_u, "Voz e Violão - Celular"_u, "Gravado no celular: tira o chiado, devolve corpo e suaviza o agudo duro."_u,
+         both + tone (1.5f, 1.5f, 3200, 1) + verb (Sala, 0.9f, 10, 18)
+             + V { { dnOn, 1 }, { dnReduction, 10 }, { dnHiss, 70 }, { mudGain, -3 } });
+    add ("Voz e violão"_u, "Voz e Violão - Intimista"_u, "Perto e quente, pouca compressão e sala pequena: luau, voz e violão de quarto."_u,
+         both + tone (2, 1, 3000, 1) + comp (Opto, -24, 2, 20, 150) + verb (Sala, 0.8f, 8, 12));
+    add ("Voz e violão"_u, "Voz e Violão - Ao Vivo"_u, "Som de palco: mais pegada, brilho e um hall aberto.",
+         both + tone (0.5f, 2.5f, 3500, 2.5f) + comp (Opto, -24, 3, 10, 100) + verb (Hall, 2.0f, 15, 30) + V { { width, 120 } });
+    add ("Voz e violão"_u, "Voz e Violão - Roda"_u, "Samba e pagode de roda: batida na frente, médio vivo e ambiente.",
+         both + tone (0, 2, 2800, 1.5f) + comp (Clean, -22, 3, 12, 90) + punch (20) + verb (Ambiente, 0.7f, 10, 10));
     return l;
 }
 } // namespace
@@ -419,6 +446,21 @@ const std::vector<Preset>& factoryPresets()
 {
     static const std::vector<Preset> list = build();
     return list;
+}
+
+int presetMode (const Preset& p)
+{
+    if (p.category == "Violão"_u) return GuitarMode;
+    if (p.category == "Voz e violão"_u) return BothMode;
+    return VoiceMode;
+}
+
+int firstPresetOfMode (int mode)
+{
+    const auto& list = factoryPresets();
+    for (int i = 0; i < (int) list.size(); ++i)
+        if (presetMode (list[(size_t) i]) == mode) return i;
+    return 0;
 }
 
 bool keptAcrossPresets (const juce::String& pid)

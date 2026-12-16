@@ -28,7 +28,7 @@ private:
     void stepPreset (int delta);
     void savePreset (std::function<void()> afterSave = {});
     void setSource (int s);
-    void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1)
+    void applyModeUi (int mode); // adapta a tela ao modo Voz (0) / Violão (1) / Voz e violão (2)
     void updateDependentControls(); // apaga controles sem efeito no momento
 public:
     // Abre a edição manual (gráfico) de um módulo da página Mix. Público para os testes.
@@ -71,7 +71,7 @@ private:
 
     // Cabeçalho
     juce::TextButton presetButton, prevButton { "◀"_u }, nextButton { "▶"_u }, saveButton { "Salvar" };
-    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer ajuste" };
+    juce::TextButton voiceButton { "Voz" }, guitarButton { "Violão/Guitarra"_u }, bothButton { "Voz e violão"_u }, analyseButton { "Analisar" }, undoAnalysisButton { "Desfazer ajuste" };
     milion::ui::TabButton simpleTab { "Simples" }, mixTab { "Mix" }, studioTab { "Estúdio"_u }, harmTab { "Harmonias" }, refTab { "Referência"_u };
     int tabSepX[2] { -1, -1 }; // separadores entre os grupos de abas (desenhados no paint)
 public:

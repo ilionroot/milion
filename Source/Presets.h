@@ -12,6 +12,13 @@ struct Preset
 
 const std::vector<Preset>& factoryPresets();
 
+// Modo (Fonte) de cada modo de gravação: voz sozinha, violão/guitarra sozinho ou os dois no mesmo microfone.
+enum SourceMode { VoiceMode = 0, GuitarMode = 1, BothMode = 2 };
+// Modo a que um preset de fábrica pertence (pela categoria).
+int presetMode (const Preset& p);
+// Primeiro preset de fábrica de um modo (o ponto de partida ao entrar nele).
+int firstPresetOfMode (int mode);
+
 // Parâmetros que trocar de preset não volta ao padrão (Tom, Escala, microfone e volume de entrada).
 bool keptAcrossPresets (const juce::String& paramId);
 

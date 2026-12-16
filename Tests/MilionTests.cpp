@@ -735,6 +735,127 @@ public:
     }
 };
 
+// Modo Voz e violão: os dois no mesmo microfone (vídeo gravado no celular).
+class BothModeTests : public juce::UnitTest
+{
+public:
+    BothModeTests() : juce::UnitTest ("Modo Voz e violão"_u, "Milion") {}
+    float val (MilionProcessor& p, const char* pid) { return p.apvts.getRawParameterValue (pid)->load(); }
+    void runTest() override
+    {
+        using namespace milion;
+        beginTest ("O parâmetro Fonte tem os três modos"_u);
+        {
+            MilionProcessor p;
+            auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter ("source"));
+            expect (c != nullptr);
+            if (c != nullptr) { expectEquals (c->choices.size(), 3); expect (c->choices[2] == "Voz e violão"_u); }
+        }
+
+        beginTest ("Presets próprios, sem afinação nem harmonias"_u);
+        {
+            int count = 0;
+            for (auto& pr : factoryPresets())
+            {
+                if (presetMode (pr) != BothMode) continue;
+                ++count;
+                float src = -1, pitch = -1, harm = -1, hpf = -1;
+                for (auto& [pid, v] : pr.values)
+                {
+                    const juce::String id (pid);
+                    if (id == "source") src = v;
+                    if (id == "pitchOn") pitch = v;
+                    if (id == "harmOn") harm = v;
+                    if (id == "hpfFreq") hpf = v;
+                }
+                expectEquals ((int) src, 2, pr.name);
+                expectEquals ((int) pitch, 0, pr.name);
+                expectEquals ((int) harm, 0, pr.name);
+                expect (hpf > 0 && hpf <= MilionProcessor::kBothMaxHpfHz, pr.name + ": o filtro não pode cortar o grave do violão"_u);
+            }
+            expectGreaterOrEqual (count, 4);
+            // Os presets de voz e de violão continuam nos modos deles.
+            expectEquals (presetMode (factoryPresets()[(size_t) firstPresetOfMode (VoiceMode)]), (int) VoiceMode);
+            expectEquals (presetMode (factoryPresets()[(size_t) firstPresetOfMode (GuitarMode)]), (int) GuitarMode);
+        }
+
+        beginTest ("Entrar no modo começa pelo preset dele e voltar restaura os outros"_u);
+        {
+            MilionProcessor p;
+            setParam (p, "presGain", 7.f);
+            p.switchSource (2);
+            expectEquals (p.getSource(), 2);
+            expect (p.currentPresetName.startsWith ("Voz e Violão"_u), p.currentPresetName);
+            expectEquals ((int) val (p, "pitchOn"), 0);
+            setParam (p, "rvbMix", 33.f);
+            p.switchSource (0);
+            expectWithinAbsoluteError (val (p, "presGain"), 7.f, 0.01f);
+            p.switchSource (2);
+            expectWithinAbsoluteError (val (p, "rvbMix"), 33.f, 0.01f);
+
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            expectEquals (q.getSource(), 2);
+            expectWithinAbsoluteError (val (q, "rvbMix"), 33.f, 0.01f);
+            q.switchSource (0);
+            expectWithinAbsoluteError (val (q, "presGain"), 7.f, 0.01f);
+            q.switchSource (2);
+            expectWithinAbsoluteError (val (q, "rvbMix"), 33.f, 0.01f, "os ajustes do modo voz e violão vão com o projeto");
+        }
+
+        beginTest ("Harmonias e de-breath não agem com o violão junto, mesmo ligados"_u);
+        {
+            const auto in = voiceLike (1.5);
+            MilionProcessor ref; allOff (ref); setParam (ref, "source", 2);
+            const auto outRef = render (ref, in);
+            MilionProcessor h; allOff (h); setParam (h, "source", 2);
+            setParam (h, "harmOn", 1); setParam (h, "hv1On", 1); setParam (h, "hv1Level", 0.f);
+            setParam (h, "breathOn", 1); setParam (h, "breathGain", -20.f);
+            const auto outH = render (h, in);
+            const int n = std::min (outRef.getNumSamples(), outH.getNumSamples());
+            // A latência pode mudar com as harmonias; compara o volume e o som no trecho estável.
+            expectWithinAbsoluteError (rmsDb (outH, (int) kSr / 2, n - (int) kSr), rmsDb (outRef, (int) kSr / 2, n - (int) kSr), 0.5f);
+            expect (! h.isHarmonyListenActive());
+        }
+
+        beginTest ("Analisar não sobe o filtro de graves nem liga o gate"_u);
+        {
+            MilionProcessor p; p.switchSource (2);
+            dsp::AnalysisResult r;
+            r.valid = true; r.hpfHz = 140; r.noiseFloorDb = -55; r.activeRmsDb = -24;
+            p.applyAnalysis (r);
+            expectLessOrEqual (val (p, "hpfFreq"), MilionProcessor::kBothMaxHpfHz + 0.5f);
+            expectEquals ((int) val (p, "gateOn"), 0);
+            MilionProcessor v; v.switchSource (0);
+            v.applyAnalysis (r);
+            expectWithinAbsoluteError (val (v, "hpfFreq"), 140.f, 1.f); // na voz sozinha continua como era
+        }
+
+        beginTest ("Na tela: botão do modo e sem as abas Afinação e Harmonias"_u);
+        {
+            MilionProcessor p; p.switchSource (2);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* me = dynamic_cast<MilionEditor*> (ed.get());
+            if (me == nullptr) { expect (false); return; }
+            me->timerCallbackForTests();
+            bool foundOn = false, harmVisible = false;
+            std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+            {
+                if (auto* b = dynamic_cast<juce::TextButton*> (&c))
+                {
+                    if (b->getButtonText() == "Voz e violão"_u && b->isVisible() && b->getToggleState()) foundOn = true;
+                    if (b->getButtonText().startsWith ("Harmonias") && b->isVisible()) harmVisible = true;
+                }
+                for (auto* ch : c.getChildren()) walk (*ch);
+            };
+            walk (*ed);
+            expect (foundOn, "o botão Voz e violão deve aparecer aceso"_u);
+            expect (! harmVisible, "a aba Harmonias some no modo voz e violão");
+            expect (! me->getStudioStrip().chip (0)->isVisible(), "a afinação some da cadeia");
+        }
+    }
+};
+
 // Edição manual: os gráficos mostram a curva que o processamento realmente usa e mexem nos parâmetros certos.
 class ManualEditTests : public juce::UnitTest
 {
@@ -4902,6 +5023,7 @@ static InterfaceTests interfaceTests;
 static WindowAndHelpTests windowAndHelpTests;
 static NullTests nullTests;
 static ModeTests modeTests;
+static BothModeTests bothModeTests;
 static PitchTests pitchTests;
 static LowLatencyTests lowLatencyTests;
 static RobustnessTests robustnessTests;
@@ -5116,7 +5238,7 @@ public:
 
         beginTest ("Textos cabem e não se sobrepõem em nenhuma página"_u);
         {
-            for (int mode : { 0, 1 })
+            for (int mode : { 0, 1, 2 })
             {
                 MilionProcessor p;
                 p.switchSource (mode);
@@ -5130,10 +5252,10 @@ public:
                     ed->setSize (sz.x, sz.y);
                     for (int pg = 0; pg <= Ed::ReverbPage; ++pg)
                     {
-                        if (mode == 1 && (pg == Ed::PitchPage || pg == Ed::HarmPage)) continue;
+                        if (mode != 0 && (pg == Ed::PitchPage || pg == Ed::HarmPage)) continue;
                         me->showPage (pg);
                         me->timerCallbackForTests();
-                        const auto where = (mode == 0 ? juce::String ("voz") : juce::String ("violão"_u)) + ", página " + juce::String (pg)
+                        const auto where = (mode == 0 ? juce::String ("voz") : mode == 1 ? juce::String ("violão"_u) : "voz e violão"_u) + ", página " + juce::String (pg)
                                          + ", " + juce::String (sz.x) + "x" + juce::String (sz.y) + ": ";
                         for (auto& b : textProblems (*ed)) expect (false, where + b);
                     }
