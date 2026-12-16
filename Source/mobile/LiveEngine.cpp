@@ -28,6 +28,8 @@ LiveEngine::LiveEngine()
     const juce::MessageManagerLock mml;
     proc = std::make_unique<MilionProcessor>();
     proc->setPlayConfigDetails (2, 2, 48000.0, 512);
+    mainHead.active = false;
+    proc->setPlayHead (&mainHead);
     configure (*proc, settings, nullptr);
     applied = settings;
     configured = true;
@@ -104,6 +106,7 @@ void LiveEngine::reconfigure (const MixSettings& s)
     const juce::MessageManagerLock mml;
     configure (*proc, withTrim, a);
     applied = s;
+    manualActive.store (s.manualTuning && s.mode == VoiceMode && s.tune && s.notes != nullptr && ! s.notes->empty());
     configured = true;
 }
 
@@ -131,6 +134,7 @@ void LiveEngine::setSettings (const MixSettings& s)
     {
         if (! samePitch (s, applied)) applyPitch (*proc, s);
         setMacros (*proc, s);
+        manualActive.store (s.manualTuning && s.mode == VoiceMode && s.tune && s.notes != nullptr && ! s.notes->empty());
     }
     applied = s;
 }
@@ -231,7 +235,7 @@ int LiveEngine::process (const int16_t* in, int frames, int inChannels, int16_t*
         const int r = processStems (in, frames, inChannels, out, outCapacityFrames);
         if (r >= 0) return r;
     }
-    if (flushRequested.exchange (false)) pendingDrop = alignedLatency; // o que está na fila é de antes do pulo
+    if (flushRequested.exchange (false)) { pendingDrop = alignedLatency; playPos = -1; } // o que está na fila é de antes do pulo
     constexpr float toFloat = 1.f / 32768.f;
     juce::MidiBuffer midi;
     int written = 0;
@@ -265,6 +269,22 @@ int LiveEngine::process (const int16_t* in, int frames, int inChannels, int16_t*
         }
         dryPos = (dryPos + n) % dlen;
 
+        // Afinação à mão: o afinador segue as notas pelo tempo do vídeo, que se acha pelo som.
+        if (manualActive.load())
+        {
+            const auto found = locate (in + (size_t) pos * (size_t) inChannels, n, inChannels);
+            if (found >= 0) playPos = found;
+            else if (playPos < 0)
+            {
+                const double hint = hintMs.load();
+                playPos = hint >= 0 ? (juce::int64) (hint * 0.001 * sourceRate) : 0;
+            }
+            mainHead.seconds = (double) playPos / sourceRate;
+            mainHead.active = true;
+            playPos += n;
+        }
+        else
+            mainHead.active = false;
         proc->processBlock (work, midi);
 
         // A latência pode mudar (ex.: afinação ligada): descarta ou completa com silêncio.
@@ -423,8 +443,8 @@ juce::int64 LiveEngine::locate (const int16_t* in, int frames, int inChannels)
     };
     if (hint >= 0)
     {
-        const auto c = (juce::int64) (hint * 0.001 * stemRate);
-        const auto w = (juce::int64) (2.0 * stemRate);
+        const auto c = (juce::int64) (hint * 0.001 * sourceRate);
+        const auto w = (juce::int64) (2.0 * sourceRate);
         if (auto p = scan (c - w, c + w); p >= 0) return p;
     }
     return scan (0, len - m);

@@ -1377,6 +1377,35 @@ public:
                 expectWithinAbsoluteError (measuredMidi (fromPcm (o2)), 60.f, 0.15f, "segunda nota no Dó");
             }
 
+            // Modo Voz (sem separar): afinar à mão também segue o vídeo, achando o ponto pelo som.
+            {
+                const auto sung = voiceLike (6.0, 220.f, 40.f, 3);
+                const auto srcF = dir.getChildFile ("voz-sozinha.wav");
+                expect (mob::writeWav (srcF, sung, kSr, 16));
+                mob::LiveEngine e3;
+                expect (e3.loadSource (srcF));
+                auto notes = std::make_shared<std::vector<milion::dsp::PitchNote>>();
+                milion::dsp::PitchNote n; n.start = 0.0; n.end = 3.0; n.detected = 57.4f; n.target = 57.4f; n.flatten = 1.f;
+                notes->push_back (n);
+                n.start = 3.0; n.end = 6.0; n.target = 60.f;
+                notes->push_back (n);
+                mob::MixSettings vs; vs.mode = 0; vs.analyse = false; vs.tune = true; vs.forceTune = true; vs.space = 0;
+                vs.manualTuning = true; vs.notes = notes;
+                e3.setSettings (vs);
+                e3.prepare (kSr, 4096);
+                e3.flush();
+                const auto pcm3 = toPcm (sung, 2);
+                const int start3 = (int) (3.2 * kSr), len3 = (int) (2.7 * kSr);
+                std::vector<int16_t> o3, b3 (8192 * 2);
+                for (int pos = 0; pos < len3; pos += 1000)
+                {
+                    const int k = std::min (1000, len3 - pos);
+                    const int w = e3.process (pcm3.data() + (size_t) (start3 + pos) * 2, k, 2, b3.data(), 8192);
+                    o3.insert (o3.end(), b3.begin(), b3.begin() + w * 2);
+                }
+                expectWithinAbsoluteError (measuredMidi (fromPcm (o3)), 60.f, 0.15f, "modo Voz: segunda nota no Dó");
+            }
+
             // Desligar a separação volta ao caminho normal.
             s.separate = false;
             e.setSettings (s);

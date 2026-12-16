@@ -70,7 +70,7 @@ import kotlin.math.roundToInt
 fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
     // Editor de notas (afinar à mão) por cima da tela de mixagem.
     var editing by remember { mutableStateOf(false) }
-    if (editing && vm.separated) {
+    if (editing && vm.canTuneByHand) {
         NoteEditorScreen(vm, onClose = { editing = false })
         return
     }
@@ -151,17 +151,7 @@ fun MixScreen(vm: MixViewModel, onBack: () -> Unit) {
                 }
                 Switch(vm.analyse, vm::changeAnalyse)
             }
-            if (vm.separated) {
-                TuningSection(vm, onOpenEditor = { editing = true })
-            } else if (vm.mode == Mode.Voice) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Afinação automática", color = MilionColors.text)
-                        Hint("Usa a afinação do preset. Desligue para a voz ficar como você cantou.")
-                    }
-                    Switch(vm.tune, vm::changeTune)
-                }
-            }
+            if (vm.canTuneByHand) TuningSection(vm, onOpenEditor = { editing = true })
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label("AJUSTES", Modifier.weight(1f))
@@ -267,7 +257,8 @@ private fun TuningSection(vm: MixViewModel, onOpenEditor: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Afinar a voz", color = MilionColors.text, fontWeight = FontWeight.SemiBold)
-                Hint("Só a voz é afinada; o violão fica como você tocou.")
+                Hint(if (vm.separated) "Só a voz é afinada; o violão fica como você tocou."
+                     else "Escolha o tom ou arraste cada nota à mão. Desligue para a voz ficar como você cantou.")
             }
             Switch(vm.tune, vm::changeTune)
         }

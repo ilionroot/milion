@@ -140,8 +140,14 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     private val voiceWav = File(work, "separado-voz.wav")
     private val guitarWav = File(work, "separado-violao.wav")
     private val stemsKey = File(work, "separado.txt")   // de que vídeo são as faixas
-    private val notesFile = File(work, "notas.txt")      // notas editadas (com a mesma chave)
-    private val traceFile = File(work, "curva.bin")
+    // Notas editadas (com a chave do vídeo): da voz separada ou do áudio do vídeo (modo Voz).
+    private val notesFileSep = File(work, "notas.txt")
+    private val traceFileSep = File(work, "curva.bin")
+    private val notesFileSrc = File(work, "notas-original.txt")
+    private val traceFileSrc = File(work, "curva-original.bin")
+    private var notesFile = notesFileSep
+    private var traceFile = traceFileSep
+    private var notesFor: String? = null   // de que áudio são as notas carregadas
     private var sepJob: Job? = null
     @Volatile private var sepCancel = false
     private var lastSeparated = false
@@ -174,7 +180,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         stemsReady = false
         sepError = null
         notesJob?.cancel()
-        notes.clear(); trace = FloatArray(0); undoStack.clear(); canUndo = false
+        notes.clear(); trace = FloatArray(0); undoStack.clear(); canUndo = false; notesFor = null
         pitchKey = -1; pitchScale = -1; tuneManual = false; detectedKey = -1; detectedScale = -1
         listen = 0; saveWhat = 0
         MilionNative.liveSetListen(engine, 0)
@@ -196,6 +202,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 measureLoudness(0)
                 if (separate && mode == Mode.Both) withContext(Dispatchers.Main) { startSeparation() }
+                if (mode == Mode.Voice && tuneManual) withContext(Dispatchers.Main) { ensureNotes(keepManual = true) }
             } catch (e: Exception) {
                 message = e.message ?: "Não consegui ler o áudio do vídeo."
             } finally {
@@ -240,7 +247,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                     delay(200)
                 }
                 if (!(stemsKey.exists() && stemsKey.readText() == keyFor(uri) && voiceWav.exists() && guitarWav.exists())) {
-                    notesFile.delete(); traceFile.delete()
+                    notesFileSep.delete(); traceFileSep.delete(); if (notesFor == "sep") notesFor = null
                     // Roda fora da tela (serviço com notificação): continua com o app em segundo plano.
                     sepRunning = true
                     val name = uri.lastPathSegment?.substringAfterLast('/') ?: ""
@@ -260,7 +267,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                     stemsReady = true
                     savedUri = null
                     pushSettings()
-                    loadVoiceNotes(keyFor(uri))
+                    ensureNotes()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -292,7 +299,27 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     fun choosePitchScale(sc: Int) { pitchScale = sc; afterPitchChange() }
     fun changePitchSpeed(v: Float) { if (v == pitchSpeed) return; pitchSpeed = v; prefs.edit().putFloat("pitchSpeed", v).apply(); pushSettings(measure = false) }
     fun changePitchHumanize(v: Float) { if (v == pitchHumanize) return; pitchHumanize = v; prefs.edit().putFloat("pitchHumanize", v).apply(); pushSettings(measure = false) }
-    fun changeTuneManual(on: Boolean) { tuneManual = on; saveNotesSoon(); pushSettings(measure = false) }
+    fun changeTuneManual(on: Boolean) { tuneManual = on; ensureNotes(keepManual = true); saveNotesSoon(); pushSettings(measure = false) }
+
+    /** Dá para afinar à mão: modo Voz ou voz separada. */
+    val canTuneByHand get() = mode == Mode.Voice || separated
+
+    /** Carrega as notas do áudio que está sendo afinado (voz separada ou o áudio do vídeo no modo Voz). */
+    private fun ensureNotes(keepManual: Boolean = false) {
+        val uri = video ?: return
+        if (extracted == null) return
+        val want = when {
+            separated -> "sep"
+            mode == Mode.Voice -> "src"
+            else -> return
+        }
+        if (notesFor == want) return
+        notesFor = want
+        notesFile = if (want == "sep") notesFileSep else notesFileSrc
+        traceFile = if (want == "sep") traceFileSep else traceFileSrc
+        notes.clear(); trace = FloatArray(0); undoStack.clear(); canUndo = false
+        loadVoiceNotes(keyFor(uri), if (want == "sep") voiceWav else sourceWav, if (keepManual) tuneManual else null)
+    }
 
     private fun afterPitchChange() { saveNotesSoon(); pushSettings(measure = false) }
 
@@ -346,7 +373,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         notesChanged()
     }
 
-    private fun loadVoiceNotes(key: String) {
+    private fun loadVoiceNotes(key: String, audio: File, manual: Boolean? = null) {
         notesJob?.cancel()
         notesLoading = true
         notesJob = viewModelScope.launch(Dispatchers.IO) {
@@ -363,14 +390,14 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                         val tr = java.io.DataInputStream(traceFile.inputStream().buffered()).use { d -> FloatArray(d.readInt()) { d.readFloat() } }
                         withContext(Dispatchers.Main) {
                             detectedKey = h[0].toInt(); detectedScale = h[1].toInt()
-                            pitchKey = h[2].toInt(); pitchScale = h[3].toInt(); tuneManual = h[4] == "1"
+                            pitchKey = h[2].toInt(); pitchScale = h[3].toInt(); tuneManual = manual ?: (h[4] == "1")
                             notes.clear(); notes.addAll(list); trace = tr
                         }
                         loaded = true
                     }
                 }
                 if (!loaded) {
-                    val a = MilionNative.voiceNotes(voiceWav.absolutePath)
+                    val a = MilionNative.voiceNotes(audio.absolutePath)
                     val nNotes = a[2].toInt(); val nTrace = a[3].toInt()
                     val list = (0 until nNotes).map { i ->
                         val o = 4 + i * 4
@@ -406,7 +433,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun saveNotesSoon() {
         val uri = video ?: return
-        if (!stemsReady) return
+        if (notesFor == null || notesLoading) return
         val key = keyFor(uri)
         saveJob?.cancel()
         saveJob = viewModelScope.launch(Dispatchers.IO) {
@@ -478,6 +505,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt("mode", m.index).apply()
         pushSettings()
         if (m == Mode.Both && separate) startSeparation()
+        if (tuneManual) ensureNotes(keepManual = true)
     }
 
     fun choosePreset(name: String) {
@@ -537,7 +565,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                         s.pitch, s.notes, what, report)
                 else
                     MilionNative.render(sourceWav.absolutePath, mixedWav.absolutePath, s.mode, s.preset, s.analyse, s.tune,
-                        s.macros, s.cleanup, -14f, report)
+                        s.macros, s.cleanup, -14f, s.pitch, s.notes, report)
                 if (result == "cancelado") { phase = Phase.Idle; return@launch }
                 val lines = result.split('\n', limit = 2)
                 if (lines[0] != "ok") throw MediaException(lines.getOrElse(1) { "A mixagem falhou." })

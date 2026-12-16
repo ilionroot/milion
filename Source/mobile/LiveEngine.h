@@ -84,6 +84,8 @@ private:
     int alignedLatency = 0;            // latência já compensada
     std::atomic<bool> bypass { false };
     std::atomic<int> listen { 0 };
+    TimePlayHead mainHead;              // afinação à mão no caminho normal (voz sozinha)
+    std::atomic<bool> manualActive { false };
     std::atomic<bool> flushRequested { false };
 
     const dsp::AnalysisResult* analysisFor (int mode);

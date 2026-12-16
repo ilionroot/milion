@@ -27,7 +27,8 @@ object MilionNative {
 
     @JvmStatic external fun render(
         inWav: String, outWav: String, mode: Int, preset: String, analyse: Boolean, tune: Boolean,
-        macros: FloatArray, cleanup: Float, loudness: Float, progress: Progress
+        macros: FloatArray, cleanup: Float, loudness: Float,
+        pitch: FloatArray, notes: FloatArray, progress: Progress
     ): String
 
     /** Voz e violão separados: cada faixa com seu preset, a voz afinada (tune), e a soma no volume final. */

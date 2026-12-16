@@ -79,8 +79,10 @@ void applyPitch (MilionProcessor& proc, const MixSettings& s);
 struct TimePlayHead : juce::AudioPlayHead
 {
     double seconds = 0;
+    bool active = true;          // false: "sem DAW" (o processador não recebe tempo)
     juce::Optional<PositionInfo> getPosition() const override
     {
+        if (! active) return {};
         PositionInfo p;
         p.setTimeInSeconds (seconds);
         p.setIsPlaying (true);

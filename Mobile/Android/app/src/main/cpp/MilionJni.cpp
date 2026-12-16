@@ -59,6 +59,7 @@ void readPitch (JNIEnv* env, jfloatArray pitch, jfloatArray notes, milion::mobil
         s.pitchSpeed = p[2];
         s.pitchHumanize = p[3];
         s.manualTuning = p[4] > 0.5f;
+        if (s.manualTuning) s.forceTune = true; // à mão precisa do afinador, mesmo se o preset não tiver
     }
     if (notes != nullptr)
     {
@@ -113,7 +114,7 @@ JNIEXPORT jobjectArray JNICALL Java_audio_milion_app_MilionNative_presets (JNIEn
 // Devolve "ok\n<resumo>", "erro\n<mensagem>" ou "cancelado".
 JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_render (JNIEnv* env, jclass,
     jstring inWav, jstring outWav, jint mode, jstring preset, jboolean analyse, jboolean tune,
-    jfloatArray macros, jfloat cleanup, jfloat loudness, jobject progress)
+    jfloatArray macros, jfloat cleanup, jfloat loudness, jfloatArray pitch, jfloatArray notes, jobject progress)
 {
     milion::mobile::MixSettings s;
     s.mode = (int) mode;
@@ -128,6 +129,7 @@ JNIEXPORT jstring JNICALL Java_audio_milion_app_MilionNative_render (JNIEnv* env
     }
     s.cleanup = cleanup;
     s.loudnessLufs = loudness;
+    readPitch (env, pitch, notes, s);
     return resultToJava (env, milion::mobile::renderFile (juce::File (fromJava (env, inWav)), juce::File (fromJava (env, outWav)), s, progressOf (env, progress)));
 }
 
