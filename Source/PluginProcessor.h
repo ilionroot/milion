@@ -125,11 +125,13 @@ public:
     juce::StringArray levelBoosters() const;
     void markPresetClean();
 
-    // Modo Voz/Violão: cada modo guarda os próprios ajustes. Trocar salva o modo atual e
+    // Modo Voz/Violão/Voz e violão (0, 1, 2): cada modo guarda os próprios ajustes. Trocar salva o modo atual e
     // restaura o outro (ou carrega o ponto de partida do instrumento na primeira vez).
     void switchSource (int newSource);
     int getSource() const { return choice (milion::id::source); }
     void applyAnalysis (const milion::dsp::AnalysisResult& r);
+    // No modo Voz e violão o Analisar não sobe o filtro de graves acima disto (o violão perderia o grave).
+    static constexpr float kBothMaxHpfHz = 70.f;
     // Começa a ouvir para o Analisar (com a correção do microfone/violão atual, para não corrigir duas vezes).
     void startAnalysis();
     // Correção do microfone (e do violão, no modo Violão) em dB numa frequência.
@@ -164,7 +166,7 @@ public:
     void setHarmonyListen (milion::dsp::HarmonyListen m) { harmListen.store ((int) m); }
     milion::dsp::HarmonyListen getHarmonyListen() const { return (milion::dsp::HarmonyListen) harmListen.load(); }
     // O modo de escuta está mudando o som agora (harmonias ligadas, na voz)?
-    bool isHarmonyListenActive() const { return harmListen.load() != 0 && on (milion::id::harmOn) && choice (milion::id::source) != 1; }
+    bool isHarmonyListenActive() const { return harmListen.load() != 0 && on (milion::id::harmOn) && choice (milion::id::source) == 0; }
 
     // Modo de baixa latência (para gravar ouvindo o efeito): afinação com janela menor e sem a
     // redução de ruído espectral. Sem afinação (e sem harmonias), a latência vai a zero. Fica fora
@@ -214,7 +216,7 @@ private:
     // Bandas do "Meu microfone" para o áudio: tipo, frequência, ganho e Q de cada uma.
     struct CustomBandsAtomic { std::atomic<int> type { 1 }; std::atomic<float> freq { 1000.f }, gainDb { 0.f }, q { 1.f }; };
     std::array<CustomBandsAtomic, 5> customBands;
-    bool engineFeedsOutput() const { return on (milion::id::pitchOn) || (on (milion::id::harmOn) && choice (milion::id::source) != 1); }
+    bool engineFeedsOutput() const { return on (milion::id::pitchOn) || (on (milion::id::harmOn) && choice (milion::id::source) == 0); }
     const milion::dsp::PitchEngine& activePitch() const { return lastLowLatency ? pitchLow : pitch; }
 
     std::unordered_map<std::string, std::atomic<float>*> params;
@@ -224,12 +226,12 @@ private:
     std::map<juce::String, std::pair<float, float>> autoBase;
     float autoBaseFor (const char* pid, float current) const;
     void rememberAutoBase (const char* pid, float base);
-    std::array<juce::ValueTree, 2> modeSnapshot;
-    std::array<juce::String, 2> modePresetName;
+    std::array<juce::ValueTree, 3> modeSnapshot;
+    std::array<juce::String, 3> modePresetName;
     // Valores de quando o preset foi carregado/salvo (id -> valor 0..1), do modo atual e dos guardados.
     using PresetBase = std::map<juce::String, float>;
     PresetBase presetBase;
-    std::array<PresetBase, 2> modePresetBase;
+    std::array<PresetBase, 3> modePresetBase;
     static juce::String baseToString (const PresetBase&);
     static PresetBase baseFromString (const juce::String&);
     milion::dsp::PreviewPlayer preview { capture, notes };

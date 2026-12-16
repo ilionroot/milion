@@ -31,8 +31,9 @@ cat <<TXT
 | macOS (Apple Silicon e Intel) | \`Milion-$VERSAO.pkg\`: AU, VST3 e app |
 | Windows x64 | \`Milion-$VERSAO-Windows-x64.exe\` (instalador) ou \`.zip\`: VST3 e app |
 | Linux x64 | \`Milion-$VERSAO-Linux-x86_64.tar.gz\`: VST3 e app |
+| Android (celular) | \`Milion-$VERSAO-Android.apk\`: app para gravar o vídeo e mixar no celular |
 
-Depois de instalar, reinicie a sua DAW. O instalador do macOS ainda não é assinado: na primeira vez, clique com o botão direito no \`.pkg\` e escolha **Abrir**. No Windows, o SmartScreen pode avisar na primeira vez.
+Depois de instalar, reinicie a sua DAW. O instalador do macOS ainda não é assinado: na primeira vez, clique com o botão direito no \`.pkg\` e escolha **Abrir**. No Windows, o SmartScreen pode avisar na primeira vez. No Android, abra o \`.apk\` no celular e permita instalar apps desta fonte quando ele pedir.
 TXT
 if [ -n "$ANTERIOR" ]; then
     echo

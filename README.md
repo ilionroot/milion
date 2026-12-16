@@ -21,7 +21,8 @@
 
 | | |
 |---|---|
-| 🎙️ **Feito para voz e violão** | Chave **Voz / Violão/Guitarra** no topo. Cada modo tem seus presets e sua análise automática. |
+| 🎙️ **Feito para voz e violão** | Chave **Voz / Violão/Guitarra / Voz e violão** no topo (o terceiro é para os dois gravados juntos no mesmo microfone, como num vídeo de celular). Cada modo tem seus presets e sua análise automática. |
+| 📱 **Também no celular** | App Android: grave o vídeo, escolha o modo e o preset, toque em Mixar e salve na galeria. Detalhes em [Milion no celular](Mobile/Android/README.md). |
 | 🪄 **Modo "um botão"** | Aba **Simples**: cinco botões grandes (Presença, Rouquidão, Espaço, Brilho, Controle) que mexem na cadeia inteira de uma vez, por cima do preset. |
 | 🧠 **Botão Analisar** | Ouve 10 s da faixa e ajusta sozinho filtro de graves, ressonâncias (abafado, nasal, boom), de-esser, compressor, ruído e até o tom da afinação. Tem **Desfazer**. |
 | 🎚️ **Referência** | Carregue o áudio de uma voz ou violão com o som que você quer: o Milion compara com a sua faixa e cria um EQ de 27 faixas, além de ajustar compressão, ambiente, largura e "S" para chegar perto. |
@@ -98,6 +99,7 @@ Baixe o arquivo do seu sistema na página de [Releases](https://github.com/ilion
 | **macOS 11+** (Apple Silicon e Intel) | `Milion-x.y.z.pkg` | Abra o `.pkg` e escolha **Audio Unit** (GarageBand, Logic), **VST3** e/ou o **app independente**. No GarageBand: *Plug-ins › Audio Units › Milion Audio › Milion*. |
 | **Windows 10/11** (64 bits) | `Milion-x.y.z-Windows-x64.exe` | Rode o instalador. O VST3 vai para `C:\Program Files\Common Files\VST3` e o app para o menu Iniciar. Prefere sem instalador? Use o `.zip` e copie o `Milion.vst3` para essa mesma pasta. |
 | **Linux** (x86_64) | `Milion-x.y.z-Linux-x86_64.tar.gz` | Extraia e rode `./instalar.sh` (sem sudo). O VST3 vai para `~/.vst3` e o app para `~/.local/bin`, com atalho no menu. |
+| **Android 8+** (celular) | `Milion-x.y.z-Android.apk` | Abra o `.apk` no celular e permita instalar desta fonte. O app grava o vídeo (ou abre um da galeria) e mixa o áudio com o mesmo motor do plugin. Veja [Milion no celular](Mobile/Android/README.md). |
 
 > **O macOS reclamou que o instalador "não pode ser aberto"?** O pacote ainda não tem assinatura de desenvolvedor da Apple. Clique com o botão direito no `.pkg` › **Abrir** › **Abrir**, ou vá em *Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim*.
 >
@@ -107,7 +109,7 @@ Baixe o arquivo do seu sistema na página de [Releases](https://github.com/ilion
 
 ## 🚀 Começando em 1 minuto
 
-1. Coloque o Milion na faixa de voz (ou de violão) e escolha **Voz** ou **Violão/Guitarra** no topo.
+1. Coloque o Milion na faixa de voz (ou de violão) e escolha **Voz**, **Violão/Guitarra** ou **Voz e violão** (os dois no mesmo microfone) no topo.
 2. Escolha um preset, por exemplo **Rouco Presente**, **Soul Carioca (estilo Os Garotin)** ou **Guitarra · Indie com Chorus**.
 3. Dê play num trecho com voz e clique em **Analisar**. Não gostou? Clique em **Desfazer ajuste**.
 4. Ajuste por ouvido: o jeito mais rápido são os cinco botões da aba **Simples**. Para ir fundo, use a aba **Mix** (e o ícone de gráfico de cada bloco) ou a aba **EQ**. Na dúvida, clique no **ⓘ** de cada bloco.

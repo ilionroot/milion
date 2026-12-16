@@ -1,0 +1,297 @@
+#include "MobileEngine.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+#include "../PluginProcessor.h"
+#include "../Presets.h"
+#include "../Text.h"
+
+namespace milion::mobile
+{
+namespace
+{
+// Filtro de 2ª ordem (forma direta II transposta), em double.
+struct Biquad2
+{
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    double process (double x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+};
+
+// Ponderação K da BS.1770 (prateleira de agudos + passa-altas), calculada para qualquer taxa.
+std::pair<Biquad2, Biquad2> kWeighting (double sr)
+{
+    Biquad2 shelf, hp;
+    {
+        const double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+        const double K = std::tan (juce::MathConstants<double>::pi * f0 / sr);
+        const double Vh = std::pow (10.0, G / 20.0), Vb = std::pow (Vh, 0.4996667741545416);
+        const double a0 = 1.0 + K / Q + K * K;
+        shelf.b0 = (Vh + Vb * K / Q + K * K) / a0;
+        shelf.b1 = 2.0 * (K * K - Vh) / a0;
+        shelf.b2 = (Vh - Vb * K / Q + K * K) / a0;
+        shelf.a1 = 2.0 * (K * K - 1.0) / a0;
+        shelf.a2 = (1.0 - K / Q + K * K) / a0;
+    }
+    {
+        const double f0 = 38.13547087602444, Q = 0.5003270373238773;
+        const double K = std::tan (juce::MathConstants<double>::pi * f0 / sr);
+        const double a0 = 1.0 + K / Q + K * K;
+        hp.b0 = 1.0; hp.b1 = -2.0; hp.b2 = 1.0;
+        hp.a1 = 2.0 * (K * K - 1.0) / a0;
+        hp.a2 = (1.0 - K / Q + K * K) / a0;
+    }
+    return { shelf, hp };
+}
+
+void setValue (MilionProcessor& p, const char* pid, float v)
+{
+    if (auto* prm = p.apvts.getParameter (pid))
+        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+}
+
+float value (MilionProcessor& p, const char* pid)
+{
+    auto* v = p.apvts.getRawParameterValue (pid);
+    return v != nullptr ? v->load() : 0.f;
+}
+
+// Passa o áudio inteiro pelo processador e devolve a saída alinhada (sem a latência).
+bool runPass (MilionProcessor& proc, const juce::AudioBuffer<float>& in, double sr, juce::AudioBuffer<float>& out,
+              const std::function<bool (float)>& progress, float from, float to)
+{
+    constexpr int block = 512;
+    proc.prepareToPlay (sr, block);
+    const int lat = proc.getLatencySamples(), n = in.getNumSamples(), total = n + lat;
+    const int inCh = in.getNumChannels();
+    out.setSize (2, n, false, true, false);
+    out.clear();
+    juce::AudioBuffer<float> blk (2, block);
+    juce::MidiBuffer midi;
+    int reportEvery = 0;
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int k = std::min (block, total - pos);
+        blk.setSize (2, k, false, false, true);
+        for (int c = 0; c < 2; ++c)
+        {
+            const int src = std::min (c, inCh - 1);
+            const int avail = juce::jlimit (0, k, n - pos);
+            if (avail > 0) blk.copyFrom (c, 0, in, src, pos, avail);
+            if (avail < k) blk.clear (c, avail, k - avail);
+        }
+        proc.processBlock (blk, midi);
+        // Amostra "pos + i" da saída corresponde à entrada "pos + i - lat".
+        const int dst = pos - lat;
+        const int skip = std::max (0, -dst), len = std::min (k, n - dst) - skip;
+        if (len > 0)
+            for (int c = 0; c < 2; ++c) out.copyFrom (c, dst + skip, blk, c, skip, len);
+        if (progress && ++reportEvery >= 64)
+        {
+            reportEvery = 0;
+            if (! progress (from + (to - from) * (float) pos / (float) total)) return false;
+        }
+    }
+    proc.releaseResources();
+    return true;
+}
+} // namespace
+
+float integratedLufs (const juce::AudioBuffer<float>& buffer, double sr)
+{
+    const int n = buffer.getNumSamples(), chs = std::min (2, buffer.getNumChannels());
+    if (n <= 0 || chs <= 0 || sr <= 0) return -70.f;
+    // Energia ponderada por amostra (soma dos canais, pesos 1,0 para esquerdo e direito).
+    std::vector<double> z ((size_t) n, 0.0);
+    for (int c = 0; c < chs; ++c)
+    {
+        auto [shelf, hp] = kWeighting (sr);
+        const float* x = buffer.getReadPointer (c);
+        for (int i = 0; i < n; ++i)
+        {
+            const double y = hp.process (shelf.process (x[i]));
+            z[(size_t) i] += y * y;
+        }
+    }
+    // Blocos de 400 ms com 75% de sobreposição.
+    const int win = (int) std::lround (0.4 * sr), hop = std::max (1, win / 4);
+    if (n < win) return -70.f;
+    std::vector<double> blocks;
+    double acc = 0;
+    for (int i = 0; i < win; ++i) acc += z[(size_t) i];
+    for (int start = 0;; start += hop)
+    {
+        blocks.push_back (acc / win);
+        if (start + hop + win > n) break;
+        for (int i = 0; i < hop; ++i) acc += z[(size_t) (start + win + i)] - z[(size_t) (start + i)];
+    }
+    auto lufsOf = [] (double ms) { return -0.691 + 10.0 * std::log10 (std::max (ms, 1e-12)); };
+    double sum = 0; int cnt = 0;
+    for (auto b : blocks) if (lufsOf (b) > -70.0) { sum += b; ++cnt; }
+    if (cnt == 0) return -70.f;
+    const double relGate = lufsOf (sum / cnt) - 10.0;
+    sum = 0; cnt = 0;
+    for (auto b : blocks) if (lufsOf (b) > -70.0 && lufsOf (b) > relGate) { sum += b; ++cnt; }
+    return cnt == 0 ? -70.f : (float) lufsOf (sum / cnt);
+}
+
+juce::StringArray presetsForMode (int mode)
+{
+    juce::StringArray out;
+    for (auto& p : factoryPresets())
+        if (presetMode (p) == mode)
+            out.add (p.category + "\t" + p.name + "\t" + p.description);
+    return out;
+}
+
+dsp::AnalysisResult analyse (const juce::AudioBuffer<float>& in, double sr, int mode)
+{
+    std::vector<float> mono ((size_t) in.getNumSamples());
+    const int chs = in.getNumChannels();
+    for (int i = 0; i < in.getNumSamples(); ++i)
+    {
+        float v = 0;
+        for (int c = 0; c < chs; ++c) v += in.getSample (c, i);
+        mono[(size_t) i] = v / (float) chs;
+    }
+    return dsp::Assistant::analyse (mono, sr, mode == GuitarMode);
+}
+
+juce::String analysisSummary (const dsp::AnalysisResult& r, const MixSettings& s)
+{
+    if (! r.valid || r.summary.isEmpty()) return {};
+    // Sem afinação, o tom não interessa a quem está no app (e lá não há onde escolher).
+    const bool keyMatters = s.mode == VoiceMode && s.tune;
+    juce::StringArray parts;
+    for (auto& part : juce::StringArray::fromTokens (r.summary, "|", ""))
+        if (keyMatters || ! part.trim().startsWith ("Tom")) parts.add (part.trim());
+    return parts.joinIntoString ("  |  ");
+}
+
+void configure (MilionProcessor& proc, const MixSettings& s, const dsp::AnalysisResult* analysis)
+{
+    const int mode = juce::jlimit (0, 2, s.mode);
+    proc.switchSource (mode);
+    const auto& list = factoryPresets();
+    int index = firstPresetOfMode (mode);
+    for (int i = 0; i < (int) list.size(); ++i)
+        if (list[(size_t) i].name == s.preset && presetMode (list[(size_t) i]) == mode) { index = i; break; }
+    proc.setCurrentProgram (index); // sempre do zero: o mesmo resultado no ao vivo e na exportação
+    setValue (proc, id::source, (float) mode);
+    if (analysis != nullptr && s.analyse) proc.applyAnalysis (*analysis);
+    // Afinação só na voz sozinha (e só se a pessoa quiser).
+    if (mode != VoiceMode || ! s.tune) setValue (proc, id::pitchOn, 0);
+    if (s.cleanup > 0.5f)
+    {
+        setValue (proc, id::dnOn, 1);
+        const float want = 4.f + 0.16f * juce::jlimit (0.f, 100.f, s.cleanup); // até 20 dB
+        setValue (proc, id::dnReduction, std::max (value (proc, id::dnReduction), want));
+    }
+    setMacros (proc, s);
+    // A proteção contra estouro (limitador no fim) fica sempre ligada: o volume final sobe sem distorcer.
+    setValue (proc, id::limOn, 1);
+    setValue (proc, id::limCeiling, -1.f);
+    if (s.outTrimDb != 0)
+        setValue (proc, id::outGain, juce::jlimit (-24.f, 24.f, value (proc, id::outGain) + s.outTrimDb));
+}
+
+void setMacros (MilionProcessor& proc, const MixSettings& s)
+{
+    setValue (proc, id::macroPresence, juce::jlimit (-100.f, 100.f, s.presence));
+    setValue (proc, id::macroRasp, juce::jlimit (0.f, 100.f, s.rasp));
+    setValue (proc, id::macroSpace, juce::jlimit (0.f, 100.f, s.space));
+    setValue (proc, id::macroBright, juce::jlimit (-100.f, 100.f, s.bright));
+    setValue (proc, id::macroControl, juce::jlimit (0.f, 100.f, s.control));
+}
+
+RenderResult render (const juce::AudioBuffer<float>& in, double sr, const MixSettings& s,
+                     juce::AudioBuffer<float>& out, std::function<bool (float)> progress, bool normaliseLoudness)
+{
+    RenderResult res;
+    if (in.getNumSamples() < (int) (sr * 0.5) || in.getNumChannels() < 1)
+    {
+        res.error = "O áudio é curto demais para mixar (menos de meio segundo)."_u;
+        return res;
+    }
+    res.inputLufs = integratedLufs (in, sr);
+    juce::StringArray notes;
+
+    // No celular a mixagem roda numa thread própria. Tudo que mexe no estado do processador
+    // (ValueTree, presets, timers) acontece com a thread de mensagens travada, como no plugin,
+    // onde isso é feito pela interface. O processamento em si só lê os parâmetros (atômicos).
+    std::unique_ptr<MilionProcessor> proc;
+    auto lockedRelease = [&proc] { const juce::MessageManagerLock mml; proc.reset(); };
+    struct Releaser { std::function<void()> f; ~Releaser() { f(); } } releaser { lockedRelease };
+    std::unique_ptr<juce::MessageManagerLock> setupLock (new juce::MessageManagerLock());
+    proc = std::make_unique<MilionProcessor>();
+    proc->setPlayConfigDetails (2, 2, sr, 512);
+    const int mode = juce::jlimit (0, 2, s.mode);
+    if (s.analyse)
+    {
+        const auto r = analyse (in, sr, mode);
+        configure (*proc, s, &r);
+        const auto txt = analysisSummary (r, s);
+        if (txt.isNotEmpty()) notes.add (txt);
+    }
+    else
+        configure (*proc, s, nullptr);
+
+    setupLock.reset();
+
+    // 1ª passada: o som; mede o volume. 2ª (se precisar): acerta o volume no ganho de saída,
+    // antes da proteção, para subir sem passar do teto.
+    if (! runPass (*proc, in, sr, out, progress, 0.f, normaliseLoudness ? 0.5f : 1.f)) { res.cancelled = true; return res; }
+    float lufs = integratedLufs (out, sr);
+    const float delta = s.loudnessLufs - lufs;
+    if (normaliseLoudness && lufs > -69.f && std::abs (delta) > 0.5f)
+    {
+        {
+            const juce::MessageManagerLock mml;
+            setValue (*proc, id::outGain, juce::jlimit (-24.f, 24.f, value (*proc, id::outGain) + delta));
+        }
+        if (! runPass (*proc, in, sr, out, progress, 0.5f, 1.f)) { res.cancelled = true; return res; }
+        lufs = integratedLufs (out, sr);
+        // Se ainda passou do alvo, só abaixa (abaixar nunca estoura).
+        if (lufs > s.loudnessLufs + 0.3f)
+        {
+            out.applyGain (juce::Decibels::decibelsToGain (s.loudnessLufs - lufs));
+            lufs = integratedLufs (out, sr);
+        }
+    }
+    if (progress) progress (1.f);
+    res.outputLufs = lufs;
+    notes.add ("Volume final: "_u + juce::String (lufs, 1) + " LUFS (entrada " + juce::String (res.inputLufs, 1) + " LUFS).");
+    res.summary = notes.joinIntoString ("\n");
+    res.ok = true;
+    return res;
+}
+
+RenderResult renderFile (const juce::File& inWav, const juce::File& outWav, const MixSettings& s,
+                         std::function<bool (float)> progress)
+{
+    RenderResult res;
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (inWav));
+    if (reader == nullptr) { res.error = "Não consegui ler o áudio do vídeo."_u; return res; }
+    const int len = (int) std::min<juce::int64> (reader->lengthInSamples, std::numeric_limits<int>::max() / 2);
+    const int chs = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    juce::AudioBuffer<float> in (chs, len);
+    reader->read (&in, 0, len, 0, true, chs > 1);
+    const double sr = reader->sampleRate;
+    reader.reset();
+
+    juce::AudioBuffer<float> out;
+    res = render (in, sr, s, out, std::move (progress));
+    if (! res.ok) return res;
+
+    outWav.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream (new juce::FileOutputStream (outWav));
+    std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                    .withSampleRate (sr).withNumChannels (2).withBitsPerSample (16)));
+    if (w == nullptr || ! w->writeFromAudioSampleBuffer (out, 0, out.getNumSamples()))
+    {
+        res.ok = false;
+        res.error = "Não consegui gravar o áudio mixado."_u;
+    }
+    return res;
+}
+} // namespace milion::mobile

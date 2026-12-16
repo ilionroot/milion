@@ -95,6 +95,8 @@ enable_testing()
 juce_add_console_app(MilionTests PRODUCT_NAME "MilionTests")
 target_sources(MilionTests PRIVATE
     Tests/MilionTests.cpp
+    Source/mobile/MobileEngine.cpp
+    Source/mobile/LiveEngine.cpp
     Source/Parameters.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp

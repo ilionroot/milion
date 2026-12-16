@@ -143,7 +143,7 @@ void MilionEditor::openManual (Manual which)
         }
         case Manual::Rider:
         {
-            const bool gtr = (int) s.getRawParameterValue (id::source)->load() == 1;
+            const bool gtr = (int) s.getRawParameterValue (id::source)->load() != 0; // respiração só na voz sozinha
             const auto title = gtr ? juce::String ("Nivelador") : "Nivelador e respiração"_u;
             auto pnl = std::make_unique<ModulePanel> (s, title);
             buildRiderPanel (*pnl);
@@ -236,7 +236,7 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     auto& s = proc.apvts;
 
     // ---------------- Cabeçalho
-    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &analyseButton, &simpleTab, &mixTab, &studioTab })
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &presetButton, &prevButton, &nextButton, &saveButton, &voiceButton, &guitarButton, &bothButton, &analyseButton, &simpleTab, &mixTab, &studioTab })
         addAndMakeVisible (*b);
     presetButton.onClick = [this] { showPresetMenu(); };
     presetButton.setTooltip ("Escolha um preset. Um * no nome indica ajustes ainda não salvos: trocar de preset pergunta antes de perdê-los."_u);
@@ -245,7 +245,11 @@ MilionEditor::MilionEditor (MilionProcessor& p)
     saveButton.onClick = [this] { savePreset(); };
     voiceButton.onClick = [this] { setSource (0); };
     guitarButton.onClick = [this] { setSource (1); };
-    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &voiceButton, &guitarButton, &simpleTab, &mixTab, &studioTab }) b->setClickingTogglesState (false);
+    bothButton.onClick = [this] { setSource (2); };
+    voiceButton.setTooltip ("Voz sozinha (canto ou fala).");
+    guitarButton.setTooltip ("Violão ou guitarra sozinho.");
+    bothButton.setTooltip ("Voz e violão gravados juntos no mesmo microfone (por exemplo, um vídeo no celular). Sem afinação nem harmonias, que puxariam as notas do violão."_u);
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &voiceButton, &guitarButton, &bothButton, &simpleTab, &mixTab, &studioTab }) b->setClickingTogglesState (false);
     analyseButton.setTooltip ("Ouve 10 segundos de canto/toque e ajusta filtro, ressonâncias, de-esser, compressor, ruído e tom da afinação."_u);
     analyseButton.onClick = [this]
     {
@@ -759,6 +763,7 @@ void MilionEditor::applyModeUi (int mode)
     if (mode == shownMode) return;
     shownMode = mode;
     const bool guitar = mode == 1;
+    const bool voiceOnly = mode == 0; // afinação, harmonias e de-breath são da voz sozinha
     // Índices na ordem em que os painéis foram criados.
     enum { Entrada = 0, Limpeza, Ruido, EqCorretivo, Compressor, DeEsser, Tom, Textura, Amp, Modulacao, Punch, Delay, Reverb, Saida, Rider };
     auto& pe = *panels[Entrada];
@@ -768,8 +773,9 @@ void MilionEditor::applyModeUi (int mode)
     panels[Textura]->setTitle (guitar ? "Saturação"_u : "Rouquidão"_u);
     panels[Entrada]->setTitle (guitar ? "Entrada e captação"_u : "Entrada e microfone");
     // De-breath é só para voz; no violão o rider nivela as dinâmicas do toque.
-    for (auto pid : { id::breathOn, id::breathListen, id::breathSens, id::breathGain }) panels[Rider]->setControlVisible (pid, ! guitar);
-    panels[Rider]->setTitle (guitar ? "Nivelador" : "Nivelador e respiração"_u);
+    // Com voz e violão juntos ele também some (abaixaria o violão junto com a respiração).
+    for (auto pid : { id::breathOn, id::breathListen, id::breathSens, id::breathGain }) panels[Rider]->setControlVisible (pid, voiceOnly);
+    panels[Rider]->setTitle (voiceOnly ? "Nivelador e respiração"_u : "Nivelador");
     // O amp de guitarra não faz sentido na voz: some da tela (e o áudio também o ignora).
     panels[Amp]->setVisible (guitar);
     simplePage.setMode (mode);
@@ -780,16 +786,17 @@ void MilionEditor::applyModeUi (int mode)
     if (auto* mp = manual.getPanel()) mp->setGuitarMode (guitar);
     for (auto* sc : { compScreen.get(), dsScreen.get(), dlyScreen.get(), rvbScreen.get() }) if (sc != nullptr) sc->setGuitarMode (guitar);
     if (dsScreen != nullptr) dsScreen->getPanel().setTitle (guitar ? "Ruído de cordas"_u : "De-esser");
-    studioStrip.setEntryVisible (0, ! guitar); // a afinação é da voz
+    studioStrip.setEntryVisible (0, voiceOnly); // a afinação é da voz sozinha
     studioStrip.setEntryName (3, guitar ? "Ruído de cordas"_u : juce::String ("De-esser"));
     refHelp.setText (guitar ? refHelpVoice.replace ("jeito de cantar", "jeito de tocar").replace ("a largura e o 'S'", "a largura e o chiado das cordas")
                             : refHelpVoice, juce::dontSendNotification);
 
-    // A afinação e as harmonias são da voz: no violão elas somem.
-    harmTab.setVisible (! guitar);
-    if (guitar && page == PitchPage) showPage (EqPage);
-    if (guitar && page == HarmPage) showPage (MixPage);
-    if (guitar && lastStudioPage == PitchPage) lastStudioPage = EqPage;
+    // A afinação e as harmonias são da voz sozinha: no violão e na voz com violão elas somem
+    // (com o violão junto, puxariam as notas dele também).
+    harmTab.setVisible (voiceOnly);
+    if (! voiceOnly && page == PitchPage) showPage (EqPage);
+    if (! voiceOnly && page == HarmPage) showPage (MixPage);
+    if (! voiceOnly && lastStudioPage == PitchPage) lastStudioPage = EqPage;
     resized();
 }
 
@@ -900,8 +907,9 @@ void MilionEditor::resized()
     auto head = r.removeFromTop (60).reduced (12, 14);
     // Esquerda: o que define o som (modo e preset). Centro: as abas. Direita: os assistentes e os medidores.
     head.removeFromLeft (130);
-    voiceButton.setBounds (head.removeFromLeft (58));
-    guitarButton.setBounds (head.removeFromLeft (112)); head.removeFromLeft (14);
+    voiceButton.setBounds (head.removeFromLeft (46));
+    guitarButton.setBounds (head.removeFromLeft (108));
+    bothButton.setBounds (head.removeFromLeft (96)); head.removeFromLeft (12);
     prevButton.setBounds (head.removeFromLeft (26)); head.removeFromLeft (2);
     presetButton.setBounds (head.removeFromLeft (140)); head.removeFromLeft (2);
     nextButton.setBounds (head.removeFromLeft (26)); head.removeFromLeft (4);
@@ -1198,6 +1206,7 @@ void MilionEditor::timerCallback()
     }
     voiceButton.setToggleState (src == 0, juce::dontSendNotification);
     guitarButton.setToggleState (src == 1, juce::dontSendNotification);
+    bothButton.setToggleState (src == 2, juce::dontSendNotification);
     presetButton.setButtonText (proc.currentPresetName + (proc.isPresetModified() ? " *" : "") + "  ▾"_u);
     if (analyzerBox.getSelectedItemIndex() != eqGraph.analyzerMode())
         analyzerBox.setSelectedItemIndex (eqGraph.analyzerMode(), juce::dontSendNotification);
@@ -1370,8 +1379,8 @@ void MilionEditor::showKeyMenu()
         });
 }
 
-// Presets do modo atual (Voz ou Violão).
-static bool isGuitarPreset (const Preset& p) { return p.category == "Violão"_u; }
+// Presets do modo atual (Voz, Violão ou Voz e violão).
+static bool isGuitarPreset (const Preset& p) { return presetMode (p) == GuitarMode; }
 
 static int userPresetSource (const juce::File& f)
 {
@@ -1383,7 +1392,8 @@ static int userPresetSource (const juce::File& f)
 
 void MilionEditor::showPresetMenu()
 {
-    const bool guitar = (int) proc.apvts.getRawParameterValue (id::source)->load() == 1;
+    const int mode = (int) proc.apvts.getRawParameterValue (id::source)->load();
+    const bool guitar = mode == GuitarMode;
     juce::PopupMenu menu;
     const auto& list = factoryPresets();
     auto item = [&] (size_t i)
@@ -1409,13 +1419,20 @@ void MilionEditor::showPresetMenu()
                 if (isGuitarPreset (list[i]) && match (list[i].name)) menu.addItem (item (i));
         }
     }
+    else if (mode == BothMode)
+    {
+        // Voz e violão: poucos presets, todos no primeiro nível.
+        menu.addSectionHeader ("Voz e violão"_u);
+        for (size_t i = 0; i < list.size(); ++i)
+            if (presetMode (list[i]) == BothMode) menu.addItem (item (i));
+    }
     else
     {
         std::map<juce::String, juce::PopupMenu> cats;
         juce::StringArray order;
         for (size_t i = 0; i < list.size(); ++i)
         {
-            if (isGuitarPreset (list[i])) continue;
+            if (presetMode (list[i]) != VoiceMode) continue;
             if (! order.contains (list[i].category)) order.add (list[i].category);
             cats[list[i].category].addItem (item (i));
         }
@@ -1425,7 +1442,7 @@ void MilionEditor::showPresetMenu()
     // Presets do usuário, filtrados pelo modo em que foram salvos.
     juce::Array<juce::File> user;
     for (auto& f : userPresets())
-        if ((userPresetSource (f) == 1) == guitar) user.add (f);
+        if (userPresetSource (f) == mode) user.add (f);
     juce::PopupMenu mine;
     for (int i = 0; i < user.size(); ++i) mine.addItem (10000 + i, user[i].getFileNameWithoutExtension());
     if (user.isEmpty()) mine.addItem (-1, "(nenhum ainda)", false);
@@ -1458,11 +1475,11 @@ void MilionEditor::showPresetMenu()
 void MilionEditor::stepPreset (int delta)
 {
     // Anda só entre os presets do modo atual.
-    const bool guitar = (int) proc.apvts.getRawParameterValue (id::source)->load() == 1;
+    const int mode = (int) proc.apvts.getRawParameterValue (id::source)->load();
     const auto& list = factoryPresets();
     std::vector<int> idx;
     for (size_t i = 0; i < list.size(); ++i)
-        if (isGuitarPreset (list[i]) == guitar) idx.push_back ((int) i);
+        if (presetMode (list[i]) == mode) idx.push_back ((int) i);
     if (idx.empty()) return;
     int pos = -1;
     for (size_t k = 0; k < idx.size(); ++k) if (idx[k] == proc.getCurrentProgram()) pos = (int) k;

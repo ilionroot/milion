@@ -1,0 +1,112 @@
+name: Android
+
+# App de celular (Mobile/Android). Em PRs roda só quando o app ou o motor dele mudam;
+# na main é chamado pelo CI (build.yml) para ir junto na release.
+on:
+  pull_request:
+    paths:
+      - 'Mobile/**'
+      - 'Source/mobile/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      versao:
+        type: string
+        required: false
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}-${{ inputs.versao }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  apk:
+    name: App Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: JUCE (mesma versão do plugin)
+        run: git clone -q --depth 1 -b 8.0.17-security https://github.com/juce-framework/JUCE.git deps/JUCE
+
+      - name: Usar a versão ${{ inputs.versao }}
+        if: inputs.versao != ''
+        run: sed -i "s/^project(Milion VERSION [0-9.]*/project(Milion VERSION ${{ inputs.versao }}/" CMakeLists.txt && grep '^project(' CMakeLists.txt
+
+      # Chave fixa (segredos do repositório) para o celular aceitar a versão nova por cima da antiga.
+      # Sem os segredos o APK sai com a chave de depuração do runner.
+      - name: Chave de assinatura
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > Mobile/Android/milion.jks
+            printf 'storeFile=milion.jks\nstorePassword=%s\nkeyAlias=milion\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > Mobile/Android/keystore.properties
+            echo "Assinando com a chave do Milion."
+          else
+            echo "::warning::Sem ANDROID_KEYSTORE_B64: APK assinado com a chave de depuração (para atualizar, desinstale a versão anterior)."
+          fi
+
+      - name: Compilar o APK
+        working-directory: Mobile/Android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Renomear
+        run: |
+          VERSAO="$(sed -n 's/^project(Milion VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          mkdir -p dist
+          cp Mobile/Android/app/build/outputs/apk/release/app-release.apk "dist/Milion-$VERSAO-Android.apk"
+          ls -la dist
+
+      - name: Publicar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: Milion-Android
+          path: dist/*.apk
+
+  # Teste no emulador (só em PRs e à mão): carrega o motor, mixa um vídeo de teste nos três modos
+  # e abre o app na câmera.
+  emulador:
+    name: App Android no emulador
+    if: github.event_name != 'workflow_call' && inputs.versao == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: JUCE (mesma versão do plugin)
+        run: git clone -q --depth 1 -b 8.0.17-security https://github.com/juce-framework/JUCE.git deps/JUCE
+
+      - name: Liberar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Compilar (x86_64)
+        working-directory: Mobile/Android
+        run: ./gradlew --no-daemon -Pabis=x86_64 -PtestBuildType=release assembleRelease assembleReleaseAndroidTest
+
+      - name: Rodar no emulador
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: Mobile/Android
+          script: ./gradlew --no-daemon -Pabis=x86_64 -PtestBuildType=release connectedReleaseAndroidTest

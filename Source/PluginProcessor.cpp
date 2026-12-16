@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
-#include "PluginEditor.h"
+#if ! MILION_HEADLESS
+ #include "PluginEditor.h"
+#endif
 #include "Presets.h"
 
 using namespace milion;
@@ -210,7 +212,7 @@ void MilionProcessor::updateModules()
 
     // Harmonias (só no modo Voz). Usam o mesmo tom e escala da afinação.
     HarmonySettings hs;
-    hs.enabled = on (id::harmOn) && ! guitar;
+    hs.enabled = on (id::harmOn) && choice (id::source) == milion::VoiceMode; // harmonias seguem a voz sozinha
     hs.midi = choice (id::harmMode) == 1;
     hs.key = ps.key; hs.scaleMask = ps.scaleMask;
     for (size_t k = 0; k < (size_t) HarmonySettings::kVoices; ++k)
@@ -538,7 +540,8 @@ void MilionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         // De-breath e vocal rider: antes do compressor, como um engenheiro no fader.
         // O piso de ruído vem de antes do nível automático; aqui ele já foi aplicado.
         const float floorHere = gate.getNoiseFloorDb() + leveler.getGainDb();
-        const bool breathOn = on (id::breathOn) && ! guitar;
+        // De-breath só na voz sozinha: com o violão junto, abaixar as "respirações" abaixaria o violão.
+        const bool breathOn = on (id::breathOn) && choice (id::source) == milion::VoiceMode;
         if (breathOn) deBreath.process (w, 2, n, floorHere, breathMask.get());
         meters.breathDb.store (breathOn ? deBreath.getGainDb() : 0.f);
         if (on (id::riderOn))
@@ -693,7 +696,10 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     };
     auto cur = [this] (const char* pid) { return p (pid); };
 
-    set (id::hpfOn, 1); set (id::hpfFreq, r.hpfHz);
+    // Voz e violão: a análise mede a voz, mas o filtro não pode subir a ponto de afinar o violão
+    // (Mi grave em 82 Hz).
+    const bool both = choice (id::source) == BothMode;
+    set (id::hpfOn, 1); set (id::hpfFreq, both ? std::min (r.hpfHz, kBothMaxHpfHz) : r.hpfHz);
     set (id::eqcOn, 1);
     set (id::mudFreq, r.mudHz); set (id::mudGain, r.mudGainDb);
     set (id::nasalFreq, r.nasalHz); set (id::nasalGain, r.nasalGainDb);
@@ -727,7 +733,8 @@ void MilionProcessor::applyAnalysis (const AnalysisResult& r)
     set (id::gateThresh, juce::jlimit (-90.f, -20.f, r.noiseFloorDb + gainAfter + 10.f));
     // Com o redutor de ruído ligado, o gate só entra se o ruído for muito alto: os dois juntos
     // (mais o Abaixar respiração) deixavam as pausas "mortas" e o gate cortando respirações.
-    set (id::gateOn, r.noiseFloorDb > -65.f && (! denoise || r.noiseFloorDb > -50.f) ? 1.f : 0.f);
+    // Com o violão junto o gate cortaria a cauda das notas: fica só o redutor de ruído.
+    set (id::gateOn, ! both && r.noiseFloorDb > -65.f && (! denoise || r.noiseFloorDb > -50.f) ? 1.f : 0.f);
 
     if (! r.guitar && r.key >= 0 && r.keyConfident)
     {
@@ -780,7 +787,7 @@ void MilionProcessor::chooseKey (int key, int scaleIndex)
 
 void MilionProcessor::switchSource (int newSource)
 {
-    newSource = juce::jlimit (0, 1, newSource);
+    newSource = juce::jlimit (0, 2, newSource);
     const int cur = choice (milion::id::source);
     if (cur == newSource) return;
     analysisUndo.clear(); matchUndoPending = false;
@@ -798,10 +805,8 @@ void MilionProcessor::switchSource (int newSource)
     }
     else
     {
-        // Primeira vez neste modo: começa pelo primeiro preset do instrumento.
-        const auto& list = milion::factoryPresets();
-        for (int i = 0; i < (int) list.size(); ++i)
-            if ((list[(size_t) i].category == "Violão"_u) == (newSource == 1)) { setCurrentProgram (i); break; }
+        // Primeira vez neste modo: começa pelo primeiro preset dele.
+        setCurrentProgram (milion::firstPresetOfMode (newSource));
     }
     if (auto* prm = apvts.getParameter (milion::id::source)) // garante o modo certo mesmo se o snapshot for antigo
         prm->setValueNotifyingHost (prm->convertTo0to1 ((float) newSource));
@@ -817,7 +822,7 @@ bool MilionProcessor::startHarmonyPreview (double t)
     using namespace milion;
     dsp::PreviewPlayer::HarmonyPreview hp;
     auto& hs = hp.settings;
-    hs.enabled = on (id::harmOn) && choice (id::source) != 1;
+    hs.enabled = on (id::harmOn) && choice (id::source) == milion::VoiceMode;
     hs.midi = false; // na prévia não chega teclado: usa a escala
     hs.key = choice (id::pitchKey);
     hs.scaleMask = scales()[(size_t) juce::jlimit (0, (int) scales().size() - 1, choice (id::pitchScale))].mask;
@@ -970,7 +975,7 @@ juce::StringArray MilionProcessor::levelBoosters() const
     if (p (id::outGain) > 0.5f) b.add ("Saída +"_u + juce::String (p (id::outGain), 1) + " dB");
     if (compActive && comp.getMakeupDb() > 4.f) b.add ("compensação do compressor +"_u + juce::String (comp.getMakeupDb(), 1) + " dB");
     if (on (id::punchOn) && p (id::punchAmount) > 40.f) b.add ("Punch");
-    if (on (id::harmOn) && ! guitar) b.add ("Harmonias");
+    if (on (id::harmOn) && choice (id::source) == VoiceMode) b.add ("Harmonias");
     if (on (id::dblOn) && p (id::dblAmount) > 20.f) b.add ("Dobra");
     if (on (id::chOn) && p (id::chMix) > 50.f) b.add ("Modulação"_u);
     if (on (id::dlyOn) && dlyMix01 > 0.2f) b.add ("Delay");
@@ -1075,6 +1080,9 @@ bool MilionProcessor::isPresetModified() const
     return false;
 }
 
+// Nome do elemento com os ajustes guardados de cada modo no projeto.
+static const char* modeTag (int m) { return m == 0 ? "ModoVoz" : m == 1 ? "ModoViolao" : "ModoVozViolao"; }
+
 juce::String MilionProcessor::baseToString (const PresetBase& b)
 {
     juce::StringArray a;
@@ -1168,11 +1176,11 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             if (n.forced) e->setAttribute ("forcada", true);
         }
     }
-    // Ajustes guardados de cada modo (Voz / Violão).
-    for (int m = 0; m < 2; ++m)
+    // Ajustes guardados de cada modo (Voz / Violão / Voz e violão).
+    for (int m = 0; m < 3; ++m)
         if (modeSnapshot[(size_t) m].isValid())
         {
-            auto* e = xml->createNewChildElement (m == 0 ? "ModoVoz" : "ModoViolao");
+            auto* e = xml->createNewChildElement (modeTag (m));
             e->setAttribute ("preset", modePresetName[(size_t) m]);
             e->setAttribute ("base", baseToString (modePresetBase[(size_t) m]));
             if (auto snap = modeSnapshot[(size_t) m].createXml()) e->addChildElement (snap.release());
@@ -1273,8 +1281,8 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
         const juce::SpinLock::ScopedLockType sl (notes.lock);
         notes.notes = std::move (loaded);
     }
-    for (int m = 0; m < 2; ++m)
-        if (auto* e = xml->getChildByName (m == 0 ? "ModoVoz" : "ModoViolao"))
+    for (int m = 0; m < 3; ++m)
+        if (auto* e = xml->getChildByName (modeTag (m)))
         {
             modePresetName[(size_t) m] = e->getStringAttribute ("preset");
             modePresetBase[(size_t) m] = baseFromString (e->getStringAttribute ("base"));
@@ -1326,7 +1334,12 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MilionProcessor(); }
 
+#if MILION_HEADLESS
+// App de celular: só o motor de áudio (a tela é do app).
+juce::AudioProcessorEditor* MilionProcessor::createEditor() { return nullptr; }
+#else
 juce::AudioProcessorEditor* MilionProcessor::createEditor() { return new MilionEditor (*this); }
+#endif
 
 juce::File MilionProcessor::cabIrFolder()
 {

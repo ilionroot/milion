@@ -224,12 +224,21 @@ jobs:
           name: Milion-Linux
           path: dist/*.tar.gz
 
+  build-android:
+    name: Build Android (APK)
+    needs: versao
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/android.yml
+    with:
+      versao: ${{ needs.versao.outputs.versao }}
+    secrets: inherit
+
   # Logo depois dos builds da main, publica a release numerada vX.Y.Z (a tag é
   # criada aqui) com os instaladores e as notas em português. Em tags v* enviadas
   # à mão, publica a release dessa tag.
   publicar:
     name: Publicar release
-    needs: [ versao, testes, build, build-windows, build-linux ]
+    needs: [ versao, testes, build, build-windows, build-linux, build-android ]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     steps:
