@@ -38,7 +38,9 @@ android {
                 arguments += listOf(
                     "-DANDROID_STL=c++_static",
                     "-DANDROID_CPP_FEATURES=exceptions rtti",
-                    "-DANDROID_ARM_NEON=TRUE"
+                    "-DANDROID_ARM_NEON=TRUE",
+                    // O JUCE usa APIs do Android 29+ quando existem (fontes); com isto ele as chama só se o aparelho tiver.
+                    "-DANDROID_WEAK_API_DEFS=ON"
                 )
                 (project.findProperty("juceDir") as String?)?.let { arguments += "-DJUCE_DIR=$it" }
             }
