@@ -32,7 +32,9 @@ android {
         targetSdk = 35
         versionCode = milionVersionCode
         versionName = milionVersion
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Celulares: arm64. O teste no emulador do CI compila x86_64 (-Pabis=x86_64).
+        ndk { abiFilters += ((project.findProperty("abis") as String?) ?: "arm64-v8a").split(",") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
                 arguments += listOf(
@@ -57,6 +59,9 @@ android {
             }
         }
     }
+
+    // O teste no emulador roda na versão release (a debug do motor é lenta demais).
+    testBuildType = (project.findProperty("testBuildType") as String?) ?: "debug"
 
     buildTypes {
         release {
@@ -102,4 +107,9 @@ dependencies {
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
