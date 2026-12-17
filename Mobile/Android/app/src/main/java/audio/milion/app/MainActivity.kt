@@ -20,7 +20,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReport.install(this)
         MilionNative.init(this)
+        val lastCrash = CrashReport.takeLast(this)
         enableEdgeToEdge()
         // Vídeo compartilhado de outro app (ex.: a galeria) para mixar.
         val shared: Uri? = if (intent?.action == android.content.Intent.ACTION_SEND)
@@ -28,6 +30,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MilionTheme {
                 val vm: MixViewModel = viewModel()
+                var crash by rememberSaveable { mutableStateOf(lastCrash) }
+                crash?.let { CrashDialog(it, onClose = { crash = null }) }
                 var current by rememberSaveable { mutableStateOf(shared?.toString()) }
                 Box(Modifier.fillMaxSize().background(MilionColors.bg)) {
                     val uri = current?.let(Uri::parse)

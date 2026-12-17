@@ -85,6 +85,74 @@ class SmokeTest {
         assertEquals("cancelado", r)
     }
 
+    // Como a pessoa faz: abre o vídeo, escolhe Voz e violão e liga a chave de separar.
+    @Test fun ligarSeparacaoNaTela() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = File(ctx.cacheDir, "teste-tela.mp4")
+        assets.open("teste.mp4").use { input -> video.outputStream().use { input.copyTo(it) } }
+        val model = File(ctx.cacheDir, "modelo-teste-tela.msep")
+        assets.open("modelo-teste.msep").use { input -> model.outputStream().use { input.copyTo(it) } }
+        ModelStore.testModel = model
+        val inst = InstrumentationRegistry.getInstrumentation()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                lateinit var vm: MixViewModel
+                inst.runOnMainSync {
+                    vm = MixViewModel(ctx.applicationContext as android.app.Application)
+                    vm.open(Uri.fromFile(video))
+                    vm.chooseMode(Mode.Both)
+                    vm.changeSeparate(true)
+                }
+                val t0 = System.currentTimeMillis()
+                var done = false
+                while (!done && System.currentTimeMillis() - t0 < 120_000) {
+                    Thread.sleep(250)
+                    inst.runOnMainSync { done = vm.separated || vm.sepError != null }
+                }
+                var err: String? = null; var sep = false
+                inst.runOnMainSync { err = vm.sepError; sep = vm.separated }
+                assertEquals(null, err)
+                assertTrue("separou", sep)
+                // Ouvir e mexer na voz com as faixas separadas.
+                inst.runOnMainSync { vm.chooseListen(1); vm.changeTuneManual(true); vm.chooseListen(0); vm.changeSeparate(false) }
+                Thread.sleep(500)
+                inst.runOnMainSync { vm.player.release() }
+            }
+        } finally {
+            ModelStore.testModel = null
+        }
+    }
+
+    // Separar pelo serviço em segundo plano (notificação + processador acordado), como no app.
+    @Test fun separarPeloServicoEmSegundoPlano() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = File(ctx.cacheDir, "teste-srv.mp4")
+        assets.open("teste.mp4").use { input -> video.outputStream().use { input.copyTo(it) } }
+        val model = File(ctx.cacheDir, "modelo-teste-srv.msep")
+        assets.open("modelo-teste.msep").use { input -> model.outputStream().use { input.copyTo(it) } }
+        val wav = File(ctx.cacheDir, "teste-srv.wav")
+        extractAudioToWav(ctx, Uri.fromFile(video), wav) {}
+        val voz = File(ctx.cacheDir, "srv-voz.wav")
+        val violao = File(ctx.cacheDir, "srv-violao.wav")
+        val key = File(ctx.cacheDir, "srv-chave.txt")
+        ModelStore.testModel = model
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val r = kotlinx.coroutines.runBlocking {
+                    Separator.start(ctx, "teste", "teste.mp4", wav, voz, violao, key).await()
+                }
+                assertEquals(Separator.Result.Done, r)
+                assertTrue(voz.length() > 48000 && violao.length() > 48000)
+                assertEquals("teste", key.readText())
+                Thread.sleep(1500) // o serviço fecha sozinho depois de avisar
+            }
+        } finally {
+            ModelStore.testModel = null
+        }
+        // O aviso de "o app fechou sozinho" lê sem quebrar.
+        CrashReport.takeLast(ctx)
+    }
+
     @Test fun separarVozEViolaoEMixarCadaUm() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = File(ctx.cacheDir, "teste-sep.mp4")

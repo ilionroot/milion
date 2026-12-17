@@ -40,6 +40,7 @@ class SeparationService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReport.install(this)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Separar voz e violão", NotificationManager.IMPORTANCE_LOW))
@@ -53,7 +54,10 @@ class SeparationService : Service() {
             Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             else -> 0
         }
-        ServiceCompat.startForeground(this, ONGOING_ID, progressNotification(), type)
+        // Direto no Service: o ServiceCompat desta versão do androidx não conhece o tipo
+        // mediaProcessing (Android 15+) e o trocava por "nenhum", o que derruba o app.
+        if (Build.VERSION.SDK_INT >= 29) startForeground(ONGOING_ID, progressNotification(), type)
+        else startForeground(ONGOING_ID, progressNotification())
         if (!watching) {
             watching = true
             scope.launch {

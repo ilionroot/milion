@@ -72,6 +72,7 @@ object Separator {
     private fun run(ctx: Context, key: String, source: File, voiceOut: File, guitarOut: File, keyFile: File): Result {
         try {
             if (!ModelStore.isReady(ctx)) {
+                CrashReport.stage(ctx, "baixando a IA")
                 val stage = "Baixando a IA (só na primeira vez, 320 MB)"
                 task = SepTask(stage, ModelStore.downloaded(ctx))
                 ModelStore.download(ctx) { p -> task = SepTask(stage, p); !cancelFlag }
@@ -79,6 +80,7 @@ object Separator {
             val stage = "Separando a voz do violão"
             task = SepTask(stage, 0f)
             keyFile.delete()
+            CrashReport.stage(ctx, "separando a voz do violão (${source.length() / 1_000_000} MB de áudio)")
             val t0 = SystemClock.elapsedRealtime()
             val vTmp = File(voiceOut.parentFile, "separando-voz.wav")
             val gTmp = File(guitarOut.parentFile, "separando-violao.wav")
@@ -88,11 +90,13 @@ object Separator {
                 task = SepTask(stage, p, left)
                 !cancelFlag
             }
+            CrashReport.stage(ctx, null)
             if (r == "cancelado") return Result.Cancelled
             if (!r.startsWith("ok")) return Result.Failed(r.substringAfter('\n', "A separação falhou."))
             voiceOut.delete(); guitarOut.delete()
             if (!vTmp.renameTo(voiceOut) || !gTmp.renameTo(guitarOut)) return Result.Failed("Não consegui guardar as faixas separadas.")
             keyFile.writeText(key)
+            CrashReport.stage(ctx, null)
             return Result.Done
         } catch (e: ModelStore.Cancelled) {
             return Result.Cancelled
