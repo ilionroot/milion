@@ -240,6 +240,120 @@ class SmokeTest {
         inst.runOnMainSync { vm.player.release() }
     }
 
+    // Projeto: ajustes e áudio lido ficam guardados; abrir de novo volta como estava; apagar some.
+    @Test fun projetoGuardaTudoEVolta() {
+        val video = File(ctx.cacheDir, "teste-projeto.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("teste.mp4").use { input ->
+            video.outputStream().use { input.copyTo(it) }
+        }
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = ctx.applicationContext as android.app.Application
+        lateinit var vm: MixViewModel
+        inst.runOnMainSync {
+            vm = MixViewModel(app)
+            vm.player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+            vm.open(Uri.fromFile(video))
+            vm.chooseMode(Mode.Voice)
+            vm.setValue(2, 37f)
+        }
+        val t0 = System.currentTimeMillis()
+        var ready = false
+        while (!ready && System.currentTimeMillis() - t0 < 30_000) {
+            Thread.sleep(250)
+            inst.runOnMainSync { ready = vm.preparing == null && vm.project?.audioInfo?.exists() == true }
+        }
+        Thread.sleep(1000) // os ajustes são gravados logo depois de parar de mexer
+        var id = ""
+        inst.runOnMainSync { id = vm.project!!.id; vm.player.release() }
+        assertTrue("o áudio lido não ficou no projeto", ready)
+
+        val saved = Projects.load(ctx, id)!!
+        assertEquals(Mode.Voice.index, saved.settings!!.getInt("mode"))
+        assertTrue(Projects.list(ctx).any { it.id == id })
+
+        // Outro "app aberto" (como depois de fechar): volta com os mesmos ajustes, sem ler o vídeo de novo.
+        val wavTime = saved.sourceWav.lastModified()
+        lateinit var vm2: MixViewModel
+        inst.runOnMainSync {
+            vm2 = MixViewModel(app)
+            vm2.player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+            assertTrue(vm2.openProject(id))
+            assertEquals(Mode.Voice, vm2.mode)
+            assertEquals(37f, vm2.values[2], 0.001f)
+        }
+        Thread.sleep(1500)
+        inst.runOnMainSync { vm2.player.release() }
+        assertEquals("leu o vídeo de novo", wavTime, saved.sourceWav.lastModified())
+
+        Projects.delete(ctx, saved)
+        assertTrue(Projects.list(ctx).none { it.id == id })
+        inst.runOnMainSync { assertTrue(!MixViewModel(app).also { it.player.release() }.openProject(id)) }
+    }
+
+    // Botão Cancelar da notificação: para a separação, e o projeto não volta a separar sozinho.
+    @Test fun cancelarSeparacaoPelaNotificacao() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = File(ctx.cacheDir, "teste-cancelar.mp4")
+        assets.open("teste.mp4").use { input -> video.outputStream().use { input.copyTo(it) } }
+        val model = File(ctx.cacheDir, "modelo-teste-cancelar.msep")
+        assets.open("modelo-teste.msep").use { input -> model.outputStream().use { input.copyTo(it) } }
+        val p0 = Projects.create(ctx, Uri.fromFile(video))
+        val p = Projects.saveSettings(p0, org.json.JSONObject().put("mode", 2).put("separate", true))
+        // Áudio longo (o vídeo de teste repetido) para dar tempo de cancelar no meio.
+        val short = File(ctx.cacheDir, "teste-cancelar.wav")
+        extractAudioToWav(ctx, Uri.fromFile(video), short) {}
+        loopWav(short, p.sourceWav, 60)
+        ModelStore.testModel = model
+        try { ActivityScenario.launch(MainActivity::class.java).use {
+            val d = Separator.start(ctx, "chave", p.name, p.sourceWav, p.voiceWav, p.guitarWav, p.stemsKey, p.id)
+            val t0 = System.currentTimeMillis()
+            while ((Separator.task?.progress ?: 0f) <= 0f && System.currentTimeMillis() - t0 < 30_000) Thread.sleep(20)
+            assertEquals(p.id, Separator.projectId)
+            ctx.startService(android.content.Intent(ctx, SeparationService::class.java).setAction(SeparationService.ACTION_CANCEL))
+            val r = kotlinx.coroutines.runBlocking { d.await() }
+            assertEquals(Separator.Result.Cancelled, r)
+            assertTrue("faixas gravadas mesmo cancelando", !p.hasStems)
+            Thread.sleep(300)
+            assertEquals(false, Projects.load(ctx, p.id)!!.settings!!.getBoolean("separate"))
+        } } finally {
+            ModelStore.testModel = null
+            Projects.delete(ctx, p)
+        }
+    }
+
+    /** Repete o áudio de um WAV (cabeçalho de 44 bytes) n vezes. */
+    private fun loopWav(src: File, dst: File, n: Int) {
+        val bytes = src.readBytes()
+        val data = bytes.copyOfRange(44, bytes.size)
+        val total = data.size.toLong() * n
+        val h = java.nio.ByteBuffer.wrap(bytes.copyOfRange(0, 44)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        h.putInt(4, (36 + total).toInt()); h.putInt(40, total.toInt())
+        dst.outputStream().buffered().use { o -> o.write(h.array()); repeat(n) { o.write(data) } }
+    }
+
+    // A notificação abre o app direto no projeto.
+    @Test fun notificacaoAbreOProjeto() {
+        val video = File(ctx.cacheDir, "teste-abrir.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("teste.mp4").use { input ->
+            video.outputStream().use { input.copyTo(it) }
+        }
+        val p = Projects.create(ctx, Uri.fromFile(video))
+        val intent = android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_PROJECT, p.id)
+        try {
+            ActivityScenario.launch<MainActivity>(intent).use { s ->
+                Thread.sleep(3000)
+                var opened: String? = null
+                s.onActivity { a ->
+                    val vm = androidx.lifecycle.ViewModelProvider(a)[MixViewModel::class.java]
+                    opened = vm.project?.id
+                }
+                assertEquals(p.id, opened)
+            }
+        } finally {
+            Projects.delete(ctx, p)
+        }
+    }
+
     @Test fun appAbreNaCamera() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             Thread.sleep(3000)

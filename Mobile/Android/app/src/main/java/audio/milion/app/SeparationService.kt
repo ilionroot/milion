@@ -30,6 +30,7 @@ class SeparationService : Service() {
         private const val CHANNEL = "separacao"
         private const val ONGOING_ID = 41
         private const val DONE_ID = 42
+        const val ACTION_CANCEL = "audio.milion.app.CANCELAR_SEPARACAO"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -49,6 +50,11 @@ class SeparationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL) {
+            // Botão Cancelar da notificação: para a separação; o serviço fecha sozinho logo depois.
+            Separator.cancelFromNotification()
+            if (!watching) { stopSelf(); return START_NOT_STICKY }
+        }
         val type = when {
             Build.VERSION.SDK_INT >= 35 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
             Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -74,12 +80,18 @@ class SeparationService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Abre o app direto no projeto que está sendo separado. */
     private fun openApp(): PendingIntent {
-        val i = packageManager.getLaunchIntentForPackage(packageName)!!.apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        val i = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            Separator.projectId?.let { putExtra(MainActivity.EXTRA_PROJECT, it) }
         }
         return PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+
+    private fun cancelAction(): PendingIntent =
+        PendingIntent.getService(this, 1, Intent(this, SeparationService::class.java).setAction(ACTION_CANCEL),
+                                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun progressNotification() = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(android.R.drawable.stat_notify_sync)
@@ -92,6 +104,7 @@ class SeparationService : Service() {
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setContentIntent(openApp())
+        .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancelar", cancelAction())
         .build()
 
     private fun finished() {

@@ -1,5 +1,6 @@
 package audio.milion.app
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,6 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** Abrir direto neste projeto (a notificação da separação usa). */
+        const val EXTRA_PROJECT = "projeto"
+    }
+
+    /** Projeto pedido por fora (notificação) com o app já aberto. */
+    private var requested by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashReport.install(this)
@@ -25,25 +34,48 @@ class MainActivity : ComponentActivity() {
         val lastCrash = CrashReport.takeLast(this)
         enableEdgeToEdge()
         // Vídeo compartilhado de outro app (ex.: a galeria) para mixar.
-        val shared: Uri? = if (intent?.action == android.content.Intent.ACTION_SEND)
-            @Suppress("DEPRECATION") intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM) else null
+        val shared: Uri? = if (intent?.action == Intent.ACTION_SEND)
+            @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM) else null
+        // Abrindo de novo (pela notificação ou pelo ícone) com uma separação rodando: volta nela.
+        val startProject = if (savedInstanceState == null)
+            intent?.getStringExtra(EXTRA_PROJECT) ?: Separator.projectId?.takeIf { Separator.isRunning && shared == null }
+        else null
         setContent {
             MilionTheme {
                 val vm: MixViewModel = viewModel()
                 var crash by rememberSaveable { mutableStateOf(lastCrash) }
                 crash?.let { CrashDialog(it, onClose = { crash = null }) }
-                var current by rememberSaveable { mutableStateOf(shared?.toString()) }
+                var current by rememberSaveable { mutableStateOf(startProject) }
+                var showProjects by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (shared != null && savedInstanceState == null && current == null) current = Projects.create(this@MainActivity, shared).id
+                }
+                LaunchedEffect(requested) { requested?.let { current = it; showProjects = false; requested = null } }
                 Box(Modifier.fillMaxSize().background(MilionColors.bg)) {
-                    val uri = current?.let(Uri::parse)
-                    if (uri == null) {
-                        CameraScreen(onVideo = { current = it.toString() })
-                    } else {
-                        LaunchedEffect(uri) { vm.open(uri) }
-                        BackHandler { current = null }
-                        MixScreen(vm, onBack = { current = null })
+                    val id = current
+                    when {
+                        id != null -> {
+                            LaunchedEffect(id) { if (!vm.openProject(id)) current = null }
+                            BackHandler { current = null }
+                            MixScreen(vm, onBack = { current = null })
+                        }
+                        showProjects -> {
+                            BackHandler { showProjects = false }
+                            ProjectsScreen(onOpen = { current = it; showProjects = false }, onClose = { showProjects = false })
+                        }
+                        else -> CameraScreen(
+                            onVideo = { current = Projects.create(this@MainActivity, it).id },
+                            onProjects = { showProjects = true },
+                            onOpenProject = { current = it },
+                        )
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_PROJECT)?.let { requested = it }
     }
 }
