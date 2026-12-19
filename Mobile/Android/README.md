@@ -15,7 +15,7 @@ A mixagem acontece depois de gravar, não ao vivo: no Android o atraso do fone a
 No modo **Voz e violão**, ligue **Separar voz e violão (IA)**:
 
 1. Na primeira vez o app baixa a IA (o mesmo modelo BS-RoFormer do Milion no computador, ~320 MB; melhor no Wi-Fi). Se a internet cair, continua de onde parou. Depois disso tudo roda no celular, sem internet.
-2. A IA separa a voz do violão. A barra mostra quanto falta; dá para continuar ouvindo a prévia enquanto isso. **Pode sair do app ou apagar a tela:** a separação continua (com uma notificação mostrando o progresso) e avisa quando terminar; tocar no aviso volta para o app. Cada vídeo só é separado uma vez.
+2. A IA separa a voz do violão. A barra mostra quanto falta; dá para continuar ouvindo a prévia enquanto isso. **Pode sair do app ou apagar a tela:** a separação continua (com uma notificação mostrando o progresso) e avisa quando terminar. Tocar na notificação abre o app direto nesse vídeo, e o botão **Cancelar** da notificação para a separação. Cada vídeo só é separado uma vez.
 3. Separado, cada um ganha o seu preset (**Preset da voz** e **Preset do violão**), **Afinar a voz** afina só a voz (com a afinação do preset da voz ou uma natural, no tom que o Analisar acha na voz) e **Voz x violão** acerta quem fica na frente. A prévia toca as duas faixas pelo Milion ao vivo, e o vídeo salvo soa igual.
 
 **Ouvir na prévia:** *Tudo*, *Só a voz* ou *Só o violão*. **Salvar:** *Tudo*, *Só a voz* ou *Só o violão*, *Com o vídeo* (galeria, Filmes/Milion) ou *Só o áudio* (WAV sem perda em Música/Milion), sempre no volume das redes.
@@ -26,6 +26,10 @@ No modo **Voz e violão**, ligue **Separar voz e violão (IA)**:
 - **À mão:** o **editor de notas** mostra cada nota cantada (a linha verde é o que você cantou, o bloco laranja é para onde a nota vai), com o nome das notas no teclado. Toque numa nota para ouvir; arraste para cima ou para baixo (ou use as setas) para trocar de nota, meio tom por vez. *Desligar nota* deixa aquela nota como foi cantada. *Encaixar no tom* leva todas para a nota mais perto do tom; *Como cantou* volta tudo; *Desfazer* volta o último passo. O vídeo toca com as mudanças na hora, e as notas ficam salvas para aquele vídeo.
 
 No celular a separação usa o modo rápido (emendas de 1 s) e os pesos da IA ficam em meia precisão (metade da memória, ~320 MB); a conta é a mesma do computador.
+
+## Projetos
+
+Cada vídeo gravado ou aberto vira um projeto, com os ajustes, o áudio lido, as faixas separadas e as notas da afinação. O botão **Projetos** na câmera lista todos (o mexido por último primeiro): tocar abre do jeito que estava, a lixeira apaga. Ao abrir o app com uma separação rodando, ele volta direto nela. Vídeo compartilhado de outro app sem acesso permanente é copiado para dentro do projeto.
 
 ## Instalar
 

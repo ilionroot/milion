@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -73,7 +74,7 @@ private val needed = arrayOf(Manifest.permission.CAMERA, Manifest.permission.REC
 /** Tela de gravação: câmera, botão de gravar, virar a câmera e abrir um vídeo da galeria. */
 @SuppressLint("MissingPermission")
 @Composable
-fun CameraScreen(onVideo: (Uri) -> Unit) {
+fun CameraScreen(onVideo: (Uri) -> Unit, onProjects: () -> Unit = {}, onOpenProject: (String) -> Unit = {}) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     fun granted() = needed.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
@@ -159,6 +160,36 @@ fun CameraScreen(onVideo: (Uri) -> Unit) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(Color.Red))
                 Spacer(Modifier.size(6.dp))
                 Text("%d:%02d".format(elapsed / 60000, (elapsed / 1000) % 60), color = Color.White, fontSize = 16.sp)
+            } else {
+                // Os vídeos já abertos, com tudo o que foi feito neles.
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99000000)).clickable { onProjects() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.FolderOpen, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Projetos", color = Color.White, fontSize = 15.sp)
+                }
+            }
+        }
+
+        // Separação rodando em segundo plano: um toque volta para ela.
+        val task = Separator.task
+        val sepProject = Separator.projectId
+        if (task != null && sepProject != null && recording == null) {
+            Row(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp, start = 16.dp, end = 16.dp).fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xCC171514)).clickable { onOpenProject(sepProject) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(task.stage, color = Color.White, fontSize = 14.sp, maxLines = 1)
+                    Text("${(task.progress * 100).toInt()}%" + (task.secondsLeft?.let { ", faltam ${timeLeftText(it)}" } ?: ""),
+                         color = MilionColors.dim, fontSize = 12.sp)
+                }
+                Text("Abrir", color = MilionColors.accent, fontWeight = FontWeight.Bold)
             }
         }
 

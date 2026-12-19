@@ -31,6 +31,8 @@ object Separator {
     var task by mutableStateOf<SepTask?>(null); private set
     /** Nome do vídeo (para a notificação). */
     var title: String = ""; private set
+    /** Projeto do vídeo que está sendo separado (para a notificação abrir nele). */
+    @Volatile var projectId: String? = null; private set
     /** Último resultado, para a notificação final. */
     var lastResult: Result? = null; private set
 
@@ -46,7 +48,8 @@ object Separator {
      * Se a mesma separação já está rodando, devolve a mesma espera.
      */
     @Synchronized
-    fun start(context: Context, key: String, name: String, source: File, voiceOut: File, guitarOut: File, keyFile: File): Deferred<Result> {
+    fun start(context: Context, key: String, name: String, source: File, voiceOut: File, guitarOut: File, keyFile: File,
+              project: String? = null): Deferred<Result> {
         current?.let { if (it.isActive && runningKey == key) return it }
         if (current?.isActive == true) cancelFlag = true // outro vídeo: o anterior para
         val previous = current
@@ -54,13 +57,20 @@ object Separator {
         current = done
         runningKey = key
         title = name
+        projectId = project
         val app = context.applicationContext
         scope.launch {
             previous?.await()
             cancelFlag = false
+            cancelledByUser = false
             val r = run(app, key, source, voiceOut, guitarOut, keyFile)
             lastResult = r
             if (current === done) { task = null; runningKey = null }
+            if (r is Result.Cancelled && cancelledByUser && project != null) Projects.load(app, project)?.let { p ->
+                // Cancelou pela notificação: o projeto não volta a separar sozinho ao abrir.
+                p.settings?.let { Projects.saveSettings(p, it.put("separate", false)) }
+            }
+            cancelledByUser = false
             done.complete(r)
         }
         ContextCompat.startForegroundService(app, Intent(app, SeparationService::class.java))
@@ -68,6 +78,10 @@ object Separator {
     }
 
     fun cancel() { cancelFlag = true }
+
+    @Volatile private var cancelledByUser = false
+    /** Cancelar pelo botão da notificação. */
+    fun cancelFromNotification() { cancelledByUser = true; cancel() }
 
     private fun run(ctx: Context, key: String, source: File, voiceOut: File, guitarOut: File, keyFile: File): Result {
         try {
