@@ -354,12 +354,6 @@ class SmokeTest {
         }
     }
 
-    private fun shell(cmd: String) {
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).use { pfd ->
-            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
-        }
-    }
-
     // Com acesso aos arquivos: projetos de dentro do app vão para a pasta Milion (fica se desinstalar),
     // com ajustes, faixas e a gravação; e o vídeo da galeria é achado de novo depois de reinstalar.
     @Test fun projetosVaoParaAPastaDoCelular() {
@@ -377,13 +371,12 @@ class SmokeTest {
         p.voiceWav.writeBytes(ByteArray(1000)); p.guitarWav.writeBytes(ByteArray(1000)); p.stemsKey.writeText("chave")
         assertTrue(p.dir.absolutePath.startsWith(ctx.filesDir.absolutePath))
 
-        val root = File(android.os.Environment.getExternalStorageDirectory(), "MilionTeste-${System.currentTimeMillis()}")
+        // Pasta externa do próprio app no lugar de /sdcard/Milion: dar o acesso de verdade (appops) reinicia o app.
+        val root = File(ctx.getExternalFilesDir(null), "MilionTeste-${System.currentTimeMillis()}")
         var galleryUri: Uri? = null
         try {
             // 2) Acesso dado: tudo vai para a pasta no armazenamento do celular.
-            shell("appops set --uid ${ctx.packageName} MANAGE_EXTERNAL_STORAGE allow")
-            Thread.sleep(500)
-            assertTrue("sem acesso aos arquivos", Storage.hasFileAccess(ctx))
+            Storage.forceExternal = true
             Storage.externalOverride = root
             Storage.forceInternal = false
             assertTrue(Storage.isExternal(ctx))
@@ -421,8 +414,8 @@ class SmokeTest {
             galleryUri?.let { ctx.contentResolver.delete(it, null, null) }
             Storage.externalOverride = null
             Storage.forceInternal = false
+            Storage.forceExternal = false
             root.deleteRecursively()
-            shell("appops set --uid ${ctx.packageName} MANAGE_EXTERNAL_STORAGE default")
         }
     }
 

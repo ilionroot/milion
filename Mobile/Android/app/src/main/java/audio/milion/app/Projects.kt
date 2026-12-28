@@ -32,6 +32,8 @@ object Storage {
     var version by androidx.compose.runtime.mutableStateOf(0)
     /** Para os testes: força guardar dentro do app mesmo com o acesso dado. */
     @Volatile var forceInternal = false
+    /** Para os testes: age como se o acesso aos arquivos estivesse dado (mudá-lo de verdade reinicia o app). */
+    @Volatile var forceExternal = false
     /** Para os testes: outra pasta no lugar de /sdcard/Milion. */
     @Volatile var externalOverride: File? = null
 
@@ -42,7 +44,7 @@ object Storage {
 
     fun externalRoot(): File = externalOverride ?: File(Environment.getExternalStorageDirectory(), "Milion")
 
-    fun isExternal(ctx: Context) = !forceInternal && hasFileAccess(ctx) &&
+    fun isExternal(ctx: Context) = !forceInternal && (forceExternal || hasFileAccess(ctx)) &&
         externalRoot().let { (it.isDirectory || it.mkdirs()) && it.canWrite() }
 
     /** Pasta raiz em uso agora. */
@@ -189,7 +191,7 @@ object Projects {
      * arquivos, acha o mesmo vídeo pelo nome e tamanho e guarda o endereço novo.
      */
     fun relinkVideo(ctx: Context, p: Project): Project {
-        if (videoAvailable(ctx, p) || p.videoName.isEmpty() || !Storage.hasFileAccess(ctx)) return p
+        if (videoAvailable(ctx, p) || p.videoName.isEmpty()) return p
         try {
             val col = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             ctx.contentResolver.query(col, arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.SIZE),
