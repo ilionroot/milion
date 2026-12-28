@@ -303,7 +303,7 @@ inline juce::String module (const juce::String& title, bool guitar)
         { "Afinação"_u,
           "Corrige notas fora do tom.\n\n"
           "• Automático: puxa cada nota para a nota mais próxima da escala escolhida, em tempo real.\n"
-          "• Manual: você grava a melodia e decide nota por nota no quadro à direita.\n"
+          "• Manual: parte da automática; você grava a melodia e muda só as notas que quiser no quadro à direita.\n"
           "• Tom e Escala: o tom da música, por exemplo Mi + Menor natural = Mi menor. Se não souber, o botão Analisar tenta descobrir."_u },
         { "Correção automática"_u,
           "• Velocidade: quão rápido ele puxa para a nota certa. 0 ms dá o efeito 'robótico' do trap; 30–60 ms soa natural.\n"
@@ -315,7 +315,7 @@ inline juce::String module (const juce::String& title, bool guitar)
           "• Transpor: sobe ou desce a voz em semitons (12 = uma oitava).\n"
           "• Formante: muda o 'tamanho' do timbre, voz mais fina ou mais grossa, sem mudar a nota."_u },
         { "Edição manual"_u,
-          "Para corrigir nota por nota, como no Melodyne:\n\n"
+          "Parte da afinação automática: o que você não mexer continua tocando igual ao Automático.\n\n"
           "1. Clique em Gravar melodia e dê play na DAW no trecho cantado.\n"
           "2. Clique de novo para parar: as notas aparecem no quadro.\n"
           "3. Arraste uma nota para cima ou para baixo para mudar a altura (Option = ajuste fino).\n\n"
@@ -323,7 +323,7 @@ inline juce::String module (const juce::String& title, bool guitar)
           "ocupa o trecho cantado ali e é afinada como as outras; Delete apaga.\n"
           "• Arraste a borda de uma nota para mudar onde ela começa ou termina.\n"
           "• Encaixar na escala: coloca todas as notas na nota da escala mais próxima.\n"
-          "• Voltar ao original: desfaz as mudanças.\n"
+          "• Voltar ao automático: desfaz as mudanças e as notas voltam a tocar como no Automático (duplo clique faz isso numa nota só).\n"
           "• Desfazer / Refazer: volta ou refaz uma edição por vez (Cmd+Z e Cmd+Shift+Z).\n"
           "• Corrigir centro: aproxima o centro das notas (selecionadas ou todas) da nota da escala, na porcentagem escolhida; 100% = no centro.\n"
           "• Correção das notas: 0% só move a nota inteira e mantém deslizes e vibrato; 100% deixa a nota reta, cravada no alvo."_u },
@@ -460,7 +460,7 @@ inline juce::String param (const juce::String& pid, bool guitar)
         { "breathSens", "Quão fácil um som é considerado respiração. Alto demais pode pegar sílabas sopradas."_u },
         { "breathGain", "Volume das respirações: negativo abaixa, positivo realça."_u },
         { "breathListen", "Toca só as respirações que ele está pegando."_u },
-        { "pitchMode", "Automático = em tempo real. Manual = nota por nota."_u },
+        { "pitchMode", "Automático = em tempo real. Manual = parte do automático e você muda nota por nota."_u },
         { "pitchKey", "Tom da música (a nota principal)."_u },
         { "pitchScale", "Escala da música (maior, menor...)."_u },
         { "pitchSpeed", "Rapidez da correção. 0 = robótico, 30–60 ms = natural."_u },

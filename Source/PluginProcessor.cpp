@@ -197,16 +197,7 @@ void MilionProcessor::updateModules()
     gtrEq.set (guitarProfiles()[(size_t) gi], guitar ? p (id::gtrAmount) / 100.f : 0.f);
 
     // Afinação
-    PitchCorrector::Settings ps;
-    ps.manual = choice (id::pitchMode) == 1;
-    ps.key = choice (id::pitchKey);
-    ps.scaleMask = scales()[(size_t) juce::jlimit (0, (int) scales().size() - 1, choice (id::pitchScale))].mask;
-    ps.speedMs = p (id::pitchSpeed);
-    ps.humanize = p (id::pitchHumanize) / 100.f;
-    ps.toleranceCents = p (id::pitchTolerance);
-    ps.amount = p (id::pitchAmount) / 100.f;
-    ps.vibrato = p (id::pitchVibrato) / 100.f;
-    ps.transpose = p (id::pitchTranspose);
+    auto ps = pitchSettings();
     if (! on (id::pitchOn)) { ps.amount = 0; ps.transpose = 0; } // afinação desligada: as harmonias seguem a voz como ela é
     for (auto* e : { &pitch, &pitchLow }) { e->settings = ps; e->formantSemis = p (id::pitchFormant); }
 
@@ -812,6 +803,22 @@ void MilionProcessor::switchSource (int newSource)
         prm->setValueNotifyingHost (prm->convertTo0to1 ((float) newSource));
 }
 
+milion::dsp::PitchCorrector::Settings MilionProcessor::pitchSettings() const
+{
+    using namespace milion;
+    dsp::PitchCorrector::Settings ps;
+    ps.manual = choice (id::pitchMode) == 1;
+    ps.key = choice (id::pitchKey);
+    ps.scaleMask = scales()[(size_t) juce::jlimit (0, (int) scales().size() - 1, choice (id::pitchScale))].mask;
+    ps.speedMs = p (id::pitchSpeed);
+    ps.humanize = p (id::pitchHumanize) / 100.f;
+    ps.toleranceCents = p (id::pitchTolerance);
+    ps.amount = p (id::pitchAmount) / 100.f;
+    ps.vibrato = p (id::pitchVibrato) / 100.f;
+    ps.transpose = p (id::pitchTranspose);
+    return ps;
+}
+
 bool MilionProcessor::startPreview (double t)
 {
     return preview.start (t, pitch.settings, p (milion::id::pitchFormant));
@@ -1205,6 +1212,9 @@ void MilionProcessor::getStateInformation (juce::MemoryBlock& destData)
             if (n.gainDb != 0) e->setAttribute ("g", n.gainDb);
             if (n.formant != 0) e->setAttribute ("fm", n.formant);
             if (n.forced) e->setAttribute ("forcada", true);
+            if (n.fromAuto) e->setAttribute ("daAuto", true);
+            if (n.autoTarget) e->setAttribute ("alturaAuto", true);
+            if (n.autoShape) e->setAttribute ("jeitoAuto", true);
         }
     }
     // Ajustes guardados de cada modo (Voz / Violão / Voz e violão).
@@ -1304,6 +1314,9 @@ void MilionProcessor::setStateInformation (const void* data, int sizeInBytes)
             n.gainDb = (float) e->getDoubleAttribute ("g", 0.0);
             n.formant = (float) e->getDoubleAttribute ("fm", 0.0);
             n.forced = e->getBoolAttribute ("forcada", false);
+            n.fromAuto = e->getBoolAttribute ("daAuto", false); // projetos antigos: tocam como antes
+            n.autoTarget = e->getBoolAttribute ("alturaAuto", false);
+            n.autoShape = e->getBoolAttribute ("jeitoAuto", false);
             loaded.push_back (n);
         }
         xml->removeChildElement (nx, true);

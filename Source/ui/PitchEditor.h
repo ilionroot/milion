@@ -81,6 +81,10 @@ public:
 
 private:
     void timerCallback() override;
+    void loadAutoFrames();                       // detecção do afinador sobre o áudio gravado
+    void refreshAutoTargets (bool settingsChanged = false); // refaz a altura mostrada nas notas que seguem a automática
+    void followAuto (dsp::PitchNote& n) const;   // volta a nota para a automática
+    float autoTargetFor (const dsp::PitchNote& n, const std::vector<float>& targets) const;
     void rebuildTrace();
     juce::Rectangle<float> noteRect (const dsp::PitchNote& n) const;
     float yForMidi (float m) const;
@@ -99,6 +103,8 @@ private:
 
     MilionProcessor& proc;
     std::vector<dsp::CaptureFrame> trace;      // melodia captada, ordenada no tempo
+    std::vector<dsp::CaptureFrame> autoFrames; // o que a automática ouve na gravação
+    std::array<float, 3> autoSignature {};     // tom, escala e vibrato usados nas notas automáticas
     std::vector<std::pair<double, float>> live; // histórico ao vivo (tempo, midi detectado)
     std::vector<int> selected;
     int lastCaptureSize = 0;

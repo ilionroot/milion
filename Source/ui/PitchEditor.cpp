@@ -11,6 +11,8 @@ PitchEditor::PitchEditor (MilionProcessor& p) : proc (p)
     setWantsKeyboardFocus (true);
     startTimerHz (30);
     rebuildTrace();
+    const auto s = proc.pitchSettings();
+    autoSignature = { (float) s.key, (float) s.scaleMask, s.vibrato };
 }
 
 int PitchEditor::keyIndex() const { return (int) proc.apvts.getRawParameterValue (id::pitchKey)->load(); }
@@ -146,8 +148,11 @@ std::optional<PitchNote> PitchEditor::makeForcedNote (const std::vector<PitchNot
 
 int PitchEditor::addForcedNote (double time, float midi)
 {
-    const auto n = makeForcedNote (notesCopy(), trace, time, midi);
+    const auto before = notesCopy();
+    auto n = makeForcedNote (before, trace, time, midi);
     if (! n) return -1;
+    // Em volta da nota forçada tudo continua como estava (na automática, se era ela que tocava ali).
+    n->fromAuto = before.empty() || std::any_of (before.begin(), before.end(), [] (const PitchNote& x) { return x.fromAuto; });
     pushUndo();
     int index = 0;
     {
@@ -186,6 +191,60 @@ std::vector<PitchNote> PitchEditor::segment (const std::vector<CaptureFrame>& fr
     return dsp::segmentNotes (frames);
 }
 
+void PitchEditor::loadAutoFrames()
+{
+    autoFrames.clear();
+    if (! proc.capture.hasAudio()) return;
+    const auto audio = proc.capture.copyAudio();
+    autoFrames = dsp::engineTrace (audio.data(), (int) audio.size(), proc.capture.audioSampleRate(), proc.capture.audioStartTime());
+}
+
+// Nota que a automática mais usa dentro desta nota (-1 = sem gravação deste trecho).
+float PitchEditor::autoTargetFor (const PitchNote& n, const std::vector<float>& targets) const
+{
+    std::array<int, 128> votes {};
+    int best = -1;
+    auto it = std::lower_bound (autoFrames.begin(), autoFrames.end(), n.start, [] (const CaptureFrame& f, double v) { return f.time < v; });
+    for (; it != autoFrames.end() && it->time <= n.end; ++it)
+    {
+        const int t = (int) std::lround (targets[(size_t) (it - autoFrames.begin())]);
+        if (t < 0 || t > 127) continue;
+        ++votes[(size_t) t];
+        if (best < 0 || votes[(size_t) t] > votes[(size_t) best]) best = t;
+    }
+    return (float) best;
+}
+
+void PitchEditor::followAuto (PitchNote& n) const
+{
+    n.target = (float) dsp::PitchCorrector::nearestAllowed (n.detected, keyIndex(), scaleMask());
+    n.autoTarget = n.autoShape = true;
+    n.flatten = 1.0f;
+    n.vibrato = proc.pitchSettings().vibrato;
+    n.enabled = true;
+}
+
+void PitchEditor::refreshAutoTargets (bool settingsChanged)
+{
+    auto ns = notesCopy();
+    if (std::none_of (ns.begin(), ns.end(), [] (const PitchNote& n) { return n.autoTarget; })) return;
+    if (autoFrames.empty()) loadAutoFrames(); // ex.: a janela foi fechada e reaberta
+    const auto s = proc.pitchSettings();
+    const auto targets = dsp::autoTargets (autoFrames, s);
+    for (auto& n : ns)
+    {
+        if (n.autoTarget)
+        {
+            if (const float t = autoTargetFor (n, targets); t >= 0) n.target = t;
+            else if (settingsChanged) n.target = (float) dsp::PitchCorrector::nearestAllowed (n.detected, s.key, s.scaleMask);
+        }
+        if (n.autoShape) n.vibrato = s.vibrato;
+    }
+    { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); proc.notes.notes = std::move (ns); }
+    if (onSelectionChanged) onSelectionChanged();
+    repaint();
+}
+
 void PitchEditor::rebuildTrace()
 {
     const int n = proc.capture.size();
@@ -216,7 +275,10 @@ void PitchEditor::setRecording (bool shouldRecord)
         const bool anyVoiced = std::any_of (better.begin(), better.end(), [] (const dsp::CaptureFrame& f) { return f.midi >= 0; });
         if (anyVoiced) trace = dsp::cleanPitchTrace (std::move (better));
     }
-    auto fresh = segment (trace);
+    // As notas saem da própria afinação automática, com os ajustes de agora: sem edição, o Manual
+    // toca igual ao Automático.
+    loadAutoFrames();
+    auto fresh = dsp::autoNotes (autoFrames.empty() ? trace : autoFrames, proc.pitchSettings());
     if (! fresh.empty())
     {
         // Substitui só o trecho regravado, mantendo as edições fora dele.
@@ -248,7 +310,8 @@ void PitchEditor::loadVoice (const float* mono, int numSamples, double sampleRat
         lastCaptureSize = proc.capture.size();
         trace = dsp::cleanPitchTrace (std::move (frames));
     }
-    auto fresh = segment (trace);
+    loadAutoFrames();
+    auto fresh = dsp::autoNotes (autoFrames, proc.pitchSettings());
     pushUndo();
     {
         const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
@@ -266,6 +329,7 @@ void PitchEditor::clearAll()
     proc.capture.armed.store (false);
     proc.capture.clear();
     trace.clear();
+    autoFrames.clear();
     if (! notesCopy().empty()) pushUndo();
     { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); proc.notes.notes.clear(); }
     selected.clear();
@@ -278,15 +342,27 @@ void PitchEditor::snapToScale()
     const int key = keyIndex(), mask = scaleMask();
     pushUndo();
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
-    for (auto& n : proc.notes.notes) n.target = (float) dsp::PitchCorrector::nearestAllowed (n.detected, key, mask);
+    for (auto& n : proc.notes.notes)
+    {
+        n.target = (float) dsp::PitchCorrector::nearestAllowed (n.detected, key, mask);
+        n.autoTarget = false;
+    }
     repaint();
 }
 
 void PitchEditor::resetTargets()
 {
     pushUndo();
-    const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
-    for (auto& n : proc.notes.notes) { n.target = std::round (n.detected); n.enabled = true; }
+    {
+        const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
+        for (auto& n : proc.notes.notes)
+        {
+            n.fromAuto = true; // vale também para notas de projetos antigos
+            if (n.forced) { n.target = std::round (n.detected); n.enabled = true; }
+            else followAuto (n);
+        }
+    }
+    refreshAutoTargets();
     repaint();
 }
 
@@ -307,8 +383,14 @@ void PitchEditor::setFieldForSelection (NoteField f, float v)
     pushUndo (tags[(int) f]);
     const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
     auto& ns = proc.notes.notes;
-    if (selected.empty()) for (auto& n : ns) field (n, f) = v;
-    else for (int i : selected) if (i < (int) ns.size()) field (ns[(size_t) i], f) = v;
+    auto apply = [&] (PitchNote& n)
+    {
+        field (n, f) = v;
+        // Deriva e Vibrato passam a ser os da nota; Volume e Formante não mudam a afinação.
+        if (f == NoteField::Drift || f == NoteField::Vibrato) n.autoTarget = n.autoShape = false;
+    };
+    if (selected.empty()) for (auto& n : ns) apply (n);
+    else for (int i : selected) if (i < (int) ns.size()) apply (ns[(size_t) i]);
     repaint();
 }
 
@@ -339,6 +421,7 @@ bool PitchEditor::undo()
     bool done;
     { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); done = history.undo (proc.notes.notes); }
     if (! done) return false;
+    refreshAutoTargets(); // o tom pode ter mudado desde essa etapa
     selected.clear(); // os índices podem não valer mais
     if (onSelectionChanged) onSelectionChanged();
     historyChanged();
@@ -351,6 +434,7 @@ bool PitchEditor::redo()
     bool done;
     { const juce::SpinLock::ScopedLockType sl (proc.notes.lock); done = history.redo (proc.notes.notes); }
     if (! done) return false;
+    refreshAutoTargets(); // o tom pode ter mudado desde essa etapa
     selected.clear();
     if (onSelectionChanged) onSelectionChanged();
     historyChanged();
@@ -367,6 +451,7 @@ void PitchEditor::applyCenterCorrection (std::vector<PitchNote>& notes, const st
     {
         const float centre = (float) dsp::PitchCorrector::nearestAllowed (n.detected, key, mask);
         n.target = n.detected + amount * (centre - n.detected);
+        n.autoTarget = false;
         n.enabled = true;
     };
     if (selection.empty()) for (auto& n : notes) apply (n);
@@ -385,6 +470,14 @@ void PitchEditor::correctCenter (float amount)
 // ------------------------------------------------------------------------------------------------
 void PitchEditor::timerCallback()
 {
+    // Tom, escala ou vibrato mudaram: as notas não editadas acompanham a automática.
+    if (! proc.capture.armed.load() && ! dragging)
+    {
+        const auto s = proc.pitchSettings();
+        const std::array<float, 3> sig { (float) s.key, (float) s.scaleMask, s.vibrato };
+        if (sig != autoSignature) { autoSignature = sig; refreshAutoTargets (true); }
+    }
+
     const bool playing = proc.hostPlaying.load();
     const double t = proc.hostTimeSeconds.load();
     const float det = proc.pitchDetectedMidi();
@@ -520,23 +613,20 @@ void PitchEditor::paint (juce::Graphics& g)
         // Prévia corrigida (laranja) usando as notas.
         const auto ns = notesCopy();
         std::vector<std::pair<double, float>> corr;
-        // Mesma conta do áudio: deriva e vibrato separados pelo DriftFilter, reiniciado a cada nota.
-        size_t ni = 0, driftNote = (size_t) -1;
-        dsp::DriftFilter drift;
+        // A mesma conta do áudio, com os controles de agora (sem transpor, para ficar em cima das notas).
+        dsp::PitchCorrector corrector;
+        dsp::NoteStore store;
+        store.notes = ns;
+        auto ps = proc.pitchSettings();
+        ps.manual = true; ps.transpose = 0;
         double lastT = -1;
         for (auto& [t, m] : pts)
         {
-            if (m < 0) { corr.push_back ({ t, -1 }); drift.reset(); continue; }
-            while (ni < ns.size() && ns[ni].end < t) ++ni;
-            float y = m;
-            if (ni < ns.size() && t >= ns[ni].start && ns[ni].enabled)
-            {
-                if (driftNote != ni) { drift.reset(); driftNote = ni; }
-                const float slow = drift.process (m, (float) std::clamp (t - lastT, 0.0, 0.05));
-                y = ns[ni].corrected (m, slow);
-            }
+            dsp::YinDetector::Result r;
+            if (m >= 0) { r.hz = dsp::midiToHz (m); r.voiced = true; }
+            const float shift = corrector.update (r, (float) std::clamp (t - lastT, 0.0, 0.05), ps, t, store);
             lastT = t;
-            corr.push_back ({ t, y });
+            corr.push_back ({ t, m < 0 ? -1.f : m + shift });
         }
         drawCurve (corr, colours::amber, 1.6f);
 
@@ -831,8 +921,11 @@ void PitchEditor::mouseDrag (const juce::MouseEvent& e)
         {
             float t = dragOrigTargets[k] + delta;
             if (! fine) t = std::round (t);
-            ns[(size_t) selected[k]].target = juce::jlimit (24.f, 96.f, t);
-            ns[(size_t) selected[k]].enabled = true;
+            auto& n = ns[(size_t) selected[k]];
+            n.target = juce::jlimit (24.f, 96.f, t);
+            n.enabled = true;
+            // De volta ao lugar de onde saiu, a nota continua sendo a da automática.
+            n.autoTarget = delta == 0.f && (size_t) selected[k] < dragBefore.size() && dragBefore[(size_t) selected[k]].autoTarget;
         }
     repaint();
 }
@@ -858,10 +951,14 @@ void PitchEditor::mouseDoubleClick (const juce::MouseEvent& e)
         return;
     }
     pushUndo();
-    const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
-    auto& n = proc.notes.notes[(size_t) hit];
-    n.target = std::round (n.detected);
-    n.enabled = true;
+    {
+        const juce::SpinLock::ScopedLockType sl (proc.notes.lock);
+        auto& n = proc.notes.notes[(size_t) hit];
+        if (n.forced) { n.target = std::round (n.detected); n.enabled = true; }
+        else followAuto (n);
+    }
+    refreshAutoTargets();
+    if (onSelectionChanged) onSelectionChanged();
     repaint();
 }
 
@@ -932,7 +1029,12 @@ bool PitchEditor::keyPressed (const juce::KeyPress& k)
     else if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::downKey))
     {
         const float d = (k.isKeyCode (juce::KeyPress::upKey) ? 1.f : -1.f) * (k.getModifiers().isAltDown() ? 0.1f : 1.f);
-        for (int i : selected) if (i < (int) ns.size()) ns[(size_t) i].target = juce::jlimit (24.f, 96.f, ns[(size_t) i].target + d);
+        for (int i : selected)
+            if (i < (int) ns.size())
+            {
+                ns[(size_t) i].target = juce::jlimit (24.f, 96.f, ns[(size_t) i].target + d);
+                ns[(size_t) i].autoTarget = false;
+            }
     }
     else if (k == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0))
     {

@@ -127,7 +127,7 @@ private:
     std::unique_ptr<milion::ui::ModulePanel> pitchPanel, autoPanel, adjPanel, manualPanel;
     milion::ui::PitchEditor pitchEditor;
     juce::TextButton recordButton { "Gravar melodia" }, snapButton { "Encaixar na escala" },
-                     resetButton { "Voltar ao original" }, clearButton { "Limpar tudo" },
+                     resetButton { "Voltar ao automático"_u }, clearButton { "Limpar tudo" },
                      undoEditButton { "Desfazer" }, redoEditButton { "Refazer" }, centerButton { "Corrigir centro" };
     juce::Slider centerSlider;
     // Ajustes por nota: Deriva, Vibrato, Volume e Formante (selecionadas ou todas).

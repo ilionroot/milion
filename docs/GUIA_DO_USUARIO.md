@@ -217,10 +217,15 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
 ### Modo manual (nota por nota)
 ![Afinação manual](images/afinacao.png)
 
-1. Clique em **Gravar melodia**, dê play na DAW no trecho cantado e clique de novo para parar. Ao parar, o Milion refaz a curva com o **pYIN** (uma detecção mais cuidadosa, que olha o trecho inteiro): menos erros de oitava e notas sopradas sem buracos. Leva cerca de 1 s a cada 3 min gravados.
+A edição manual **parte da automática**: as notas aparecem na altura que o Automático escolheu (com o seu Tom, Escala, Velocidade, Humanizar, Tolerância e Vibrato) e tocam igual a ele. Só muda o que você editar: uma nota arrastada vai para a altura nova com o mesmo jeito da automática, e as outras ficam como estavam. Se você mudar o Tom ou a Escala depois, as notas não editadas acompanham. **Voltar ao automático** desfaz as edições de todas as notas.
+
+Em projetos salvos em versões anteriores, as notas continuam tocando como antes; clique em **Voltar ao automático** (ou grave a melodia de novo) para elas partirem da automática.
+
+1. Clique em **Gravar melodia**, dê play na DAW no trecho cantado e clique de novo para parar. Ao parar, o Milion refaz a curva com o **pYIN** (uma detecção mais cuidadosa, que olha o trecho inteiro): menos erros de oitava e notas sopradas sem buracos. Leva cerca de 2 a 3 s a cada 3 min gravados.
 2. As notas aparecem no piano-roll. **Arraste** uma nota para cima ou para baixo (com **Option**, ajuste fino em cents).
    Cada tecla do piano mostra o nome da nota; as pretas trazem os dois nomes (ex.: **Fá#/Sol♭**). A nota selecionada fica destacada no teclado e na linha dela, e um selo ao lado do mouse mostra o nome: ao arrastar, **"Indo para Sol4"** e a nota que foi cantada. Notas curtas ganham uma etiqueta logo acima quando selecionadas ou com o mouse em cima.
 3. **Notas (selecionadas ou todas)**, como nos editores de estúdio:
+   Mexer na Deriva ou no Vibrato faz a nota usar esses dois valores no lugar dos controles da automática.
    - **Deriva**: os deslizes lentos da altura dentro da nota. 0% mantém como cantou; 100% centra a nota no alvo.
    - **Vibrato**: a oscilação rápida, separada da deriva. 100% = como cantou, 0% = reto, 200% = o dobro. Dá para tirar a deriva e manter o vibrato (o som mais natural) ou o contrário.
    - **Volume** (±12 dB) e **Formante** (±6, timbre mais escuro ou mais claro sem mudar a nota) da nota. Aparecem escritos na nota quando mudados.
@@ -229,7 +234,7 @@ Escolha **Tom** e **Escala** da música (ex.: Mi + Menor natural). Os controles 
    **Desfazer / Refazer**: voltam uma edição por vez (também com **Cmd+Z** e **Cmd+Shift+Z**).
 4. **Prévia**: com a DAW parada, **clique na régua de tempo** para ouvir dali; **Espaço** pausa. A prévia toca direto na saída de som do computador (só a afinação, sem os outros efeitos).
 
-Atalhos: Cmd+Z desfaz e Cmd+Shift+Z refaz · Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta ao original · Cmd + roda = zoom · Shift + roda = rolar o tempo.
+Atalhos: Cmd+Z desfaz e Cmd+Shift+Z refaz · Shift-clique seleciona várias notas · Delete liga/desliga a correção da nota · duplo clique volta a nota para a automática · Cmd + roda = zoom · Shift + roda = rolar o tempo.
 
 ## Aba Harmonias
 
