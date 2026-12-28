@@ -6285,6 +6285,156 @@ public:
 };
 static SeparationTests separationTests;
 
+// =================================================================================================
+// Afinação manual partindo da automática: sem edição toca igual; editar uma nota só muda ela.
+class ManualFromAutoTests : public juce::UnitTest
+{
+public:
+    ManualFromAutoTests() : juce::UnitTest ("Manual parte da automática"_u, "Milion") {}
+
+    // Melodia desafinada em Dó maior, com notas fora da escala, escorregadas, vibrato e uma nota curta.
+    static float melody (double t)
+    {
+        if (t < 0.2 || t > 3.8 || (t > 1.9 && t < 2.1)) return -1.f;
+        const float vib = 0.25f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 5.5 * t);
+        if (t < 0.8) return 60.3f + 0.3f * (float) (t - 0.5);
+        if (t < 1.4) return 63.4f + vib;                                   // entre Ré# e Mi: a escala manda para o Mi
+        if (t < 1.5) return 65.2f;                                         // nota curta
+        if (t < 1.9) return 67.f - 0.4f + vib;
+        if (t < 2.5) return 61.4f - 0.9f * (float) std::exp (-(t - 2.1) * 12); // Dó#: fora da escala, entra escorregando
+        if (t < 3.1) return 59.3f + vib;
+        return 57.2f + 0.8f * (float) (t - 3.1);                           // desliza de Lá até quase Lá#
+    }
+    static juce::AudioBuffer<float> voice()
+    {
+        const auto x = afin::sungLine (4.0, melody);
+        juce::AudioBuffer<float> b (2, (int) x.size());
+        for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, x.data(), (int) x.size());
+        return b;
+    }
+    static void setup (MilionProcessor& p, int mode)
+    {
+        allOff (p);
+        setParam (p, "pitchOn", 1); setParam (p, "pitchMode", (float) mode);
+        setParam (p, "pitchKey", 0); setParam (p, "pitchScale", 1); // Dó maior
+        setParam (p, "pitchSpeed", 25); setParam (p, "pitchHumanize", 40); setParam (p, "pitchTolerance", 10); setParam (p, "pitchVibrato", 30);
+    }
+    static juce::AudioBuffer<float> play (MilionProcessor& p, const juce::AudioBuffer<float>& in)
+    {
+        HarmonySectionTests::FakeHead head;
+        return HarmonySectionTests::renderWithHead (p, in, head);
+    }
+    static float maxDiff (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, double from, double to)
+    {
+        float d = 0;
+        for (int i = (int) (from * kSr); i < std::min ({ (int) (to * kSr), a.getNumSamples(), b.getNumSamples() }); ++i)
+            d = std::max (d, std::abs (a.getSample (0, i) - b.getSample (0, i)));
+        return d;
+    }
+    static std::vector<milion::dsp::PitchNote> notesOf (MilionProcessor& p)
+    {
+        const juce::SpinLock::ScopedLockType sl (p.notes.lock);
+        return p.notes.notes;
+    }
+
+    void runTest() override
+    {
+        beginTest ("Referência: a voz no modo Automático"_u);
+        const auto in = voice();
+        MilionProcessor autoP; setup (autoP, 0);
+        expectEquals (milion::scales()[1].mask, 0b101010110101, "a escala 1 é a maior"_u);
+        const auto reference = play (autoP, in);
+        expect (maxDiff (reference, in, 0.5, 3.5) > 0.05f, "a automática corrige alguma coisa"_u);
+
+        beginTest ("Manual sem nenhuma nota toca igual ao Automático"_u);
+        {
+            MilionProcessor p; setup (p, 1);
+            expectEquals (maxDiff (play (p, in), reference, 0, 4), 0.f);
+        }
+
+        MilionProcessor p; setup (p, 1);
+        milion::ui::PitchEditor ed (p);
+        ed.loadVoice (in.getReadPointer (0), in.getNumSamples(), kSr);
+        const auto notes = notesOf (p);
+
+        beginTest ("As notas geradas são as da automática e tocam igual a ela"_u);
+        {
+            expect (notes.size() >= 6, "notas: " + juce::String ((int) notes.size()));
+            for (auto& n : notes)
+            {
+                logMessage (juce::String (n.start, 2) + "-" + juce::String (n.end, 2) + "  cantada " + juce::String (n.detected, 2) + "  alvo " + juce::String (n.target, 0));
+                expect (n.autoTarget && n.autoShape && n.fromAuto);
+                expect ((0b101010110101 >> ((int) n.target % 12)) & 1, "alvo na escala");
+                expect (n.end - n.start >= 0.05);
+            }
+            auto at = [&] (double t) { for (auto& n : notes) if (t >= n.start && t <= n.end) return n.target; return -1.f; };
+            expectEquals (at (1.1), 64.f); // o semitom mais próximo (Ré#) está fora da escala
+            expectEquals (at (1.45), 65.f);
+            expectEquals (maxDiff (play (p, in), reference, 0, 4), 0.f);
+        }
+
+        beginTest ("Mover uma nota só muda ela, e ela vai para a altura nova"_u);
+        {
+            size_t k = 0;
+            while (k < notes.size() && ! (notes[k].start <= 2.8 && notes[k].end >= 2.8)) ++k;
+            expect (k < notes.size());
+            {
+                const juce::SpinLock::ScopedLockType sl (p.notes.lock);
+                p.notes.notes[k].target = 62.f; p.notes.notes[k].autoTarget = false;
+            }
+            const auto out = play (p, in);
+            expectEquals (maxDiff (out, reference, 0, notes[k].start - 0.05), 0.f);
+            expect (maxDiff (out, reference, notes[k].start + 0.1, notes[k].end) > 0.05f);
+            juce::AudioBuffer<float> mid (2, (int) (0.3 * kSr));
+            for (int c = 0; c < 2; ++c) mid.copyFrom (c, 0, out, c, (int) (2.75 * kSr), mid.getNumSamples());
+            milion::dsp::YinDetector yin; yin.prepare (kSr);
+            const auto tr = milion::dsp::engineTrace (mid.getReadPointer (0), mid.getNumSamples(), kSr, 0);
+            std::vector<float> v;
+            for (auto& f : tr) if (f.midi > 0) v.push_back (f.midi);
+            expect (! v.empty());
+            std::sort (v.begin(), v.end());
+            if (! v.empty()) expectWithinAbsoluteError (v[v.size() / 2], 62.f, 0.2f);
+        }
+
+        beginTest ("Salvar e abrir o projeto mantém as notas ligadas à automática"_u);
+        {
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            MilionProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            expectEquals (maxDiff (play (q, in), play (p, in), 0, 4), 0.f);
+        }
+
+        beginTest ("Voltar ao automático desfaz tudo, até em notas de projeto antigo"_u);
+        {
+            {
+                const juce::SpinLock::ScopedLockType sl (p.notes.lock);
+                for (auto& n : p.notes.notes) { n.fromAuto = n.autoTarget = n.autoShape = false; n.flatten = 0.3f; n.vibrato = 1.f; n.target = std::round (n.detected); }
+            }
+            expect (maxDiff (play (p, in), reference, 0, 4) > 0.05f);
+            ed.resetTargets();
+            expectEquals (maxDiff (play (p, in), reference, 0, 4), 0.f);
+            const auto back = notesOf (p);
+            for (size_t i = 0; i < back.size(); ++i) expectEquals (back[i].target, notes[i].target);
+        }
+
+        beginTest ("Projeto antigo: fora das notas a voz segue sem correção"_u);
+        {
+            MilionProcessor o; setup (o, 1);
+            { const juce::SpinLock::ScopedLockType sl (o.notes.lock); o.notes.notes = { { 0.0, 0.1, 60.f, 60.f, 0.3f, true } }; }
+            MilionProcessor off; setup (off, 1); setParam (off, "pitchAmount", 0);
+            expectEquals (maxDiff (play (o, in), play (off, in), 0.3, 4), 0.f);
+        }
+
+        beginTest ("Nota desligada (Delete) fica como cantou"_u);
+        {
+            milion::dsp::NoteStore ns; ns.notes = notes; ns.notes[1].enabled = false;
+            milion::dsp::PitchNote n; bool found = true, follow = true;
+            expect (ns.find (0.5 * (notes[1].start + notes[1].end), n, found, &follow));
+            expect (! found && ! follow);
+        }
+    }
+};
+static ManualFromAutoTests manualFromAutoTests;
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;

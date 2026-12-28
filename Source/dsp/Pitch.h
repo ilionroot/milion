@@ -106,6 +106,12 @@ struct PitchNote
     float gainDb = 0.0f;          // volume da nota
     float formant = 0.0f;         // formante da nota (semitons, soma com o Formante geral)
 
+    // Notas geradas a partir da afinação automática. Enquanto ninguém mexe, elas tocam exatamente
+    // como no modo Automático; cada edição solta só o que foi editado.
+    bool fromAuto = false;        // nasceu da automática: os vãos em volta também seguem a automática
+    bool autoTarget = false;      // a automática escolhe a altura (target é só o que aparece na tela)
+    bool autoShape = false;       // velocidade/humanizar/vibrato da automática; false = Deriva e Vibrato da nota
+
     static constexpr float kMaxGainDb = 12.f, kMaxFormant = 6.f, kMaxVibrato = 2.f;
 
     // Altura corrigida: a curva cantada se divide em deriva (lenta, < ~2,5 Hz) e vibrato (o resto).
@@ -142,16 +148,20 @@ public:
     std::vector<PitchNote> notes; // sempre ordenadas por início
 
     // Busca para o áudio: devolve false se o editor estiver mexendo nas notas agora.
-    bool find (double t, PitchNote& out, bool& found)
+    // followAuto (opcional): fora das notas, a voz segue a afinação automática? Sim sem nota nenhuma e
+    // em volta das notas que nasceram da automática; não numa nota desligada nem em projetos antigos.
+    bool find (double t, PitchNote& out, bool& found, bool* followAuto = nullptr)
     {
         const juce::SpinLock::ScopedTryLockType sl (lock);
         if (! sl.isLocked()) return false;
         found = false;
+        if (followAuto != nullptr) *followAuto = notes.empty() || notes.front().fromAuto;
         auto it = std::upper_bound (notes.begin(), notes.end(), t, [] (double v, const PitchNote& n) { return v < n.start; });
         if (it != notes.begin())
         {
             --it;
             if (t <= it->end && it->enabled) { out = *it; found = true; }
+            if (followAuto != nullptr) *followAuto = it->fromAuto && t > it->end;
         }
         return true;
     }
@@ -419,7 +429,7 @@ public:
         float speedMs = 40, humanize = 0.4f, toleranceCents = 10, amount = 1, vibrato = 0.6f, transpose = 0;
     };
 
-    void reset() { currentNote = -1; held = 0; corr = 0; centre = 0; unvoicedTime = 1; wasVoiced = false; drift.reset(); driftNoteStart = -1; noteGainDb = noteFormant = 0; }
+    void reset() { currentNote = -1; held = 0; corr = 0; centre = 0; unvoicedTime = 1; wasVoiced = false; lastFound = false; lastFollow = true; pinHeld = 0; pinStart = -1; drift.reset(); driftNoteStart = -1; noteGainDb = noteFormant = 0; }
 
     // dt: segundos desde a última chamada. hostTime: tempo da DAW (se tocando).
     float update (const YinDetector::Result& r, float dt, const Settings& s, std::optional<double> hostTime, NoteStore& store)
@@ -437,12 +447,51 @@ public:
             const float ref = m * (1 - s.vibrato) + centre * s.vibrato;
             lastDetected = m;
 
+            // A escolha da automática roda sempre, também no modo Manual: é a base das notas não editadas.
+            {
+                const int cand = nearestAllowed (ref, s.key, s.scaleMask);
+                if (currentNote < 0) { currentNote = cand; held = 0; }
+                else if (cand != currentNote && std::abs (ref - (float) cand) < std::abs (ref - (float) currentNote) - 0.2f)
+                { currentNote = cand; held = 0; }
+                held += dt;
+            }
+            // Puxa para "goal" com o jeito da automática (tolerância e vibrato preservado).
+            auto pullTo = [&] (float goal)
+            {
+                const float d = goal - ref;
+                const float tol = s.toleranceCents / 100.0f;
+                const float fade = std::clamp ((std::abs (d) - tol) / 0.15f, 0.0f, 1.0f); // entra suave após a tolerância
+                desired = d * fade;
+                lastTarget = goal;
+            };
+            const float speed = s.speedMs * 0.001f;
+            auto autoTau = [&] (float heldFor) { return speed * (1.0f + 4.0f * s.humanize * std::min (heldFor / 0.5f, 1.0f)); };
+            float tau = std::max (speed, 0.01f);
+
             if (s.manual)
             {
-                PitchNote n; bool found = false;
-                if (hostTime && store.find (*hostTime, n, found)) { lastFound = found; lastNote = n; }
-                else if (! hostTime) lastFound = false;
-                if (lastFound)
+                PitchNote n; bool found = false, follow = true;
+                if (hostTime && store.find (*hostTime, n, found, &follow)) { lastFound = found; lastFollow = follow; lastNote = n; }
+                else if (! hostTime)
+                {
+                    lastFound = false; // DAW parada: não há nota tocando
+                    if (store.find (-1.0, n, found, &follow)) lastFollow = follow;
+                }
+                if (! lastFound || ! lastNote.autoShape || lastNote.autoTarget) pinStart = -1;
+                if (lastFound && lastNote.autoShape)
+                {
+                    driftNoteStart = -1;
+                    if (lastNote.autoTarget) { pullTo ((float) currentNote); tau = autoTau (held); }
+                    else
+                    {
+                        // Altura escolhida à mão, com o mesmo jeito da automática.
+                        if (lastNote.start != pinStart) { pinStart = lastNote.start; pinHeld = 0; }
+                        pinHeld += dt;
+                        pullTo (lastNote.target); tau = autoTau (pinHeld);
+                    }
+                    noteGainDb = lastNote.gainDb; noteFormant = lastNote.formant;
+                }
+                else if (lastFound)
                 {
                     if (lastNote.start != driftNoteStart) { drift.reset(); driftNoteStart = lastNote.start; }
                     const float slow = drift.process (m, dt);
@@ -450,27 +499,14 @@ public:
                     lastTarget = m + desired;
                     noteGainDb = lastNote.gainDb; noteFormant = lastNote.formant;
                 }
-                else { noteGainDb = 0; noteFormant = 0; driftNoteStart = -1; }
+                else
+                {
+                    noteGainDb = 0; noteFormant = 0; driftNoteStart = -1;
+                    if (lastFollow) { pullTo ((float) currentNote); tau = autoTau (held); }
+                }
             }
-            else
-            {
-                const int cand = nearestAllowed (ref, s.key, s.scaleMask);
-                if (currentNote < 0) { currentNote = cand; held = 0; }
-                else if (cand != currentNote && std::abs (ref - (float) cand) < std::abs (ref - (float) currentNote) - 0.2f)
-                { currentNote = cand; held = 0; }
-                held += dt;
+            else { pullTo ((float) currentNote); tau = autoTau (held); }
 
-                float d = (float) currentNote - ref;
-                const float tol = s.toleranceCents / 100.0f;
-                const float ad = std::abs (d);
-                const float fade = std::clamp ((ad - tol) / 0.15f, 0.0f, 1.0f); // entra suave após a tolerância
-                desired = d * fade;
-                lastTarget = (float) currentNote;
-            }
-
-            float tau = s.speedMs * 0.001f;
-            if (! s.manual) tau *= 1.0f + 4.0f * s.humanize * std::min (held / 0.5f, 1.0f);
-            else tau = std::max (tau, 0.01f);
             corr = tau <= 0.0005f ? desired : corr + (desired - corr) * (1.0f - std::exp (-dt / tau));
         }
         else
@@ -515,7 +551,9 @@ public:
 private:
     int currentNote = -1;
     float held = 0, corr = 0, centre = 0, unvoicedTime = 1;
-    bool wasVoiced = false, lastFound = false;
+    float pinHeld = 0;      // há quanto tempo toca a nota editada atual
+    double pinStart = -1;
+    bool wasVoiced = false, lastFound = false, lastFollow = true;
     PitchNote lastNote;
     DriftFilter drift;
     double driftNoteStart = -1;
@@ -1008,6 +1046,112 @@ inline std::vector<PitchNote> segmentNotes (const std::vector<CaptureFrame>& fra
             out.push_back (n);
         }
         i = j + 1;
+    }
+    return out;
+}
+
+// A altura que o afinador em tempo real detecta neste áudio, quadro a quadro (é a que a automática usa;
+// o pYIN da tela é mais estável, mas pode divergir dela nas passagens).
+inline std::vector<CaptureFrame> engineTrace (const float* x, int n, double sampleRate, double startTime)
+{
+    if (x == nullptr || n <= 0) return {};
+    PitchEngine engine;
+    NoteStore none;
+    PitchCapture cap;
+    engine.notes = &none; engine.capture = &cap;
+    engine.settings.amount = 0;
+    engine.prepare (sampleRate);
+    cap.armed.store (true);
+    std::vector<float> buf (512);
+    for (int pos = 0; pos < n; pos += (int) buf.size())
+    {
+        const int len = std::min ((int) buf.size(), n - pos);
+        std::copy (x + pos, x + pos + len, buf.begin());
+        engine.setHostTime (startTime + pos / sampleRate, true);
+        engine.process (buf.data(), len);
+    }
+    std::vector<CaptureFrame> out;
+    out.reserve ((size_t) cap.size());
+    for (int i = 0; i < cap.size(); ++i) out.push_back (cap[i]);
+    return out;
+}
+
+// Nota que a automática escolhe em cada quadro (-1 = sem voz).
+inline std::vector<float> autoTargets (const std::vector<CaptureFrame>& frames, PitchCorrector::Settings s)
+{
+    s.manual = false;
+    std::vector<float> out (frames.size(), -1.f);
+    if (frames.size() < 2) return out;
+    const float hop = (float) std::clamp (frames[1].time - frames[0].time, 0.001, 0.02);
+    PitchCorrector c;
+    NoteStore none;
+    for (size_t i = 0; i < frames.size(); ++i)
+    {
+        YinDetector::Result r;
+        if (frames[i].midi >= 0) { r.hz = midiToHz (frames[i].midi); r.voiced = true; r.confidence = 1; }
+        c.update (r, hop, s, std::nullopt, none);
+        out[i] = c.lastTarget;
+    }
+    return out;
+}
+
+// Divide a gravação nas notas da afinação automática: abre outra quando a automática troca de nota,
+// quando a voz muda mais de 3/4 de semitom ou numa pausa. Sem edição, tocam igual ao Automático.
+inline std::vector<PitchNote> autoNotes (const std::vector<CaptureFrame>& frames, const PitchCorrector::Settings& s)
+{
+    if (frames.size() < 3) return {};
+    constexpr double minLen = 0.06, maxGap = 0.05;
+    const double hop = std::clamp (frames[1].time - frames[0].time, 0.001, 0.02);
+    const auto targets = autoTargets (frames, s);
+
+    struct Piece { double a, b; float target; std::vector<float> vals; };
+    std::vector<Piece> ps;
+    double mean = 0;
+    for (size_t i = 0; i < frames.size(); ++i)
+    {
+        const float m = frames[i].midi;
+        if (m < 0) continue;
+        const double a = frames[i].time - hop * 0.5, b = frames[i].time + hop * 0.5;
+        const bool same = ! ps.empty() && a - ps.back().b < maxGap && targets[i] == ps.back().target
+                          && std::abs (m - (float) mean) <= 0.75f;
+        if (! same) { ps.push_back ({ a, b, targets[i], {} }); mean = m; }
+        auto& p = ps.back();
+        p.b = b; p.vals.push_back (m);
+        mean += (m - mean) / (double) p.vals.size();
+    }
+
+    // Pedaços curtos demais para editar se juntam ao vizinho colado (o de mesma nota, ou o mais longo).
+    for (size_t i = 0; i < ps.size();)
+    {
+        if (ps[i].b - ps[i].a >= minLen) { ++i; continue; }
+        const bool prev = i > 0 && ps[i].a - ps[i - 1].b < maxGap;
+        const bool next = i + 1 < ps.size() && ps[i + 1].a - ps[i].b < maxGap;
+        if (! prev && ! next) { ps.erase (ps.begin() + (long) i); continue; }
+        size_t k = prev ? i - 1 : i; // junta ps[k] e ps[k + 1]
+        if (prev && next)
+        {
+            const bool sameP = ps[i - 1].target == ps[i].target, sameN = ps[i + 1].target == ps[i].target;
+            if (sameP != sameN ? sameN : ps[i + 1].vals.size() > ps[i - 1].vals.size()) k = i;
+        }
+        auto& x = ps[k]; auto& y = ps[k + 1];
+        if (y.vals.size() > x.vals.size()) x.target = y.target;
+        x.b = y.b;
+        x.vals.insert (x.vals.end(), y.vals.begin(), y.vals.end());
+        ps.erase (ps.begin() + (long) k + 1);
+        i = k;
+    }
+
+    std::vector<PitchNote> out;
+    for (auto& p : ps)
+    {
+        std::nth_element (p.vals.begin(), p.vals.begin() + (long) p.vals.size() / 2, p.vals.end());
+        PitchNote n;
+        n.start = p.a; n.end = p.b;
+        n.detected = p.vals[p.vals.size() / 2];
+        n.target = p.target;
+        n.fromAuto = n.autoTarget = n.autoShape = true;
+        n.flatten = 1.0f; n.vibrato = s.vibrato; // o equivalente da automática, se a pessoa mexer na Deriva/Vibrato
+        out.push_back (n);
     }
     return out;
 }

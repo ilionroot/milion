@@ -102,6 +102,7 @@ public:
     bool hasManualNotes();
     bool manualTuningActive() const { return choice (milion::id::pitchMode) == 1; }
     void useManualTuning();
+    milion::dsp::PitchCorrector::Settings pitchSettings() const; // Afinação como está nos controles (sem olhar o liga/desliga)
     bool loadUserPresetFile (const juce::File& f);
     // Aba Separar (voz e violão com IA). Fica no processador: a separação continua com a janela fechada.
     milion::SeparationSession separation;
