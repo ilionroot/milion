@@ -120,7 +120,7 @@ fun CameraScreen(onVideo: (Uri) -> Unit, onProjects: () -> Unit = {}, onOpenProj
 
     fun toggleRecording() {
         recording?.let { it.stop(); recording = null; return }
-        val dir = File(context.filesDir, "gravacoes").apply { mkdirs() }
+        val dir = Storage.recordings(context).apply { mkdirs() }
         val name = "gravacao-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".mp4"
         val file = File(dir, name)
         startedAt = System.currentTimeMillis(); elapsed = 0

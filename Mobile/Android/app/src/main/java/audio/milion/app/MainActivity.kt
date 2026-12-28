@@ -17,6 +17,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -45,10 +47,19 @@ class MainActivity : ComponentActivity() {
                 val vm: MixViewModel = viewModel()
                 var crash by rememberSaveable { mutableStateOf(lastCrash) }
                 crash?.let { CrashDialog(it, onClose = { crash = null }) }
+                if (crash == null) AskFileAccessOnce()
                 var current by rememberSaveable { mutableStateOf(startProject) }
                 var showProjects by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
                     if (shared != null && savedInstanceState == null && current == null) current = Projects.create(this@MainActivity, shared).id
+                }
+                // Acesso aos arquivos dado: leva os projetos de dentro do app para a pasta Milion.
+                val access = rememberFileAccess()
+                LaunchedEffect(access) {
+                    if (access) {
+                        val n = withContext(Dispatchers.IO) { Storage.migrate(this@MainActivity, setOfNotNull(current)) }
+                        if (n > 0) Storage.version++
+                    }
                 }
                 LaunchedEffect(requested) { requested?.let { current = it; showProjects = false; requested = null } }
                 Box(Modifier.fillMaxSize().background(MilionColors.bg)) {
