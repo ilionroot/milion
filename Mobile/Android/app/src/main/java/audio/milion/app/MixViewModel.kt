@@ -39,8 +39,14 @@ enum class Mode(val index: Int, val label: String) {
 /** Uma macro na tela (mesmas do modo Simples do plugin). */
 data class Macro(val key: String, val label: String, val min: Float, val max: Float, val left: String, val right: String)
 
+/** De onde vem a nota (os mesmos valores do NoteOrigin em C++): de versão antiga, da automática ou movida à mão. */
+const val NOTE_LEGACY = 0
+const val NOTE_AUTO = 1
+const val NOTE_MOVED = 2
+
 /** Uma nota da voz no editor (segundos; alturas em MIDI). target é a nota para onde ela vai. */
-data class EditNote(val start: Float, val end: Float, val detected: Float, val target: Int, val enabled: Boolean = true)
+data class EditNote(val start: Float, val end: Float, val detected: Float, val target: Int, val enabled: Boolean = true,
+                    val origin: Int = NOTE_AUTO)
 
 /** Separação da voz e do violão pela IA (baixar o modelo e separar), com o tempo que falta (s). */
 data class SepTask(val stage: String, val progress: Float, val secondsLeft: Int? = null)
@@ -399,8 +405,8 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- afinação da voz
 
-    fun choosePitchKey(k: Int) { pitchKey = k; afterPitchChange() }
-    fun choosePitchScale(sc: Int) { pitchScale = sc; afterPitchChange() }
+    fun choosePitchKey(k: Int) { pitchKey = k; retargetAutoNotes(); afterPitchChange() }
+    fun choosePitchScale(sc: Int) { pitchScale = sc; retargetAutoNotes(); afterPitchChange() }
     fun changePitchSpeed(v: Float) { if (v == pitchSpeed) return; pitchSpeed = v; prefs.edit().putFloat("pitchSpeed", v).apply(); pushSettings(measure = false) }
     fun changePitchHumanize(v: Float) { if (v == pitchHumanize) return; pitchHumanize = v; prefs.edit().putFloat("pitchHumanize", v).apply(); pushSettings(measure = false) }
     fun changeTuneManual(on: Boolean) { tuneManual = on; ensureNotes(keepManual = true); saveNotesSoon(); pushSettings(measure = false) }
@@ -425,6 +431,18 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         loadVoiceNotes(keyFor(uri), if (want == "sep") voiceWav else sourceWav, if (keepManual) tuneManual else null)
     }
 
+    /** A nota que a automática escolhe para esta altura no tom em uso (sem tom: o semitom mais perto). */
+    private fun autoTarget(detected: Float): Int {
+        val k = keyInUse()
+        return if (k >= 0) nearestInScale(detected, k, scaleInUse().coerceAtLeast(0)) else Math.round(detected)
+    }
+
+    /** As notas não editadas acompanham o tom e a escala, como a automática. */
+    private fun retargetAutoNotes() {
+        for (i in notes.indices)
+            if (notes[i].origin == NOTE_AUTO) notes[i] = notes[i].copy(target = autoTarget(notes[i].detected))
+    }
+
     private fun afterPitchChange() { saveNotesSoon(); pushSettings(measure = false) }
 
     private fun pushUndo() {
@@ -443,9 +461,11 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     fun setNoteTarget(i: Int, target: Int, newGesture: Boolean) {
         if (i !in notes.indices || notes[i].target == target) return
         if (newGesture) pushUndo()
-        notes[i] = notes[i].copy(target = target.coerceIn(24, 96), enabled = true)
+        notes[i] = notes[i].copy(target = target.coerceIn(24, 96), enabled = true, origin = moved(notes[i]))
         notesChanged()
     }
+
+    private fun moved(n: EditNote) = if (n.origin == NOTE_LEGACY) NOTE_LEGACY else NOTE_MOVED
 
     fun toggleNote(i: Int) {
         if (i !in notes.indices) return
@@ -459,20 +479,21 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         val k = keyInUse().coerceAtLeast(0)
         val sc = scaleInUse().let { if (it < 0) 0 else it }
         pushUndo()
-        for (i in notes.indices) notes[i] = notes[i].copy(target = nearestInScale(notes[i].detected, k, sc), enabled = true)
+        for (i in notes.indices) notes[i] = notes[i].copy(target = nearestInScale(notes[i].detected, k, sc), enabled = true, origin = moved(notes[i]))
         notesChanged()
     }
 
-    /** Volta cada nota para a nota mais perto do que foi cantado. */
+    /** Desfaz as edições: todas as notas voltam a tocar como na afinação automática. */
     fun resetNotes() {
         pushUndo()
-        for (i in notes.indices) notes[i] = notes[i].copy(target = Math.round(notes[i].detected), enabled = true)
+        for (i in notes.indices) notes[i] = notes[i].copy(target = autoTarget(notes[i].detected), enabled = true, origin = NOTE_AUTO)
         notesChanged()
     }
 
     fun undoNotes() {
         val prev = undoStack.removeLastOrNull() ?: return
         notes.clear(); notes.addAll(prev)
+        retargetAutoNotes() // o tom pode ter mudado desde essa etapa
         canUndo = undoStack.isNotEmpty()
         notesChanged()
     }
@@ -489,7 +510,8 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                         val h = lines[1].split(' ')
                         val list = lines.drop(2).mapNotNull { l ->
                             val f = l.split(' ')
-                            if (f.size < 5) null else EditNote(f[0].toFloat(), f[1].toFloat(), f[2].toFloat(), f[3].toInt(), f[4] == "1")
+                            if (f.size < 5) null else EditNote(f[0].toFloat(), f[1].toFloat(), f[2].toFloat(), f[3].toInt(), f[4] == "1",
+                                                                       f.getOrNull(5)?.toIntOrNull() ?: NOTE_LEGACY)
                         }
                         val tr = java.io.DataInputStream(traceFile.inputStream().buffered()).use { d -> FloatArray(d.readInt()) { d.readFloat() } }
                         withContext(Dispatchers.Main) {
@@ -513,6 +535,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
                         detectedKey = a[0].toInt(); detectedScale = a[1].toInt()
                         notes.clear(); notes.addAll(list); trace = tr
                         undoStack.clear(); canUndo = false
+                        if (pitchKey >= 0 || pitchScale >= 0) retargetAutoNotes() // tom escolhido antes de ler as notas
                     }
                     writeNotes(key)
                 }
@@ -531,7 +554,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
         val sb = StringBuilder()
         sb.append(key.replace('\n', ' ')).append('\n')
         sb.append("$detectedKey $detectedScale $pitchKey $pitchScale ${if (tuneManual) 1 else 0}\n")
-        for (n in notes.toList()) sb.append("${n.start} ${n.end} ${n.detected} ${n.target} ${if (n.enabled) 1 else 0}\n")
+        for (n in notes.toList()) sb.append("${n.start} ${n.end} ${n.detected} ${n.target} ${if (n.enabled) 1 else 0} ${n.origin}\n")
         notesFile.writeText(sb.toString())
     }
 
@@ -554,10 +577,12 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     private fun notesArray(): FloatArray {
         if (!tuneManual) return FloatArray(0)
         val list = notes.toList()
-        val out = FloatArray(list.size * 5)
+        val out = FloatArray(list.size * 6)
         list.forEachIndexed { i, n ->
-            out[i * 5] = n.start; out[i * 5 + 1] = n.end; out[i * 5 + 2] = n.detected
-            out[i * 5 + 3] = n.target.toFloat(); out[i * 5 + 4] = if (n.enabled) 1f else 0f
+            val o = i * 6
+            out[o] = n.start; out[o + 1] = n.end; out[o + 2] = n.detected
+            out[o + 3] = n.target.toFloat(); out[o + 4] = if (n.enabled) 1f else 0f
+            out[o + 5] = n.origin.toFloat()
         }
         return out
     }

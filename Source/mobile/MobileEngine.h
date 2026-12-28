@@ -104,7 +104,16 @@ RenderResult renderFile (const juce::File& inWav, const juce::File& outWav, cons
 
 // ---------------------------------------------------------------- voz e violão separados (IA)
 
-// Notas da voz para afinar à mão: a curva cantada (pYIN, limpa) e as notas como o plugin divide.
+// De onde vem uma nota do editor do app (guardada junto com as notas de cada projeto).
+enum class NoteOrigin
+{
+    Legacy = 0, // projeto de versão antiga: toca como antes
+    Auto = 1,   // não editada: toca como a afinação automática
+    Moved = 2   // altura escolhida à mão, com o mesmo jeito da automática
+};
+void setNoteOrigin (dsp::PitchNote& n, NoteOrigin origin);
+
+// Notas da voz para afinar à mão: a curva cantada (pYIN, limpa) e as notas da afinação automática.
 struct VoiceNotes
 {
     std::vector<dsp::CaptureFrame> trace;

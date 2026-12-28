@@ -1088,6 +1088,38 @@ public:
             expect (hasA && hasB, "achou o Lá e o Si");
         }
 
+        beginTest ("Afinar à mão sem mexer em nada sai igual à automática"_u);
+        {
+            const auto a = voiceLike (2.0, 220.f, 40.f), b = voiceLike (2.0, 246.94f, -35.f, 2);
+            juce::AudioBuffer<float> voice (2, a.getNumSamples() + b.getNumSamples());
+            for (int c = 0; c < 2; ++c) { voice.copyFrom (c, 0, a, c, 0, a.getNumSamples()); voice.copyFrom (c, a.getNumSamples(), b, c, 0, b.getNumSamples()); }
+            const auto v = mob::analyseVoiceNotes (voice, kSr);
+            mob::MixSettings s; s.mode = 0; s.analyse = false; s.tune = true; s.forceTune = true;
+            s.pitchKey = v.key; s.pitchScale = v.scale;
+            juce::AudioBuffer<float> automatic, manual;
+            expect (mob::render (voice, kSr, s, automatic, {}, false).ok);
+            auto diff = [&] (double from, double to)
+            {
+                float d = 0;
+                for (int i = (int) (from * kSr); i < std::min ((int) (to * kSr), automatic.getNumSamples()); ++i)
+                    d = std::max (d, std::abs (automatic.getSample (0, i) - manual.getSample (0, i)));
+                return d;
+            };
+            auto list = std::make_shared<std::vector<milion::dsp::PitchNote>> (v.notes);
+            for (auto& n : *list) mob::setNoteOrigin (n, mob::NoteOrigin::Auto);
+            auto m = s; m.manualTuning = true; m.notes = list;
+            expect (mob::render (voice, kSr, m, manual, {}, false).ok);
+            expectEquals (diff (0, 4), 0.f);
+            // Mover a última nota não muda o que vem antes.
+            auto edited = std::make_shared<std::vector<milion::dsp::PitchNote>> (*list);
+            edited->back().target += 2.f;
+            mob::setNoteOrigin (edited->back(), mob::NoteOrigin::Moved);
+            m.notes = edited;
+            expect (mob::render (voice, kSr, m, manual, {}, false).ok);
+            expectEquals (diff (0, edited->back().start - 0.1), 0.f);
+            expect (diff (edited->back().start + 0.2, edited->back().end) > 0.01f);
+        }
+
         beginTest ("Arquivo WAV de ida e volta"_u);
         {
             auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("milion-mobile-teste");

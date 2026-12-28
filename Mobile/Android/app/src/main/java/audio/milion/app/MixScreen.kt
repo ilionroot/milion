@@ -278,7 +278,7 @@ private fun TuningSection(vm: MixViewModel, onOpenEditor: () -> Unit) {
             ValueSlider("Humanizar", vm.pitchHumanize, 0f, 100f, "exato", "natural",
                         "${vm.pitchHumanize.roundToInt()}%", vm::changePitchHumanize)
         } else {
-            Hint("Veja cada nota que você cantou e arraste para a nota certa, como na aba Afinação do plugin. O vídeo toca com as mudanças.")
+            Hint("Parte da automática: arraste só as notas que quiser mudar, o resto continua igual. O vídeo toca com as mudanças.")
             when {
                 vm.notesLoading -> Text("Lendo as notas da voz...", color = MilionColors.dim, fontSize = 13.sp)
                 else -> Button(onClick = onOpenEditor, enabled = vm.notes.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {

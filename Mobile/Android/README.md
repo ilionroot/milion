@@ -23,7 +23,7 @@ No modo **Voz e violão**, ligue **Separar voz e violão (IA)**:
 **Afinar a voz** (no modo **Voz** e na voz separada do modo **Voz e violão**) tem dois jeitos:
 
 - **Automática:** escolha o **Tom** e a **Escala** (ou deixe no automático, que usa o tom que o app achou na sua voz), a **Velocidade da correção** (perto de 0 ms dá o efeito robô) e o **Humanizar**.
-- **À mão:** o **editor de notas** mostra cada nota cantada (a linha verde é o que você cantou, o bloco laranja é para onde a nota vai), com o nome das notas no teclado. Toque numa nota para ouvir; arraste para cima ou para baixo (ou use as setas) para trocar de nota, meio tom por vez. *Desligar nota* deixa aquela nota como foi cantada. *Encaixar no tom* leva todas para a nota mais perto do tom; *Como cantou* volta tudo; *Desfazer* volta o último passo. O vídeo toca com as mudanças na hora, e as notas ficam salvas para aquele vídeo.
+- **À mão:** parte da automática: o que você não mexer continua tocando igual a ela. O **editor de notas** mostra cada nota cantada (a linha verde é o que você cantou, o bloco laranja é para onde a nota vai), com o nome das notas no teclado. Toque numa nota para ouvir; arraste para cima ou para baixo (ou use as setas) para trocar de nota, meio tom por vez. *Desligar nota* deixa aquela nota como foi cantada. *Encaixar no tom* leva todas para a nota mais perto do tom; *Voltar ao automático* desfaz todas as mudanças (e faz as notas de projetos antigos partirem da automática); *Desfazer* volta o último passo. O vídeo toca com as mudanças na hora, e as notas ficam salvas para aquele vídeo.
 
 No celular a separação usa o modo rápido (emendas de 1 s) e os pesos da IA ficam em meia precisão (metade da memória, ~320 MB); a conta é a mesma do computador.
 
