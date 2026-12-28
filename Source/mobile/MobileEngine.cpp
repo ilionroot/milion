@@ -353,6 +353,13 @@ RenderResult renderFile (const juce::File& inWav, const juce::File& outWav, cons
 
 // ---------------------------------------------------------------- voz e violão separados (IA)
 
+void setNoteOrigin (dsp::PitchNote& n, NoteOrigin origin)
+{
+    n.fromAuto = n.autoShape = origin != NoteOrigin::Legacy;
+    n.autoTarget = origin == NoteOrigin::Auto;
+    n.flatten = origin == NoteOrigin::Legacy ? 0.3f : 1.0f;
+}
+
 VoiceNotes analyseVoiceNotes (const juce::AudioBuffer<float>& voice, double sr)
 {
     VoiceNotes v;
@@ -362,12 +369,13 @@ VoiceNotes analyseVoiceNotes (const juce::AudioBuffer<float>& voice, double sr)
     for (int c = 0; c < chs; ++c)
         for (int i = 0; i < n; ++i) mono[(size_t) i] += voice.getSample (c, i) / (float) chs;
     v.trace = dsp::cleanPitchTrace (dsp::PYin::analyse (mono.data(), n, sr, 0.0));
-    v.notes = dsp::segmentNotes (v.trace);
     const auto a = dsp::Assistant::analyse (mono, sr, false);
     if (a.valid && a.key >= 0) { v.key = a.key; v.scale = a.scaleIndex; }
-    // Alvo inicial de cada nota: a nota mais perto dentro do tom (se achou o tom).
-    if (v.key >= 0 && v.scale >= 0 && v.scale < (int) scales().size())
-        for (auto& note : v.notes) note.target = (float) dsp::PitchCorrector::nearestAllowed (note.detected, v.key, scales()[(size_t) v.scale].mask);
+    // As notas que a automática escolhe no tom achado (sem tom: todos os semitons).
+    dsp::PitchCorrector::Settings ps;
+    ps.vibrato = 0.3f; // o "Preservar vibrato" da afinação do app
+    if (v.key >= 0 && v.scale >= 0 && v.scale < (int) scales().size()) { ps.key = v.key; ps.scaleMask = scales()[(size_t) v.scale].mask; }
+    v.notes = dsp::autoNotes (dsp::engineTrace (mono.data(), n, sr, 0.0), ps);
     return v;
 }
 

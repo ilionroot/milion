@@ -135,7 +135,7 @@ fun NoteEditorScreen(vm: MixViewModel, onClose: () -> Unit) {
                 OutlinedButton(onClick = { vm.toggleNote(selected) }) { Text(if (sel.enabled) "Desligar nota" else "Ligar nota") }
             } else {
                 OutlinedButton(onClick = vm::snapNotesToScale, enabled = key >= 0) { Text("Encaixar no tom") }
-                OutlinedButton(onClick = vm::resetNotes) { Text("Como cantou") }
+                OutlinedButton(onClick = vm::resetNotes) { Text("Voltar ao automático") }
             }
         }
     }

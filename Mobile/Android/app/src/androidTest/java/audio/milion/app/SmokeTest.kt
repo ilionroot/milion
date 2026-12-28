@@ -65,7 +65,7 @@ class SmokeTest {
                 floatArrayOf(10f, 0f, 20f, 0f, 10f), 30f, -14f,
                 // Modo Voz: afinação à mão com uma nota (dó -> ré) no primeiro segundo.
                 if (mode == 0) floatArrayOf(-1f, -1f, -1f, -1f, 1f) else FloatArray(5),
-                if (mode == 0) floatArrayOf(0f, 1f, 60f, 62f, 1f) else FloatArray(0)) { p -> last = p; true }
+                if (mode == 0) floatArrayOf(0f, 1f, 60f, 62f, 1f, 2f) else FloatArray(0)) { p -> last = p; true }
             assertTrue("modo $mode: $r", r.startsWith("ok"))
             assertEquals(1f, last, 0.001f)
 
@@ -181,7 +181,7 @@ class SmokeTest {
         assertTrue(notas.size >= 4)
         assertEquals(notas.size, 4 + notas[2].toInt() * 4 + notas[3].toInt() * 2)
         val manual = MilionNative.renderStems(voz.absolutePath, violao.absolutePath, out.absolutePath, "", "", false, true,
-            FloatArray(5), 0f, 0f, -14f, floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f), 1) { true }
+            FloatArray(5), 0f, 0f, -14f, floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f, 2f), 1) { true }
         assertTrue(manual, manual.startsWith("ok"))
 
         // Prévia ao vivo pelas faixas.
@@ -189,7 +189,7 @@ class SmokeTest {
         try {
             assertTrue(MilionNative.liveLoadSource(h, wav.absolutePath))
             MilionNative.liveSetSettings(h, 2, "", false, true, FloatArray(5), 0f, true, "", "", 0f,
-                floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f))
+                floatArrayOf(-1f, -1f, 40f, 40f, 1f), floatArrayOf(0.5f, 1.5f, 57f, 59f, 1f, 2f))
             assertTrue(MilionNative.liveLoadStems(h, voz.absolutePath, violao.absolutePath))
             MilionNative.livePrepare(h, 48000, 8192)
             val inBuf = java.nio.ByteBuffer.allocateDirect(4096 * 4).order(java.nio.ByteOrder.nativeOrder())

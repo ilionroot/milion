@@ -47,7 +47,7 @@ void readMacros (JNIEnv* env, jfloatArray macros, milion::mobile::MixSettings& s
 }
 
 // Afinação: pitch = [tom, escala, velocidade, humanizar, à mão (0/1)];
-// notes = 5 floats por nota (início, fim, cantada, alvo, ligada).
+// notes = 6 floats por nota (início, fim, cantada, alvo, ligada, origem: ver NoteOrigin).
 void readPitch (JNIEnv* env, jfloatArray pitch, jfloatArray notes, milion::mobile::MixSettings& s)
 {
     if (pitch != nullptr && env->GetArrayLength (pitch) >= 5)
@@ -63,17 +63,19 @@ void readPitch (JNIEnv* env, jfloatArray pitch, jfloatArray notes, milion::mobil
     }
     if (notes != nullptr)
     {
-        const int len = env->GetArrayLength (notes) / 5;
-        std::vector<jfloat> v ((size_t) len * 5);
-        if (len > 0) env->GetFloatArrayRegion (notes, 0, len * 5, v.data());
+        constexpr int kFields = 6;
+        const int len = env->GetArrayLength (notes) / kFields;
+        std::vector<jfloat> v ((size_t) len * kFields);
+        if (len > 0) env->GetFloatArrayRegion (notes, 0, len * kFields, v.data());
         auto list = std::make_shared<std::vector<milion::dsp::PitchNote>>();
         for (int i = 0; i < len; ++i)
         {
+            const jfloat* f = v.data() + (size_t) i * kFields;
             milion::dsp::PitchNote n;
-            n.start = v[(size_t) i * 5]; n.end = v[(size_t) i * 5 + 1];
-            n.detected = v[(size_t) i * 5 + 2]; n.target = v[(size_t) i * 5 + 3];
-            n.enabled = v[(size_t) i * 5 + 4] > 0.5f;
-            n.flatten = 0.3f;
+            n.start = f[0]; n.end = f[1];
+            n.detected = f[2]; n.target = f[3];
+            n.enabled = f[4] > 0.5f;
+            milion::mobile::setNoteOrigin (n, (milion::mobile::NoteOrigin) juce::jlimit (0, 2, (int) std::lround (f[5])));
             if (n.end > n.start) list->push_back (n);
         }
         std::sort (list->begin(), list->end(), [] (const auto& a, const auto& b) { return a.start < b.start; });
