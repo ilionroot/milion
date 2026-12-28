@@ -1,12 +1,21 @@
 package audio.milion.app
 
+import android.Manifest
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -14,8 +23,101 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * Onde o app guarda projetos, gravações e a IA. Com acesso aos arquivos, numa pasta "Milion" no
+ * armazenamento do celular, que fica lá mesmo se o app for desinstalado (e volta ao reinstalar).
+ * Sem o acesso, dentro do app (some ao desinstalar).
+ */
+object Storage {
+    /** Muda quando os projetos trocam de pasta (a lista recarrega). */
+    var version by androidx.compose.runtime.mutableStateOf(0)
+    /** Para os testes: força guardar dentro do app mesmo com o acesso dado. */
+    @Volatile var forceInternal = false
+    /** Para os testes: outra pasta no lugar de /sdcard/Milion. */
+    @Volatile var externalOverride: File? = null
+
+    fun hasFileAccess(ctx: Context): Boolean = when {
+        Build.VERSION.SDK_INT >= 30 -> Environment.isExternalStorageManager()
+        else -> ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun externalRoot(): File = externalOverride ?: File(Environment.getExternalStorageDirectory(), "Milion")
+
+    fun isExternal(ctx: Context) = !forceInternal && hasFileAccess(ctx) &&
+        externalRoot().let { (it.isDirectory || it.mkdirs()) && it.canWrite() }
+
+    /** Pasta raiz em uso agora. */
+    fun root(ctx: Context): File {
+        if (!isExternal(ctx)) return ctx.filesDir
+        val r = externalRoot()
+        // Áudios e gravações brutas não aparecem na galeria nem nos apps de música.
+        File(r, ".nomedia").let { if (!it.exists()) try { it.createNewFile() } catch (_: Exception) {} }
+        return r
+    }
+
+    fun projects(ctx: Context) = File(root(ctx), if (isExternal(ctx)) "Projetos" else "projetos")
+    fun recordings(ctx: Context) = File(root(ctx), if (isExternal(ctx)) "Gravações" else "gravacoes")
+    fun models(ctx: Context) = File(root(ctx), if (isExternal(ctx)) "IA" else "modelos")
+
+    /** Abre a tela do Android para dar acesso aos arquivos (Android 11+). */
+    fun accessIntent(ctx: Context): Intent? =
+        if (Build.VERSION.SDK_INT >= 30)
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))
+        else null
+
+    /**
+     * Acesso acabou de ser dado: leva o que estava dentro do app (projetos, gravações e a IA) para
+     * a pasta Milion. Pula o que está em uso agora (vai na próxima vez). Devolve quantos projetos foram.
+     */
+    @Synchronized
+    fun migrate(ctx: Context, inUse: Set<String> = emptySet()): Int {
+        if (!isExternal(ctx)) return 0
+        val oldRec = File(ctx.filesDir, "gravacoes")
+        val newRec = recordings(ctx).apply { mkdirs() }
+        var moved = 0
+        File(ctx.filesDir, "projetos").listFiles()?.forEach { dir ->
+            if (dir.name in inUse || Separator.projectId == dir.name && Separator.isRunning) return@forEach
+            try {
+                var dest = File(projects(ctx), dir.name)
+                while (dest.exists()) dest = File(dest.path + "x")
+                dir.copyRecursively(dest)
+                // Gravação do app: vai junto para Milion/Gravações.
+                val info = File(dest, "projeto.json")
+                val o = JSONObject(info.readText())
+                val v = Uri.parse(o.getString("video"))
+                if (v.scheme == "file" && v.path?.let { File(it).parentFile == oldRec } == true) {
+                    val src = File(v.path!!)
+                    val to = File(newRec, src.name)
+                    if (src.exists() && !to.exists()) src.copyTo(to)
+                    if (to.exists()) { o.put("video", Uri.fromFile(to).toString()); src.delete() }
+                }
+                info.writeText(o.toString())
+                dir.deleteRecursively()
+                moved++
+            } catch (_: Exception) {}
+        }
+        // Gravações sem projeto.
+        oldRec.listFiles()?.forEach { f ->
+            try { val to = File(newRec, f.name); if (!to.exists()) f.copyTo(to); f.delete() } catch (_: Exception) {}
+        }
+        // A IA (320 MB): não precisa baixar de novo depois de reinstalar.
+        if (!Separator.isRunning) {
+            val old = File(File(ctx.filesDir, "modelos"), ModelStore.FILE_NAME)
+            val new = File(models(ctx).apply { mkdirs() }, ModelStore.FILE_NAME)
+            if (old.isFile && old.length() == ModelStore.SIZE && !(new.isFile && new.length() == ModelStore.SIZE)) {
+                try {
+                    val tmp = File(new.path + ".copiando")
+                    old.copyTo(tmp, overwrite = true)
+                    if (tmp.renameTo(new)) old.delete()
+                } catch (_: Exception) {}
+            }
+        }
+        return moved
+    }
+}
+
+/**
  * Um vídeo que a pessoa abriu no app, com tudo o que fez nele: ajustes, áudio lido, faixas
- * separadas e notas da afinação. Fica numa pasta própria (files/projetos/<id>) até ela apagar.
+ * separadas e notas da afinação. Fica numa pasta própria (Milion/Projetos/<id>) até ela apagar.
  */
 data class Project(
     val id: String,
@@ -26,6 +128,9 @@ data class Project(
     val updated: Long,
     /** Ajustes salvos (null = projeto novo, usa os últimos ajustes do app). */
     val settings: JSONObject?,
+    /** Nome e tamanho do vídeo na galeria: para achar de novo depois de reinstalar o app. */
+    val videoName: String = "",
+    val videoSize: Long = 0,
 ) {
     val sourceWav get() = File(dir, "original.wav")
     val voiceWav get() = File(dir, "separado-voz.wav")
@@ -42,8 +147,8 @@ data class Project(
 object Projects {
     private const val INFO = "projeto.json"
 
-    fun root(ctx: Context) = File(ctx.filesDir, "projetos").apply { mkdirs() }
-    private fun recordings(ctx: Context) = File(ctx.filesDir, "gravacoes")
+    fun root(ctx: Context) = Storage.projects(ctx).apply { mkdirs() }
+    private fun recordings(ctx: Context) = Storage.recordings(ctx)
 
     /** Novo projeto para um vídeo. Guarda o acesso ao vídeo para poder voltar nele depois. */
     fun create(ctx: Context, video: Uri, created: Long = System.currentTimeMillis()): Project {
@@ -53,7 +158,8 @@ object Projects {
         var id = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(created))
         while (File(root(ctx), id).exists()) id += "x"
         val dir = File(root(ctx), id).apply { mkdirs() }
-        val p = Project(id, dir, video, nameOf(ctx, video, created), created, created, null)
+        val (vName, vSize) = galleryInfo(ctx, video)
+        val p = Project(id, dir, video, nameOf(ctx, video, created), created, created, null, vName, vSize)
         write(p)
         return p
     }
@@ -77,6 +183,37 @@ object Projects {
     }
 
     fun withVideo(p: Project, video: Uri): Project = p.copy(video = video).also { write(it) }
+
+    /**
+     * Depois de reinstalar, o acesso ao vídeo escolhido na galeria se perde. Com o acesso aos
+     * arquivos, acha o mesmo vídeo pelo nome e tamanho e guarda o endereço novo.
+     */
+    fun relinkVideo(ctx: Context, p: Project): Project {
+        if (videoAvailable(ctx, p) || p.videoName.isEmpty() || !Storage.hasFileAccess(ctx)) return p
+        try {
+            val col = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            ctx.contentResolver.query(col, arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.SIZE),
+                "${MediaStore.Video.Media.DISPLAY_NAME} = ?", arrayOf(p.videoName), null)?.use { c ->
+                while (c.moveToNext()) {
+                    val size = if (c.isNull(1)) 0L else c.getLong(1)
+                    if (p.videoSize > 0 && size > 0 && size != p.videoSize) continue
+                    val uri = ContentUris.withAppendedId(col, c.getLong(0))
+                    val np = p.copy(video = uri)
+                    if (videoAvailable(ctx, np)) return withVideo(p, uri)
+                }
+            }
+        } catch (_: Exception) {}
+        return p
+    }
+
+    private fun galleryInfo(ctx: Context, video: Uri): Pair<String, Long> {
+        if (video.scheme == "file") return File(video.path ?: "").let { it.name to it.length() }
+        return try {
+            ctx.contentResolver.query(video, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) (c.getString(0) ?: "") to (if (c.isNull(1)) 0L else c.getLong(1)) else null
+            } ?: ("" to 0L)
+        } catch (_: Exception) { "" to 0L }
+    }
 
     /** Apaga o projeto. A gravação feita pela câmera do app (que só existe aqui) vai junto. */
     fun delete(ctx: Context, p: Project) {
@@ -131,6 +268,8 @@ object Projects {
             .put("name", p.name)
             .put("created", p.created)
             .put("updated", p.updated)
+            .put("videoName", p.videoName)
+            .put("videoSize", p.videoSize)
         p.settings?.let { o.put("settings", it) }
         val tmp = File(p.dir, "$INFO.tmp")
         tmp.writeText(o.toString())
@@ -140,6 +279,7 @@ object Projects {
     private fun read(dir: File): Project? = try {
         val o = JSONObject(File(dir, INFO).readText())
         Project(dir.name, dir, Uri.parse(o.getString("video")), o.optString("name", dir.name),
-                o.optLong("created"), o.optLong("updated"), o.optJSONObject("settings"))
+                o.optLong("created"), o.optLong("updated"), o.optJSONObject("settings"),
+                o.optString("videoName", ""), o.optLong("videoSize", 0))
     } catch (_: Exception) { null }
 }

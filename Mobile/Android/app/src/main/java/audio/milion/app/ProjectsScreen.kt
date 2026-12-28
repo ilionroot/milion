@@ -59,7 +59,8 @@ fun ProjectsScreen(onOpen: (String) -> Unit, onClose: () -> Unit) {
     var list by remember { mutableStateOf<List<Project>?>(null) }
     var reload by remember { mutableStateOf(0) }
     var toDelete by remember { mutableStateOf<Project?>(null) }
-    LaunchedEffect(reload) { list = withContext(Dispatchers.IO) { Projects.list(context) } }
+    val access = rememberFileAccess()
+    LaunchedEffect(reload, Storage.version, access) { list = withContext(Dispatchers.IO) { Projects.list(context) } }
 
     Column(Modifier.fillMaxSize().background(MilionColors.bg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -67,6 +68,9 @@ fun ProjectsScreen(onOpen: (String) -> Unit, onClose: () -> Unit) {
             Text("Projetos", color = MilionColors.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         }
         val all = list
+        if (!access) Column(Modifier.padding(horizontal = 16.dp)) { FileAccessCard() }
+        else Text("Guardados na pasta Milion do celular: continuam lá se você desinstalar o app.",
+                  color = MilionColors.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         when {
             all == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
             all.isEmpty() -> Text(

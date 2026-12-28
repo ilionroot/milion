@@ -354,6 +354,78 @@ class SmokeTest {
         }
     }
 
+    private fun shell(cmd: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+    }
+
+    // Com acesso aos arquivos: projetos de dentro do app vão para a pasta Milion (fica se desinstalar),
+    // com ajustes, faixas e a gravação; e o vídeo da galeria é achado de novo depois de reinstalar.
+    @Test fun projetosVaoParaAPastaDoCelular() {
+        val ctx = ctx
+        val video = File(ctx.cacheDir, "teste-pasta.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("teste.mp4").use { input ->
+            video.outputStream().use { input.copyTo(it) }
+        }
+        // 1) Sem acesso: projeto e gravação dentro do app.
+        Storage.forceInternal = true
+        val rec = File(Storage.recordings(ctx).apply { mkdirs() }, "gravacao-teste-pasta.mp4")
+        video.copyTo(rec, overwrite = true)
+        val p0 = Projects.create(ctx, Uri.fromFile(rec))
+        val p = Projects.saveSettings(p0, org.json.JSONObject().put("mode", 2).put("separate", true))
+        p.voiceWav.writeBytes(ByteArray(1000)); p.guitarWav.writeBytes(ByteArray(1000)); p.stemsKey.writeText("chave")
+        assertTrue(p.dir.absolutePath.startsWith(ctx.filesDir.absolutePath))
+
+        val root = File(android.os.Environment.getExternalStorageDirectory(), "MilionTeste-${System.currentTimeMillis()}")
+        var galleryUri: Uri? = null
+        try {
+            // 2) Acesso dado: tudo vai para a pasta no armazenamento do celular.
+            shell("appops set --uid ${ctx.packageName} MANAGE_EXTERNAL_STORAGE allow")
+            Thread.sleep(500)
+            assertTrue("sem acesso aos arquivos", Storage.hasFileAccess(ctx))
+            Storage.externalOverride = root
+            Storage.forceInternal = false
+            assertTrue(Storage.isExternal(ctx))
+            assertTrue(Storage.migrate(ctx) >= 1)
+            assertTrue("pasta antiga ficou", !p.dir.exists())
+            assertTrue("gravação antiga ficou", !rec.exists())
+            val moved = Projects.load(ctx, p.id)!!
+            assertTrue(moved.dir.absolutePath.startsWith(root.absolutePath))
+            assertTrue(moved.hasStems)
+            assertEquals(2, moved.settings!!.getInt("mode"))
+            assertEquals(File(File(root, "Gravações"), rec.name).absolutePath, moved.video.path)
+            assertTrue(Projects.videoAvailable(ctx, moved))
+            assertTrue(File(root, ".nomedia").exists())
+            assertTrue(Projects.list(ctx).any { it.id == p.id })
+            // Projeto novo já nasce na pasta do celular.
+            val novo = Projects.create(ctx, Uri.fromFile(video))
+            assertTrue(novo.dir.absolutePath.startsWith(root.absolutePath))
+
+            // 3) Vídeo da galeria cujo acesso se perdeu (como depois de reinstalar): é achado pelo nome e tamanho.
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, "milion-teste-${System.currentTimeMillis()}.mp4")
+                put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/MilionTeste")
+            }
+            galleryUri = ctx.contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
+            ctx.contentResolver.openOutputStream(galleryUri)!!.use { o -> video.inputStream().use { it.copyTo(o) } }
+            val g = Projects.create(ctx, galleryUri)
+            assertTrue(g.videoName.isNotEmpty())
+            val lost = Projects.withVideo(g, Uri.parse("content://media/picker/0/com.android.providers.media.photopicker/media/999999999"))
+            assertTrue(!Projects.videoAvailable(ctx, lost))
+            val found = Projects.relinkVideo(ctx, lost)
+            assertEquals(galleryUri.lastPathSegment, found.video.lastPathSegment)
+            assertTrue(Projects.videoAvailable(ctx, Projects.load(ctx, g.id)!!))
+        } finally {
+            galleryUri?.let { ctx.contentResolver.delete(it, null, null) }
+            Storage.externalOverride = null
+            Storage.forceInternal = false
+            root.deleteRecursively()
+            shell("appops set --uid ${ctx.packageName} MANAGE_EXTERNAL_STORAGE default")
+        }
+    }
+
     @Test fun appAbreNaCamera() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             Thread.sleep(3000)

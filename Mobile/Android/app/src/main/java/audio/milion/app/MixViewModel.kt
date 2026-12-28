@@ -184,7 +184,7 @@ class MixViewModel(app: Application) : AndroidViewModel(app) {
     /** Abre um projeto com tudo como estava. false = o projeto não existe mais. */
     fun openProject(id: String): Boolean {
         if (project?.id == id && project?.dir?.exists() == true) return true
-        val p = Projects.load(getApplication(), id) ?: return false
+        val p = Projects.load(getApplication(), id)?.let { Projects.relinkVideo(getApplication(), it) } ?: return false
         sepJob?.cancel()   // a separação do projeto anterior continua no Separator, só a espera daqui para
         sepRunning = false; localTask = null
         project = p

@@ -21,7 +21,17 @@ object ModelStore {
     /** Só para os testes no emulador: um modelo minúsculo no lugar do de 320 MB. */
     @Volatile var testModel: File? = null
 
-    fun file(context: Context) = testModel ?: File(File(context.filesDir, "modelos"), "milion-voz-bsroformer-v1.msep")
+    const val FILE_NAME = "milion-voz-bsroformer-v1.msep"
+
+    /** Na pasta Milion/IA do celular quando dá (sobrevive a reinstalar o app), senão dentro do app. */
+    fun file(context: Context): File {
+        testModel?.let { return it }
+        val f = File(Storage.models(context), FILE_NAME)
+        if (f.isFile && f.length() == SIZE) return f
+        // Ainda dentro do app (não deu para levar para a pasta Milion): usa de lá, sem baixar de novo.
+        val old = File(File(context.filesDir, "modelos"), FILE_NAME)
+        return if (old.isFile && old.length() == SIZE) old else f
+    }
     private fun partial(context: Context) = File(file(context).path + ".parte")
 
     fun isReady(context: Context): Boolean = testModel?.isFile ?: file(context).let { it.isFile && it.length() == SIZE }

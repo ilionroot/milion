@@ -31,6 +31,8 @@ No celular a separação usa o modo rápido (emendas de 1 s) e os pesos da IA fi
 
 Cada vídeo gravado ou aberto vira um projeto, com os ajustes, o áudio lido, as faixas separadas e as notas da afinação. O botão **Projetos** na câmera lista todos (o mexido por último primeiro): tocar abre do jeito que estava, a lixeira apaga. Ao abrir o app com uma separação rodando, ele volta direto nela. Vídeo compartilhado de outro app sem acesso permanente é copiado para dentro do projeto.
 
+Com o **acesso aos arquivos** (o app pede ao abrir, ou pelo aviso em Projetos), tudo fica na pasta `Milion` do celular: `Milion/Projetos` (ajustes, áudio lido, faixas separadas, notas), `Milion/Gravações` e `Milion/IA` (o modelo de 320 MB). Essa pasta continua lá se o app for desinstalado, e os projetos voltam ao instalar de novo. Ao dar o acesso, o que estava dentro do app é levado para lá. Vídeos escolhidos da galeria são achados de novo pelo nome e tamanho depois de reinstalar. A pasta tem `.nomedia`, então os áudios e as gravações brutas não aparecem na galeria. Sem o acesso, os projetos ficam dentro do app (somem ao desinstalar).
+
 ## Instalar
 
 Baixe o `Milion-X.Y.Z-Android.apk` da [última release](https://github.com/ilionroot/milion/releases/latest) no celular, abra e permita instalar apps desta fonte quando o Android pedir.
